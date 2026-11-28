@@ -15,7 +15,7 @@ import { SegmentedControl } from '@/components/ui/Tabs';
 import DiariaModal, { type DiariaDados } from '@/components/producao/DiariaModal';
 import { useBrutos } from '@/components/producao/bruto/useBrutos';
 import { BrutoDeUmaDiaria } from '@/components/producao/bruto/PainelDoBruto';
-import { situacaoDoBruto } from '@/lib/bruto';
+import { DIAS_DE_AVISO, situacaoDoBruto } from '@/lib/bruto';
 import { ListaDeEscalaveis, SELECT_DE_MEMBROS, chaveDoMembro, useCatalogoDeEscala, useConflitosDoDia, type MembroDiaria, type PessoaCatalogo } from '@/components/producao/escalaDaDiaria';
 import { viraODia } from '@/lib/horarioDiaria';
 import { consultaDeClima, type Local } from '@/lib/locais';
@@ -178,7 +178,8 @@ export default function ProjectDiarias({ projectId, canManage }: Props) {
         Icon: CalendarDays,
         subtitulo: [d.local, nomes.length ? `${nomes.length} na equipe` : 'sem equipe'].filter(Boolean).join(' · '),
         detalhes,
-        selo: chuva ? `Chuva ${p!.chanceChuva}%` : semBruto ? 'Sem bruto' : passada ? 'Feita' : null,
+        selo: semBruto ? 'Sem bruto' : chuva ? `Chuva ${p!.chanceChuva}%` : passada ? 'Feita' : null,
+        alertaNoChip: semBruto ? 'Sem bruto' : null,
         passado: passada,
       };
     });
@@ -272,6 +273,7 @@ export default function ProjectDiarias({ projectId, canManage }: Props) {
           <p className="text-[10.5px] text-lumos-text-secondary">
             {canManage ? 'Clique num dia (ou num horário, na Semana e no Dia) para criar uma diária; clique numa diária para ver, editar e escalar a equipe.' : 'Clique numa diária para ver os detalhes e a equipe.'}
             {' '}Verde: já feita · âmbar: chuva na previsão · listrado: agenda fechada.
+            {brutos.comTabela && ` ⚠ Sem bruto: gravada nos últimos ${DIAS_DE_AVISO} dias e ainda sem link.`}
           </p>
         </div>
       ) : (

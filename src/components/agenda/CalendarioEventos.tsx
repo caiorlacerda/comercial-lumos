@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { textoSobre } from '@/lib/cores';
@@ -86,6 +86,15 @@ function useCartaoDoEvento(e: EventoCal) {
 
 // ───────────────────────── peças ─────────────────────────
 
+/** Marca de pendência. Em tela estreita fica só o triângulo, para o título continuar legível. */
+function AlertaDoChip({ texto }: { texto: string }) {
+  return (
+    <span title={texto} className="ml-auto flex-shrink-0 inline-flex items-center gap-0.5 rounded bg-red-600 px-1 py-px text-[8.5px] font-black uppercase leading-none text-white">
+      <AlertTriangle className="w-2.5 h-2.5" aria-hidden="true" /><span className="sr-only 2xl:not-sr-only">{texto}</span>
+    </span>
+  );
+}
+
 /** Chip de uma linha (visão Mês). */
 function ChipEvento({ e, onAbrir }: { e: EventoCal; onAbrir: (e: EventoCal) => void }) {
   const c = useCartaoDoEvento(e);
@@ -98,6 +107,7 @@ function ChipEvento({ e, onAbrir }: { e: EventoCal; onAbrir: (e: EventoCal) => v
         {e.hora && <span className="tabular-nums opacity-80 flex-shrink-0">{e.hora.slice(0, 5)}</span>}
         <PilulaDoTipo e={e} />
         <span className="truncate">{e.titulo}</span>
+        {e.alertaNoChip && <AlertaDoChip texto={e.alertaNoChip} />}
       </button>
       {c.cartao}
     </>
@@ -123,6 +133,7 @@ function BlocoEvento({ t, col, cols, onAbrir }: { t: Trecho; col: number; cols: 
           boxShadow: '0 0 0 1px var(--color-lumos-surface)',
           ...(t.continuacao ? { borderTop: '3px dashed rgba(0,0,0,0.35)' } : {}),
         }}>
+        {e.alertaNoChip && !t.continuacao && <span className="float-right ml-1"><AlertaDoChip texto={e.alertaNoChip} /></span>}
         {e.tipo && !baixo && <span className="mb-1 block"><PilulaDoTipo e={e} /></span>}
         <span className={clsx('block text-[11px] font-black leading-snug break-words', baixo ? 'truncate' : 'line-clamp-3')}>
           {t.continuacao && '↳ '}{baixo && e.tipo && <span className="mr-1 text-[9px] uppercase opacity-80">{e.tipo.nome} ·</span>}{e.titulo}

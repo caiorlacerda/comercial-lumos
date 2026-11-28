@@ -26,6 +26,8 @@ export interface EventoCal {
   atrasado?: boolean;
   /** Já passou: aparece esmaecido. */
   passado?: boolean;
+  /** Algo que falta fazer: aparece no próprio chip e no bloco, sem precisar passar o mouse. */
+  alertaNoChip?: string | null;
 }
 
 export type Granularidade = 'mes' | 'semana' | 'dia';

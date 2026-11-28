@@ -339,7 +339,9 @@ export default function ProjectNotes({ projectId, canManage = true }: Props) {
     return () => { alive = false; };
   }, [projectId]);
 
-  useEffect(() => { editor?.setEditable(canManage); }, [canManage, editor]);
+  // `false` = não disparar o onUpdate. Sem isso, só de abrir o projeto o painel ficava preso em
+  // "salvando…" (o aviso ligava e, como o texto não mudou, nenhuma gravação o desligava).
+  useEffect(() => { editor?.setEditable(canManage, false); }, [canManage, editor]);
 
   // Restaura o conteúdo de um snapshot do histórico.
   const restore = async (h: HistItem) => {
