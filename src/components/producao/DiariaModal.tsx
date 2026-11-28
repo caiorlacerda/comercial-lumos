@@ -8,6 +8,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
 import Modal from '@/components/common/Modal';
 import SeletorDeLocal from '@/components/producao/SeletorDeLocal';
+import { BrutoDaDiaria } from '@/components/producao/bruto/AtalhosDoBruto';
 import { previsaoParaDiaria, type PrevisaoDia } from '@/lib/weather';
 import { duracaoDaDiaria, horarioInvalido, viraODia } from '@/lib/horarioDiaria';
 import { consultaDeClima, type Local } from '@/lib/locais';
@@ -78,6 +79,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
   const [escolhidos, setEscolhidos] = useState<Escolhido[]>([]);      // diária nova: equipe que entra ao salvar
   const [escalaIndisponivel, setEscalaIndisponivel] = useState(false);
   const [adicionando, setAdicionando] = useState(false);
+  const [linkDeBrutoDigitado, setLinkDeBrutoDigitado] = useState(false);
 
   const [projeto, setProjeto] = useState<{ nome: string | null; clienteId: string | null; clienteNome: string | null }>({ nome: null, clienteId: null, clienteNome: null });
   const [local, setLocal] = useState<Local | null>(null);
@@ -137,7 +139,8 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
     return () => { vivo = false; };
   }, [salvo?.local, salvo?.data, salvo?.local_id, local?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const sujo = canManage && !carregando && (assinatura(form) !== base || (!id && escolhidos.length > 0));
+  const mudouDados = canManage && !carregando && (assinatura(form) !== base || (!id && escolhidos.length > 0));
+  const sujo = mudouDados || linkDeBrutoDigitado;
   const fechar = () => {
     if (sujo && !confirm('Fechar sem salvar? O que você mudou nesta diária se perde.')) return;
     onClose();
@@ -206,6 +209,8 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
   const salvar = async () => {
     if (!form.nome?.trim()) { toast.error('Dê um nome pra diária.'); return; }
     if (horarioInvalido(form.hora_inicio, form.hora_fim)) { toast.error('Início e fim não podem ser iguais. Se termina de madrugada, ponha o horário do dia seguinte (ex.: 20:00 → 04:00).'); return; }
+    // O link do bruto tem botão próprio: não deixa ele sumir quando a janela fecha.
+    if (linkDeBrutoDigitado && !confirm('O link do bruto que você colou ainda não foi salvo (ele tem um botão Salvar próprio).\n\nSalvar a diária e descartar o link?')) return;
     setSalvando(true);
     const payload = {
       project_id: projectId,
@@ -284,6 +289,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
     }));
     setEscolhidos(equipe);
     setMembros([]);
+    setLinkDeBrutoDigitado(false);
     setId(null);
     setSalvo(null);
     setOrdem(null);
@@ -362,6 +368,8 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
               )}
             </div>
           )}
+
+          {id && <BrutoDaDiaria key={id} projectId={projectId} diariaId={id} canManage={canManage} onRascunho={setLinkDeBrutoDigitado} />}
 
           {clima && !passada && (
             <p className={clsx('rounded-lumos border px-3 py-2 text-[11.5px] flex items-center gap-2',

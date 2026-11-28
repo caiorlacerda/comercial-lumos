@@ -31,6 +31,7 @@ import { notify, getUserIdsWithPermission } from '@/lib/notifications/notify';
 import { NOTIFICATION_EVENTS } from '@/lib/notifications/events';
 import type { AtividadePlano, MembroEquipe, Talento } from '@/types/ordemDoDia';
 import FichaDiferenteDaEscala from '@/components/producao/FichaDiferenteDaEscala';
+import { BotaoBrutoDaOrdem } from '@/components/producao/bruto/AtalhosDoBruto';
 
 /**
  * ORDEM DO DIA 2.0 — a call sheet completa, no formato do benchmark:
@@ -1189,7 +1190,8 @@ export default function OrdemDoDiaDetalhe() {
         </div>
 
         {/* Status de aprovação, igual referência */}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2 flex-wrap justify-end">
+          {od.diaria_id && <BotaoBrutoDaOrdem key={od.diaria_id} diariaId={od.diaria_id} />}
           <button type="button" disabled={!canManage}
             onClick={async () => {
               const aprovando = od.aprovacao !== 'aprovada';

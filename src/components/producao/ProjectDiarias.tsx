@@ -13,6 +13,9 @@ import BloqueiosDeAgenda from '@/components/producao/BloqueiosDeAgenda';
 import { previsaoParaDiaria, type PrevisaoDia } from '@/lib/weather';
 import { SegmentedControl } from '@/components/ui/Tabs';
 import DiariaModal, { type DiariaDados } from '@/components/producao/DiariaModal';
+import { useBrutos } from '@/components/producao/bruto/useBrutos';
+import { BrutoDeUmaDiaria } from '@/components/producao/bruto/PainelDoBruto';
+import { situacaoDoBruto } from '@/lib/bruto';
 import { ListaDeEscalaveis, SELECT_DE_MEMBROS, chaveDoMembro, useCatalogoDeEscala, useConflitosDoDia, type MembroDiaria, type PessoaCatalogo } from '@/components/producao/escalaDaDiaria';
 import { viraODia } from '@/lib/horarioDiaria';
 import { consultaDeClima, type Local } from '@/lib/locais';
@@ -77,6 +80,8 @@ export default function ProjectDiarias({ projectId, canManage }: Props) {
   const [cursor, setCursor] = useState(() => new Date());
   // Dias fechados da produtora (agenda bloqueada), pra sombrear no calendário.
   const diaFechado = useDiasFechados();
+  // Link do bruto de cada diária (antes do SQL do bruto, nada disso aparece).
+  const brutos = useBrutos(projectId);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('project_diarias')
@@ -160,6 +165,10 @@ export default function ProjectDiarias({ projectId, canManage }: Props) {
       if (loc?.observacoes) detalhes.push(loc.observacoes);
       detalhes.push(nomes.length ? `Equipe: ${nomes.join(', ')}` : 'Equipe ainda não escalada');
       if (p) detalhes.push(`Previsão: ${p.tempMin}° a ${p.tempMax}° · ${p.chanceChuva}% de chuva`);
+      const temBruto = brutos.porDiaria.has(d.id);
+      const semBruto = brutos.comTabela && situacaoDoBruto(d.data, temBruto, agoraIso) === 'pendente';
+      if (temBruto) detalhes.push('Bruto: link registrado');
+      else if (semBruto) detalhes.push('Bruto: gravação feita e ainda sem link');
       return {
         id: d.id, titulo: d.nome, data: d.data!,
         hora: d.hora_inicio ? d.hora_inicio.slice(0, 5) : null,
@@ -169,11 +178,11 @@ export default function ProjectDiarias({ projectId, canManage }: Props) {
         Icon: CalendarDays,
         subtitulo: [d.local, nomes.length ? `${nomes.length} na equipe` : 'sem equipe'].filter(Boolean).join(' · '),
         detalhes,
-        selo: chuva ? `Chuva ${p!.chanceChuva}%` : passada ? 'Feita' : null,
+        selo: chuva ? `Chuva ${p!.chanceChuva}%` : semBruto ? 'Sem bruto' : passada ? 'Feita' : null,
         passado: passada,
       };
     });
-  }, [diarias, clima, equipes, locaisPorId]);
+  }, [diarias, clima, equipes, locaisPorId, brutos.brutos, brutos.comTabela]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) return <EsqueletoItens n={4} />;
 
@@ -340,6 +349,12 @@ export default function ProjectDiarias({ projectId, canManage }: Props) {
                   )}
                 </div>
 
+                {brutos.comTabela && brutos.diarias.some(x => x.id === d.id) && (
+                  <div className="mt-3 pt-1 border-t border-lumos-border/50">
+                    <BrutoDeUmaDiaria dados={brutos} diaria={{ id: d.id, nome: d.nome, data: d.data, local: d.local }} canManage={canManage} titulo="Bruto" semDetalhe />
+                  </div>
+                )}
+
                 {/* Escala desta diária: quem trabalha nela. Fornecedor escalado
                     em diária com data dispara a cobrança de nota sozinho. */}
                 <div className="mt-3 pt-3 border-t border-lumos-border/50">
@@ -395,7 +410,7 @@ export default function ProjectDiarias({ projectId, canManage }: Props) {
           inicial={aberta.inicial}
           canManage={canManage}
           onClose={() => setAberta(null)}
-          onMudou={() => { setClima({}); load(); }}
+          onMudou={() => { setClima({}); load(); window.dispatchEvent(new Event('lumos:brutos')); }}
         />
       )}
 
