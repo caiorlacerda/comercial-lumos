@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   chaveDoNome, compararFichaComEscala, temDiferenca, assinaturaDaDiferenca, aplicarEscalaNaFicha,
   conflitosPorPessoa, montarMensagemDaDiaria, linkDoMapa,
-  mostraConfirmacao, resumoDeConfirmacao, semColunaDeConfirmacao, camposDaConfirmacao,
+  mostraConfirmacao, resumoDeConfirmacao, semColunaDeConfirmacao, camposDaConfirmacao, nomesNosDoisCadastros,
 } from '../../src/lib/regrasDaEscala.ts';
 
 const p = (nome, funcao = '') => ({ nome, funcao });
@@ -151,3 +151,17 @@ test('a confirmação não conta como diferença entre a ficha e a escala', () =
   const d = compararFichaComEscala([{ nome: 'Ana', funcao: 'Foto' }], [{ nome: 'Ana', funcao: 'Foto', confirmado: false }]);
   assert.equal(temDiferenca(d), false);
 });
+
+test('acha quem está como fornecedor e como time, sem ligar para acento e caixa', () => {
+  const r = nomesNosDoisCadastros([
+    { tipo: 'freela', nome: 'Vinícius  Ankerkrone' }, { tipo: 'user', nome: 'vinicius ankerkrone' },
+    { tipo: 'freela', nome: 'Carol Garcia' }, { tipo: 'user', nome: 'Carol Garcia ' },
+    { tipo: 'freela', nome: 'Só Fornecedor' }, { tipo: 'user', nome: 'Só Time' },
+  ]);
+  assert.deepEqual([...r].sort(), [chaveDoNome('Carol Garcia'), chaveDoNome('Vinicius Ankerkrone')].sort());
+});
+
+test('dois fornecedores com o mesmo nome não contam como "nos dois cadastros"', () => {
+  assert.equal(nomesNosDoisCadastros([{ tipo: 'freela', nome: 'Ana' }, { tipo: 'freela', nome: 'Ana' }]).size, 0);
+});
+

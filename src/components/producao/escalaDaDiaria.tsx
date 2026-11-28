@@ -3,7 +3,7 @@ import { AlertTriangle, Check, CircleDashed, Search, UserPlus } from 'lucide-rea
 import { clsx } from 'clsx';
 import { supabase } from '@/lib/supabase';
 import { inicial } from '@/lib/iniciais';
-import { camposDaConfirmacao, conflitosPorPessoa, semColunaDeConfirmacao, type DiariaDoDia, type VinculoDaEscala } from '@/lib/regrasDaEscala';
+import { camposDaConfirmacao, chaveDoNome, conflitosPorPessoa, nomesNosDoisCadastros, semColunaDeConfirmacao, type DiariaDoDia, type VinculoDaEscala } from '@/lib/regrasDaEscala';
 
 /**
  * ESCALA DA DIÁRIA — o que os cards e o painel da diária usam em comum: quem está
@@ -161,6 +161,16 @@ export function AvisoDeConflito({ onde }: { onde?: string[] }) {
   );
 }
 
+/** Diz de que cadastro a pessoa é. Fornecedor chama mais atenção porque agenda cobrança de nota. */
+export function SeloDoCadastro({ fornecedor }: { fornecedor: boolean }) {
+  return (
+    <span className={clsx('inline-block rounded-full border px-1.5 py-px text-[9px] font-black uppercase tracking-wide flex-shrink-0',
+      fornecedor ? 'border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-400' : 'border-sky-500/50 bg-sky-500/10 text-sky-700 dark:text-sky-400')}>
+      {fornecedor ? 'Fornecedor' : 'Time'}
+    </span>
+  );
+}
+
 /** Busca + lista agrupada de quem ainda não está escalado. */
 export function ListaDeEscalaveis({ catalogo, jaEscalados, onEscolher, conflitos, alturaMax = 'max-h-72' }: {
   catalogo: PessoaCatalogo[];
@@ -171,6 +181,8 @@ export function ListaDeEscalaveis({ catalogo, jaEscalados, onEscolher, conflitos
 }) {
   const [busca, setBusca] = useState('');
   const q = busca.trim().toLowerCase();
+  // Olha o catálogo inteiro: o aviso continua mesmo depois que o "outro" já foi escalado.
+  const repetidos = nomesNosDoisCadastros(catalogo);
   const disponiveis = catalogo.filter(p => !jaEscalados.has(chaveDaPessoa(p)) && (!q || p.nome.toLowerCase().includes(q)));
   const grupos: { titulo: string; itens: PessoaCatalogo[] }[] = [
     { titulo: 'Equipe do projeto', itens: disponiveis.filter(p => p.doProjeto) },
@@ -196,14 +208,21 @@ export function ListaDeEscalaveis({ catalogo, jaEscalados, onEscolher, conflitos
           <div key={g.titulo}>
             <p className="text-[9px] font-black uppercase tracking-widest text-lumos-text-secondary bg-lumos-bg/60 px-3 py-1.5 sticky top-0">{g.titulo}</p>
             {g.itens.map(pessoa => (
-              <button key={chaveDaPessoa(pessoa)} type="button" onClick={() => onEscolher(pessoa)}
+              // Escolheu, a busca limpa: o termo antigo não fica dizendo "Ninguém encontrado".
+              <button key={chaveDaPessoa(pessoa)} type="button" onClick={() => { setBusca(''); onEscolher(pessoa); }}
                 className="w-full flex items-center gap-2.5 px-3 py-2 text-left hover:bg-lumos-text-primary/5 transition-colors">
                 <AvatarDaPessoa nome={pessoa.nome} fornecedor={pessoa.tipo === 'freela'} />
                 <span className="min-w-0 flex-1">
-                  <span className="text-xs font-bold text-lumos-text-primary block truncate">{pessoa.nome}</span>
-                  <span className="text-[10px] text-lumos-text-secondary block truncate">
-                    {pessoa.tipo === 'freela' ? 'Fornecedor' : 'Time Lumos'}{pessoa.funcao ? ` · ${pessoa.funcao}` : ''}
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-xs font-bold text-lumos-text-primary truncate">{pessoa.nome}</span>
+                    <SeloDoCadastro fornecedor={pessoa.tipo === 'freela'} />
                   </span>
+                  {pessoa.funcao && <span className="text-[10px] text-lumos-text-secondary block truncate">{pessoa.funcao}</span>}
+                  {repetidos.has(chaveDoNome(pessoa.nome)) && (
+                    <span className={clsx('block text-[10px] leading-snug', pessoa.tipo === 'freela' ? 'font-bold text-amber-700 dark:text-amber-400' : 'text-lumos-text-secondary')}>
+                      {pessoa.tipo === 'freela' ? 'Este nome também está no Time. Aqui agenda cobrança de nota.' : 'Este nome também está em Fornecedores.'}
+                    </span>
+                  )}
                   <AvisoDeConflito onde={conflitos?.get(chaveDaPessoa(pessoa))} />
                 </span>
                 <UserPlus className="w-3.5 h-3.5 text-lumos-text-secondary flex-shrink-0" />

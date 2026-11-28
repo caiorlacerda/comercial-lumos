@@ -14,6 +14,7 @@ import Select from '@/components/ui/Select';
 import CalendarioEventos, { BarraDoCalendario } from '@/components/agenda/CalendarioEventos';
 import { useDiasFechados } from '@/components/agenda/useDiasFechados';
 import DiariaModal from '@/components/producao/DiariaModal';
+import { textoDoHorario } from '@/lib/horarioDiaria';
 import { TipoPilula } from '@/components/producao/TipoDeTarefa';
 import { useTiposTarefa } from '@/lib/tiposTarefa';
 import {
@@ -240,6 +241,7 @@ export default function Agenda() {
       const T = TIPOS[i.tipo];
       return {
         id: i.id, titulo: i.titulo, data: i.data, hora: i.hora, horaFim: i.horaFim,
+        semHora: i.tipo === 'diaria' || i.tipo === 'ordem' ? textoDoHorario(null, i.horaFim) : null,
         // Prazo é um ponto no tempo (30 min na grade); diária e OD usam o fim, ou a duração planejada.
         duracaoPadraoMin: i.tipo === 'tarefa' ? 30 : (i.duracaoMin ?? 60),
         cor: i.atrasado ? '#ef4444' : T.cor,

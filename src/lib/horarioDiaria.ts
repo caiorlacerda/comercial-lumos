@@ -25,3 +25,17 @@ export const duracaoDaDiaria = (ini?: string | null, fim?: string | null): numbe
   const m = f > i ? f - i : f + 1440 - i;
   return Math.round((m / 60) * 10) / 10;
 };
+
+export const SEM_HORARIO = 'Horário a definir';
+
+/**
+ * O horário da diária em uma linha, igual em todas as telas. Sem horário não se inventa duração:
+ * o `duracao_horas` do banco vem com 10 de fábrica e não quer dizer que alguém combinou 10 horas.
+ */
+export const textoDoHorario = (ini?: string | null, fim?: string | null): string => {
+  const i = ini?.slice(0, 5) || '';
+  const f = fim?.slice(0, 5) || '';
+  if (!i) return f ? `Até ${f}` : SEM_HORARIO;
+  if (!f) return `A partir das ${i}`;
+  return `${i} → ${f}${viraODia(i, f) ? ' (dia seguinte)' : ''}`;
+};

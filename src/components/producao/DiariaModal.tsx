@@ -9,7 +9,7 @@ import { useToast } from '@/context/ToastContext';
 import Modal from '@/components/common/Modal';
 import SeletorDeLocal from '@/components/producao/SeletorDeLocal';
 import { previsaoParaDiaria, type PrevisaoDia } from '@/lib/weather';
-import { duracaoDaDiaria, horarioInvalido, viraODia } from '@/lib/horarioDiaria';
+import { duracaoDaDiaria, horarioInvalido, textoDoHorario } from '@/lib/horarioDiaria';
 import { consultaDeClima, type Local } from '@/lib/locais';
 import { linkDoMapa, montarMensagemDaDiaria, mostraConfirmacao, resumoDeConfirmacao, camposDaConfirmacao } from '@/lib/regrasDaEscala';
 import {
@@ -328,9 +328,6 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
   const comConfirmacao = temColunaDeConfirmacao && mostraConfirmacao(id ? salvo?.data : form.data, hojeLocalISO());
   const resumo = resumoDeConfirmacao(id ? membros.map(m => ({ confirmado: !!m.confirmado_em })) : escolhidos);
   const chuva = (clima?.chanceChuva ?? 0) >= 30;
-  const horas = salvo?.hora_inicio && salvo.hora_fim
-    ? `${salvo.hora_inicio.slice(0, 5)} → ${salvo.hora_fim.slice(0, 5)}${viraODia(salvo.hora_inicio, salvo.hora_fim) ? ' (dia seguinte)' : ''}`
-    : null;
 
   const cabecalho = (
     <div className="min-w-0">
@@ -338,7 +335,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
       <h3 className="text-lg font-black text-lumos-text-primary tracking-tight truncate">{id ? (salvo?.nome || 'Diária') : 'Nova diária'}</h3>
       {id && salvo && (
         <p className="text-[11.5px] text-lumos-text-secondary flex items-center gap-2 flex-wrap">
-          <span>{dataPorExtenso(salvo.data)}{horas ? ` · ${horas}` : ''}</span>
+          <span>{dataPorExtenso(salvo.data)} · {textoDoHorario(salvo.hora_inicio, salvo.hora_fim)}</span>
           {passada && <span className="text-[9px] font-black uppercase text-green-500 border border-green-500/40 rounded-full px-2 py-0.5">Feita</span>}
           {chuva && !passada && <span className="text-[9px] font-black uppercase text-amber-500 border border-amber-500/40 rounded-full px-2 py-0.5">Chuva {clima!.chanceChuva}%</span>}
         </p>
@@ -432,7 +429,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
                       value={(form.hora_fim || '').slice(0, 5)} onChange={e => mudar({ hora_fim: e.target.value })} />
                   </div>
                 </div>
-                <p className="text-[10px] text-lumos-text-secondary -mt-1">Com horário, o evento entra no Google Calendar como compromisso com hora; sem, vira evento de dia inteiro. Se termina de madrugada, ponha o fim do dia seguinte (ex.: 20:00 → 04:00).</p>
+                <p className="text-[10px] text-lumos-text-secondary -mt-1">Sem horário, a diária aparece como “Horário a definir”. No Google Calendar ela só entra com hora quando há início e fim; senão, ocupa o dia inteiro. Se termina de madrugada, ponha o fim do dia seguinte (ex.: 20:00 → 04:00).</p>
                 <SeletorDeLocal
                   clientId={projeto.clienteId}
                   clienteNome={projeto.clienteNome}
@@ -450,7 +447,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
             ) : (
               <div className="space-y-2 min-w-0 text-[12.5px] text-lumos-text-primary">
                 <p className={ROTULO}>Dados</p>
-                <p>{dataPorExtenso(form.data)}{horas ? ` · ${horas}` : form.duracao_horas ? ` · ${Number(form.duracao_horas).toLocaleString('pt-BR')} horas` : ''}</p>
+                <p>{dataPorExtenso(form.data)} · {textoDoHorario(form.hora_inicio, form.hora_fim)}</p>
                 {form.local && <p>{form.local}</p>}
                 {local?.observacoes && <p className="text-[11px] text-lumos-text-secondary whitespace-pre-line">{local.observacoes}</p>}
                 {form.descricao && <p className="text-lumos-text-secondary whitespace-pre-line">{form.descricao}</p>}

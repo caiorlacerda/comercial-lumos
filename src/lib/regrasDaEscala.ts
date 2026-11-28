@@ -33,6 +33,14 @@ const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
 /** A ficha técnica guarda só nome e função (sem id), então a pessoa é reconhecida pelo nome. */
 export const chaveDoNome = (s?: string | null) => semAcento(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
+// ── mesma pessoa nos dois cadastros ──────────────────────────────────
+
+/** Nomes que existem ao mesmo tempo como fornecedor e como time (sem ligar para acento ou caixa). */
+export function nomesNosDoisCadastros(catalogo: { tipo: 'user' | 'freela'; nome: string }[]): Set<string> {
+  const time = new Set(catalogo.filter(p => p.tipo === 'user').map(p => chaveDoNome(p.nome)));
+  return new Set(catalogo.filter(p => p.tipo === 'freela').map(p => chaveDoNome(p.nome)).filter(n => n && time.has(n)));
+}
+
 // ── ordem do dia × escala ─────────────────────────────────────────────
 
 export interface DiferencaDaFicha {

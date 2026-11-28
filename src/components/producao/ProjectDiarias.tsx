@@ -15,7 +15,7 @@ import { SegmentedControl } from '@/components/ui/Tabs';
 import DiariaModal, { type DiariaDados } from '@/components/producao/DiariaModal';
 import { ListaDeEscalaveis, SeloDeConfirmacao, buscarEscala, chaveDoMembro, gravarConfirmacao, useCatalogoDeEscala, useConflitosDoDia, type MembroDiaria, type PessoaCatalogo } from '@/components/producao/escalaDaDiaria';
 import { camposDaConfirmacao, mostraConfirmacao, resumoDeConfirmacao } from '@/lib/regrasDaEscala';
-import { viraODia } from '@/lib/horarioDiaria';
+import { textoDoHorario, viraODia } from '@/lib/horarioDiaria';
 import { consultaDeClima, type Local } from '@/lib/locais';
 import CalendarioEventos, { BarraDoCalendario } from '@/components/agenda/CalendarioEventos';
 import { type EventoCal, type Granularidade } from '@/components/agenda/calendario';
@@ -187,6 +187,7 @@ export default function ProjectDiarias({ projectId, canManage }: Props) {
         id: d.id, titulo: d.nome, data: d.data!,
         hora: d.hora_inicio ? d.hora_inicio.slice(0, 5) : null,
         horaFim: d.hora_fim ? d.hora_fim.slice(0, 5) : null,
+        semHora: textoDoHorario(null, d.hora_fim),
         duracaoPadraoMin: Math.round((Number(d.duracao_horas) || 10) * 60),
         cor: chuva ? '#f59e0b' : passada ? '#16a34a' : '#EFC700',
         Icon: CalendarDays,
@@ -336,7 +337,7 @@ export default function ProjectDiarias({ projectId, canManage }: Props) {
                     <Clock className="w-3.5 h-3.5 text-lumos-text-secondary flex-shrink-0" />
                     {d.hora_inicio && d.hora_fim
                       ? <>{fmtHora(d.hora_inicio)} → {fmtHora(d.hora_fim)}{viraODia(d.hora_inicio, d.hora_fim) && <span className="font-bold"> (dia seguinte)</span>} · {Number(d.duracao_horas).toLocaleString('pt-BR')}h</>
-                      : <>{Number(d.duracao_horas).toLocaleString('pt-BR')} horas</>}
+                      : textoDoHorario(d.hora_inicio, d.hora_fim)}
                   </p>
                   {d.local && (
                     <p className="flex items-center gap-2 min-w-0">

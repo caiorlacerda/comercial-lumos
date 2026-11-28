@@ -103,7 +103,10 @@ serve(async (req) => {
       summary: '🎬 ' + [cliente, proj?.name, d.nome].filter(Boolean).join(' | '),
       description:
         `Diária de gravação${proj?.code ? ` · ${proj.code}` : ''}\n` +
-        `Duração prevista: ${Number(d.duracao_horas).toLocaleString('pt-BR')}h\n` +
+        (comHora
+          ? `Duração prevista: ${Number(d.duracao_horas).toLocaleString('pt-BR')}h\n`
+          // Sem início e fim, a duração do banco é só o padrão de fábrica: não vai para o evento.
+          : `Horário: ${hIni ? `a partir das ${hIni}` : hFim ? `até ${hFim}` : 'a definir'}\n`) +
         (d.descricao ? `\n${d.descricao}\n` : '') +
         `\nCriado pelo app Lumos (aba Diárias do projeto).`,
       ...(d.local ? { location: d.local } : {}),

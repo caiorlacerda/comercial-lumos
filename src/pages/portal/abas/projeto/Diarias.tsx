@@ -291,7 +291,7 @@ export default function Diarias({ token, projeto, voce, nome, exigeLogin }: {
                   onClick={e => abrirGravacao(g, e.currentTarget)}>
                   <span className="qd">{dia(g.data)}</span>
                   <span className="nm">{g.nome}</span>
-                  <span className="det">{horario(g) || 'Horário a combinar'}</span>
+                  <span className="det">{horario(g) || 'Horário a definir'}</span>
                   {g.local && <span className="det">{g.local}</span>}
                 </button>
               ))}
@@ -313,8 +313,9 @@ export default function Diarias({ token, projeto, voce, nome, exigeLogin }: {
               <p className="grav-quando">{dataPorExtenso(gravacaoAberta.data)}</p>
 
               <div className="grav-detalhe">
-                <p><span className="rotulo">Horário</span><span>{horario(gravacaoAberta) || 'A combinar'}</span></p>
-                {duracaoTexto(gravacaoAberta.duracao_horas) && (
+                <p><span className="rotulo">Horário</span><span>{horario(gravacaoAberta) || 'A definir'}</span></p>
+                {/* Sem horário marcado, a duração é só o padrão do cadastro: não aparece. */}
+                {gravacaoAberta.hora_inicio && duracaoTexto(gravacaoAberta.duracao_horas) && (
                   <p><span className="rotulo">Duração</span><span>{duracaoTexto(gravacaoAberta.duracao_horas)}</span></p>
                 )}
                 <p><span className="rotulo">Onde</span><span>{gravacaoAberta.local || 'A combinar'}</span></p>
