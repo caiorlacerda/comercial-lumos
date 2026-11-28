@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CalendarCheck, Clapperboard, CloudRain, Copy, ExternalLink, FolderOpen, Loader2, MapPin, MessageCircle, Trash2, UserPlus, Users2, X } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -11,10 +11,10 @@ import SeletorDeLocal from '@/components/producao/SeletorDeLocal';
 import { previsaoParaDiaria, type PrevisaoDia } from '@/lib/weather';
 import { duracaoDaDiaria, horarioInvalido, viraODia } from '@/lib/horarioDiaria';
 import { consultaDeClima, type Local } from '@/lib/locais';
-import { linkDoMapa, montarMensagemDaDiaria } from '@/lib/regrasDaEscala';
+import { linkDoMapa, montarMensagemDaDiaria, mostraConfirmacao, resumoDeConfirmacao, camposDaConfirmacao } from '@/lib/regrasDaEscala';
 import {
-  AvatarDaPessoa, AvisoDeConflito, ListaDeEscalaveis, SELECT_DE_MEMBROS, chaveDaPessoa, chaveDoMembro, nomeDoMembro,
-  useCatalogoDeEscala, useConflitosDoDia, type MembroDiaria, type PessoaCatalogo,
+  AvatarDaPessoa, AvisoDeConflito, ListaDeEscalaveis, SeloDeConfirmacao, buscarEscala, chaveDaPessoa, chaveDoMembro, gravarConfirmacao, nomeDoMembro,
+  useCatalogoDeEscala, useConfirmacaoDisponivel, useConflitosDoDia, type MembroDiaria, type PessoaCatalogo,
 } from '@/components/producao/escalaDaDiaria';
 
 /**
@@ -33,7 +33,7 @@ export interface DiariaDados {
   google_event_id?: string | null;
 }
 
-interface Escolhido { pessoa: PessoaCatalogo; funcao: string }
+interface Escolhido { pessoa: PessoaCatalogo; funcao: string; confirmado: boolean }
 
 interface Props {
   projectId: string;
@@ -77,6 +77,8 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
   const [membros, setMembros] = useState<MembroDiaria[]>([]);
   const [escolhidos, setEscolhidos] = useState<Escolhido[]>([]);      // diária nova: equipe que entra ao salvar
   const [escalaIndisponivel, setEscalaIndisponivel] = useState(false);
+  const temColunaDeConfirmacao = useConfirmacaoDisponivel();
+  const filaDaConfirmacaoRef = useRef<Promise<void>>(Promise.resolve());
   const [adicionando, setAdicionando] = useState(false);
 
   const [projeto, setProjeto] = useState<{ nome: string | null; clienteId: string | null; clienteNome: string | null }>({ nome: null, clienteId: null, clienteNome: null });
@@ -93,10 +95,10 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
   }, [projectId]);
 
   const carregarEquipe = useCallback(async (dId: string) => {
-    const eq = await supabase.from('diaria_members').select(SELECT_DE_MEMBROS).eq('diaria_id', dId);
-    if (eq.error) { setEscalaIndisponivel(true); return; }
+    const eq = await buscarEscala([dId]);
+    if (eq.erro) { setEscalaIndisponivel(true); return; }
     setEscalaIndisponivel(false);
-    setMembros((eq.data as unknown as MembroDiaria[]) || []);
+    setMembros(eq.membros);
   }, []);
 
   // Carrega a diária que já existe (só na abertura: depois o formulário é de quem está digitando).
@@ -160,7 +162,10 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
     const texto = montarMensagemDaDiaria({
       nome: salvo.nome || 'Diária', projeto: projeto.nome, data: salvo.data,
       horaInicio: salvo.hora_inicio, horaFim: salvo.hora_fim, local: salvo.local, endereco,
-      equipe: membros.map(m => ({ nome: nomeDoMembro(m), funcao: m.funcao || '' })),
+      equipe: membros.map(m => ({
+        nome: nomeDoMembro(m), funcao: m.funcao || '',
+        ...(temColunaDeConfirmacao && mostraConfirmacao(salvo.data, hojeLocalISO()) ? { confirmado: !!m.confirmado_em } : {}),
+      })),
     });
     try {
       await navigator.clipboard.writeText(texto);
@@ -174,7 +179,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
   const jaEscalados = new Set(id ? membros.map(chaveDoMembro) : escolhidos.map(e => chaveDaPessoa(e.pessoa)));
 
   const escalar = async (p: PessoaCatalogo) => {
-    if (!id) { setEscolhidos(l => [...l, { pessoa: p, funcao: p.funcao || '' }]); return; }
+    if (!id) { setEscolhidos(l => [...l, { pessoa: p, funcao: p.funcao || '', confirmado: false }]); return; }
     const { error } = await supabase.from('diaria_members').insert({
       diaria_id: id,
       user_id: p.tipo === 'user' ? p.id : null,
@@ -183,6 +188,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
       added_by: profile?.id || null,
     });
     if (error) { toast.error(`Não deu pra escalar: ${error.message}`); return; }
+    await filaDaConfirmacaoRef.current;   // a recarga não pode passar na frente de um selo recém-clicado
     await carregarEquipe(id);
     onMudou();
   };
@@ -190,6 +196,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
   const tirar = async (m: MembroDiaria) => {
     const { error } = await supabase.from('diaria_members').delete().eq('id', m.id);
     if (error) { toast.error('Não foi possível remover da escala.'); return; }
+    await filaDaConfirmacaoRef.current;
     await carregarEquipe(m.diaria_id);
     onMudou();
   };
@@ -198,14 +205,32 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
     if ((m.funcao || '') === funcao.trim()) return;
     const { error } = await supabase.from('diaria_members').update({ funcao: funcao.trim() || null }).eq('id', m.id);
     if (error) { toast.error('Não foi possível salvar a função.'); return; }
+    await filaDaConfirmacaoRef.current;
     await carregarEquipe(m.diaria_id);
     onMudou();
+  };
+
+  // Um clique: a tela muda na hora e a gravação entra numa fila (cliques seguidos não se invertem).
+  const alternarConfirmacao = (m: MembroDiaria) => {
+    const confirmar = !m.confirmado_em;
+    const marca = camposDaConfirmacao(confirmar).confirmado_em;
+    setMembros(l => l.map(x => x.id === m.id ? { ...x, confirmado_em: marca } : x));
+    filaDaConfirmacaoRef.current = filaDaConfirmacaoRef.current.then(async () => {
+      if (await gravarConfirmacao(m.id, confirmar)) { onMudou(); return; }
+      toast.error('Não foi possível salvar a confirmação.');
+      await carregarEquipe(m.diaria_id);
+    }).catch(() => { toast.error('Não foi possível salvar a confirmação.'); });
   };
 
   // ── salvar / excluir / duplicar ──────────────────────────────────────
   const salvar = async () => {
     if (!form.nome?.trim()) { toast.error('Dê um nome pra diária.'); return; }
     if (horarioInvalido(form.hora_inicio, form.hora_fim)) { toast.error('Início e fim não podem ser iguais. Se termina de madrugada, ponha o horário do dia seguinte (ex.: 20:00 → 04:00).'); return; }
+    // Mudou a data: as confirmações eram para o dia antigo. Quem decide é quem está salvando.
+    const jaConfirmados = membros.filter(m => m.confirmado_em).length;
+    const voltarConfirmacoes = !!id && temColunaDeConfirmacao && jaConfirmados > 0 && (form.data || null) !== (salvo?.data || null)
+      && confirm(`A data mudou e ${jaConfirmados === 1 ? '1 pessoa estava confirmada' : `${jaConfirmados} pessoas estavam confirmadas`} para a data antiga.\n\nOK: voltar para “a confirmar”\nCancelar: manter confirmado`);
+    await filaDaConfirmacaoRef.current;
     setSalvando(true);
     const payload = {
       project_id: projectId,
@@ -241,6 +266,11 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
     }
     const salvaId = (res.data as { id: string }).id;
 
+    if (voltarConfirmacoes) {
+      const { error } = await supabase.from('diaria_members').update(camposDaConfirmacao(false)).eq('diaria_id', salvaId);
+      if (error) toast.error('Diária salva, mas as confirmações não voltaram para “a confirmar”. Confira a equipe.');
+    }
+
     // Diária nova: a equipe escolhida entra agora que ela existe.
     if (!id && escolhidos.length > 0) {
       const { error } = await supabase.from('diaria_members').insert(escolhidos.map(e => ({
@@ -249,6 +279,8 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
         freela_id: e.pessoa.tipo === 'freela' ? e.pessoa.id : null,
         funcao: e.funcao.trim() || null,
         added_by: profile?.id || null,
+        // A coluna só vai quando existe no banco. Em todas as linhas, para o insert em lote ficar uniforme.
+        ...(temColunaDeConfirmacao ? camposDaConfirmacao(e.confirmado) : {}),
       })));
       if (error) toast.error(`Diária criada, mas a equipe não entrou: ${error.message}. Abra a diária e escale de novo.`);
     }
@@ -281,6 +313,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
     const equipe: Escolhido[] = membros.map(m => ({
       pessoa: { tipo: m.freela ? 'freela' : 'user', id: (m.freela?.id || m.user?.id)!, nome: nomeDoMembro(m) },
       funcao: m.funcao || '',
+      confirmado: false,   // a cópia é outra diária: precisa confirmar de novo
     }));
     setEscolhidos(equipe);
     setMembros([]);
@@ -292,6 +325,8 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
 
   const total = id ? membros.length : escolhidos.length;
   const passada = !!salvo?.data && salvo.data < hojeLocalISO();
+  const comConfirmacao = temColunaDeConfirmacao && mostraConfirmacao(id ? salvo?.data : form.data, hojeLocalISO());
+  const resumo = resumoDeConfirmacao(id ? membros.map(m => ({ confirmado: !!m.confirmado_em })) : escolhidos);
   const chuva = (clima?.chanceChuva ?? 0) >= 30;
   const horas = salvo?.hora_inicio && salvo.hora_fim
     ? `${salvo.hora_inicio.slice(0, 5)} → ${salvo.hora_fim.slice(0, 5)}${viraODia(salvo.hora_inicio, salvo.hora_fim) ? ' (dia seguinte)' : ''}`
@@ -435,6 +470,15 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
                 )}
               </div>
 
+              {comConfirmacao && total > 0 && (
+                <p>
+                  <span className={clsx('inline-block text-[10px] font-black rounded-full border px-2 py-0.5',
+                    resumo.completa ? 'border-green-500/50 text-green-600 dark:text-green-400' : 'border-amber-500/50 text-amber-600 dark:text-amber-400')}>
+                    {resumo.texto}
+                  </span>
+                </p>
+              )}
+
               {canManage && (
                 <p className="text-[10px] text-lumos-text-secondary">
                   {id ? 'Mudanças na equipe são salvas na hora.' : 'A equipe entra quando você clicar em Criar diária.'}
@@ -455,10 +499,13 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
                   {(id
                     ? membros.map(m => ({
                         chave: m.id, pessoa: chaveDoMembro(m), nome: nomeDoMembro(m), fornecedor: !!m.freela, funcao: m.funcao || '',
+                        confirmado: !!m.confirmado_em, aoAlternar: () => alternarConfirmacao(m),
                         aoSairDaFuncao: (v: string) => { void salvarFuncao(m, v); }, aoTirar: () => { void tirar(m); },
                       }))
                     : escolhidos.map(e => ({
                         chave: chaveDaPessoa(e.pessoa), pessoa: chaveDaPessoa(e.pessoa), nome: e.pessoa.nome, fornecedor: e.pessoa.tipo === 'freela', funcao: e.funcao,
+                        confirmado: e.confirmado,
+                        aoAlternar: () => setEscolhidos(l => l.map(x => chaveDaPessoa(x.pessoa) === chaveDaPessoa(e.pessoa) ? { ...x, confirmado: !x.confirmado } : x)),
                         aoSairDaFuncao: (v: string) => setEscolhidos(l => l.map(x => chaveDaPessoa(x.pessoa) === chaveDaPessoa(e.pessoa) ? { ...x, funcao: v } : x)),
                         aoTirar: () => setEscolhidos(l => l.filter(x => chaveDaPessoa(x.pessoa) !== chaveDaPessoa(e.pessoa))),
                       }))
@@ -466,8 +513,9 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
                     <li key={l.chave} className="flex items-center gap-2 py-2">
                       <AvatarDaPessoa nome={l.nome} fornecedor={l.fornecedor} />
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs font-bold text-lumos-text-primary truncate">{l.nome}
-                          <span className="ml-1.5 text-[9px] font-black uppercase text-lumos-text-secondary">{l.fornecedor ? 'Fornecedor' : 'Time'}</span>
+                        <p className="flex items-baseline flex-wrap gap-x-1.5 text-xs font-bold text-lumos-text-primary">
+                          <span className="truncate max-w-full">{l.nome}</span>
+                          <span className="text-[9px] font-black uppercase text-lumos-text-secondary">{l.fornecedor ? 'Fornecedor' : 'Time'}</span>
                         </p>
                         {canManage ? (
                           <input key={`${l.chave}:${l.funcao}`} defaultValue={l.funcao} placeholder="Função nesta diária"
@@ -480,6 +528,9 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
                         )}
                         <AvisoDeConflito onde={conflitos.get(l.pessoa)} />
                       </div>
+                      {comConfirmacao && (
+                        <SeloDeConfirmacao confirmado={l.confirmado} nome={l.nome} onAlternar={canManage ? l.aoAlternar : undefined} />
+                      )}
                       {canManage && (
                         <button type="button" onClick={l.aoTirar} title="Tirar da escala" aria-label={`Tirar ${l.nome} da escala`}
                           className="p-1.5 rounded-full text-lumos-text-secondary hover:text-red-500 hover:bg-red-500/10 flex-shrink-0">

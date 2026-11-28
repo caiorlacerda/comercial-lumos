@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Search, UserPlus } from 'lucide-react';
+import { AlertTriangle, Check, CircleDashed, Search, UserPlus } from 'lucide-react';
 import { clsx } from 'clsx';
 import { supabase } from '@/lib/supabase';
 import { inicial } from '@/lib/iniciais';
-import { conflitosPorPessoa, type DiariaDoDia, type VinculoDaEscala } from '@/lib/regrasDaEscala';
+import { camposDaConfirmacao, conflitosPorPessoa, semColunaDeConfirmacao, type DiariaDoDia, type VinculoDaEscala } from '@/lib/regrasDaEscala';
 
 /**
  * ESCALA DA DIÁRIA — o que os cards e o painel da diária usam em comum: quem está
@@ -16,11 +16,68 @@ export interface MembroDiaria {
   funcao: string | null;
   user: { id: string; full_name: string } | null;
   freela: { id: string; nome: string } | null;
+  /** Quando a pessoa foi confirmada nesta diária; vazio = a confirmar. */
+  confirmado_em?: string | null;
 }
 
 export interface PessoaCatalogo { tipo: 'user' | 'freela'; id: string; nome: string; funcao?: string | null; doProjeto?: boolean }
 
 export const SELECT_DE_MEMBROS = 'id, diaria_id, funcao, user:app_users!user_id(id, full_name), freela:fornecedores(id, nome)';
+
+/**
+ * Escala das diárias, com a confirmação quando o banco já tem a coluna. Antes da migration
+ * (2026112800), a consulta com a coluna falha: aí busca sem ela e a confirmação fica escondida.
+ */
+export async function buscarEscala(diariaIds: string[]): Promise<{ membros: MembroDiaria[]; comConfirmacao: boolean; erro: { message: string } | null }> {
+  const completa = await supabase.from('diaria_members').select(`${SELECT_DE_MEMBROS}, confirmado_em`).in('diaria_id', diariaIds);
+  if (!completa.error) return { membros: (completa.data as unknown as MembroDiaria[]) || [], comConfirmacao: true, erro: null };
+  if (!semColunaDeConfirmacao(completa.error)) return { membros: [], comConfirmacao: false, erro: completa.error };
+  const simples = await supabase.from('diaria_members').select(SELECT_DE_MEMBROS).in('diaria_id', diariaIds);
+  return { membros: (simples.data as unknown as MembroDiaria[]) || [], comConfirmacao: false, erro: simples.error };
+}
+
+/** O banco já tem a coluna? (para a diária nova, que ainda não tem escala para consultar) */
+export function useConfirmacaoDisponivel() {
+  const [disponivel, setDisponivel] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    supabase.from('diaria_members').select('confirmado_em').limit(1).then(({ error }) => { if (vivo) setDisponivel(!error); });
+    return () => { vivo = false; };
+  }, []);
+  return disponivel;
+}
+
+/** Marca ou desmarca uma pessoa. Erro também quando nenhuma linha muda. */
+export async function gravarConfirmacao(membroId: string, confirmar: boolean): Promise<boolean> {
+  const { data, error } = await supabase.from('diaria_members').update(camposDaConfirmacao(confirmar)).eq('id', membroId).select('id');
+  return !error && !!data?.length;
+}
+
+/** O status de uma pessoa na diária. Um clique alterna. `compacto` = só o ícone (cartões). */
+export function SeloDeConfirmacao({ confirmado, nome, onAlternar, compacto }: {
+  confirmado: boolean;
+  nome: string;
+  /** Sem ele, o selo é só leitura. */
+  onAlternar?: () => void;
+  compacto?: boolean;
+}) {
+  const rotulo = confirmado ? 'Confirmado' : 'A confirmar';
+  const Icone = confirmado ? Check : CircleDashed;
+  const classe = clsx(
+    'inline-flex items-center justify-center gap-1 rounded-full border font-black flex-shrink-0 transition-colors',
+    compacto ? 'w-4 h-4' : 'h-6 px-2 text-[9.5px] uppercase tracking-wide whitespace-nowrap',
+    confirmado ? 'border-green-500/50 bg-green-500/15 text-green-600 dark:text-green-400' : 'border-dashed border-amber-500/60 text-amber-600 dark:text-amber-400',
+    onAlternar && (confirmado ? 'hover:bg-green-500/25' : 'hover:bg-amber-500/10'),
+  );
+  const conteudo = <><Icone className="w-3 h-3" />{!compacto && rotulo}</>;
+  if (!onAlternar) return <span className={classe} title={rotulo} aria-label={`${nome}: ${rotulo}`} role="img">{conteudo}</span>;
+  return (
+    <button type="button" onClick={onAlternar} aria-pressed={confirmado} aria-label={`${nome}: ${rotulo}. Clique para ${confirmado ? 'voltar para a confirmar' : 'marcar como confirmado'}`}
+      title={confirmado ? 'Confirmado. Clique para voltar para “a confirmar”.' : 'A confirmar. Clique para marcar como confirmado.'} className={classe}>
+      {conteudo}
+    </button>
+  );
+}
 
 export const chaveDaPessoa = (p: PessoaCatalogo) => `${p.tipo}:${p.id}`;
 export const chaveDoMembro = (m: MembroDiaria) => (m.freela ? `freela:${m.freela.id}` : `user:${m.user?.id}`);

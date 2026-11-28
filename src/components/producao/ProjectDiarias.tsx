@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EsqueletoItens } from '@/components/ui/Esqueleto';
 import { CalendarDays, CalendarOff, Clock, CloudRain, LayoutGrid, MapPin, Pencil, Plus, UserPlus, Users2, X } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -13,7 +13,8 @@ import BloqueiosDeAgenda from '@/components/producao/BloqueiosDeAgenda';
 import { previsaoParaDiaria, type PrevisaoDia } from '@/lib/weather';
 import { SegmentedControl } from '@/components/ui/Tabs';
 import DiariaModal, { type DiariaDados } from '@/components/producao/DiariaModal';
-import { ListaDeEscalaveis, SELECT_DE_MEMBROS, chaveDoMembro, useCatalogoDeEscala, useConflitosDoDia, type MembroDiaria, type PessoaCatalogo } from '@/components/producao/escalaDaDiaria';
+import { ListaDeEscalaveis, SeloDeConfirmacao, buscarEscala, chaveDoMembro, gravarConfirmacao, useCatalogoDeEscala, useConflitosDoDia, type MembroDiaria, type PessoaCatalogo } from '@/components/producao/escalaDaDiaria';
+import { camposDaConfirmacao, mostraConfirmacao, resumoDeConfirmacao } from '@/lib/regrasDaEscala';
 import { viraODia } from '@/lib/horarioDiaria';
 import { consultaDeClima, type Local } from '@/lib/locais';
 import CalendarioEventos, { BarraDoCalendario } from '@/components/agenda/CalendarioEventos';
@@ -62,6 +63,9 @@ export default function ProjectDiarias({ projectId, canManage }: Props) {
   const [aberta, setAberta] = useState<{ id: string | null; inicial?: DiariaDados } | null>(null);
   const [equipes, setEquipes] = useState<Record<string, MembroDiaria[]>>({});
   const [escalaIndisponivel, setEscalaIndisponivel] = useState(false);
+  // O banco já tem a confirmação por pessoa? (antes da migration, a tela segue sem ela)
+  const [comConfirmacao, setComConfirmacao] = useState(false);
+  const filaDaConfirmacaoRef = useRef<Promise<void>>(Promise.resolve());
   const [escalando, setEscalando] = useState<Diaria | null>(null);
   const catalogo = useCatalogoDeEscala(projectId);
   const [editandoFuncao, setEditandoFuncao] = useState<MembroDiaria | null>(null);
@@ -96,14 +100,14 @@ export default function ProjectDiarias({ projectId, canManage }: Props) {
     setLoading(false);
     // Escala de cada diária (tabela pode não existir antes da migration).
     if (lista.length > 0) {
-      const eq = await supabase.from('diaria_members')
-        .select(SELECT_DE_MEMBROS)
-        .in('diaria_id', lista.map(d => d.id));
-      if (eq.error) setEscalaIndisponivel(true);
+      await filaDaConfirmacaoRef.current;
+      const eq = await buscarEscala(lista.map(d => d.id));
+      if (eq.erro) setEscalaIndisponivel(true);
       else {
         setEscalaIndisponivel(false);
+        setComConfirmacao(eq.comConfirmacao);
         const porDiaria: Record<string, MembroDiaria[]> = {};
-        for (const m of (eq.data as unknown as MembroDiaria[]) || []) {
+        for (const m of eq.membros) {
           (porDiaria[m.diaria_id] ||= []).push(m);
         }
         setEquipes(porDiaria);
@@ -139,6 +143,18 @@ export default function ProjectDiarias({ projectId, canManage }: Props) {
     else load();
   };
 
+  // Um clique no selo do cartão: muda na hora e grava em fila (cliques seguidos não se invertem).
+  const alternarConfirmacao = (m: MembroDiaria) => {
+    const confirmar = !m.confirmado_em;
+    const marca = camposDaConfirmacao(confirmar).confirmado_em;
+    setEquipes(e => ({ ...e, [m.diaria_id]: (e[m.diaria_id] || []).map(x => x.id === m.id ? { ...x, confirmado_em: marca } : x) }));
+    filaDaConfirmacaoRef.current = filaDaConfirmacaoRef.current.then(async () => {
+      if (await gravarConfirmacao(m.id, confirmar)) return;
+      toast.error('Não foi possível salvar a confirmação.');
+      setEquipes(e => ({ ...e, [m.diaria_id]: (e[m.diaria_id] || []).map(x => x.id === m.id ? { ...x, confirmado_em: m.confirmado_em ?? null } : x) }));
+    }).catch(() => { toast.error('Não foi possível salvar a confirmação.'); });
+  };
+
   // Clima: busca uma vez por diária com local + data dentro da janela.
   useEffect(() => {
     diarias.forEach(d => {
@@ -158,7 +174,14 @@ export default function ProjectDiarias({ projectId, canManage }: Props) {
       const nomes = (equipes[d.id] || []).map(m => m.freela?.nome || m.user?.full_name).filter(Boolean) as string[];
       const detalhes: string[] = [];
       if (loc?.observacoes) detalhes.push(loc.observacoes);
-      detalhes.push(nomes.length ? `Equipe: ${nomes.join(', ')}` : 'Equipe ainda não escalada');
+      // Confirmação só para o que ainda vai acontecer.
+      const escala = equipes[d.id] || [];
+      const conta = comConfirmacao && mostraConfirmacao(d.data, agoraIso) && escala.length
+        ? resumoDeConfirmacao(escala.map(m => ({ confirmado: !!m.confirmado_em }))) : null;
+      const nomesComStatus = conta
+        ? escala.map(m => `${m.freela?.nome || m.user?.full_name}${m.confirmado_em ? ' ✓' : ' (a confirmar)'}`)
+        : nomes;
+      detalhes.push(nomes.length ? `Equipe${conta ? ` (${conta.texto})` : ''}: ${nomesComStatus.join(', ')}` : 'Equipe ainda não escalada');
       if (p) detalhes.push(`Previsão: ${p.tempMin}° a ${p.tempMax}° · ${p.chanceChuva}% de chuva`);
       return {
         id: d.id, titulo: d.nome, data: d.data!,
@@ -167,13 +190,13 @@ export default function ProjectDiarias({ projectId, canManage }: Props) {
         duracaoPadraoMin: Math.round((Number(d.duracao_horas) || 10) * 60),
         cor: chuva ? '#f59e0b' : passada ? '#16a34a' : '#EFC700',
         Icon: CalendarDays,
-        subtitulo: [d.local, nomes.length ? `${nomes.length} na equipe` : 'sem equipe'].filter(Boolean).join(' · '),
+        subtitulo: [d.local, conta ? conta.texto : nomes.length ? `${nomes.length} na equipe` : 'sem equipe'].filter(Boolean).join(' · '),
         detalhes,
         selo: chuva ? `Chuva ${p!.chanceChuva}%` : passada ? 'Feita' : null,
         passado: passada,
       };
     });
-  }, [diarias, clima, equipes, locaisPorId]);
+  }, [diarias, clima, equipes, locaisPorId, comConfirmacao]);
 
   if (loading) return <EsqueletoItens n={4} />;
 
@@ -343,9 +366,13 @@ export default function ProjectDiarias({ projectId, canManage }: Props) {
                 {/* Escala desta diária: quem trabalha nela. Fornecedor escalado
                     em diária com data dispara a cobrança de nota sozinho. */}
                 <div className="mt-3 pt-3 border-t border-lumos-border/50">
-                  <p className="text-[9.5px] font-black uppercase tracking-widest text-lumos-text-secondary flex items-center gap-1.5 mb-1.5">
-                    <Users2 className="w-3 h-3" /> Equipe da diária
-                    {(equipes[d.id]?.length || 0) > 0 && <span className="normal-case tracking-normal">· {equipes[d.id]!.length}</span>}
+                  <p className="text-[9.5px] font-black uppercase tracking-widest text-lumos-text-secondary flex items-center flex-wrap gap-x-1.5 gap-y-0.5 mb-1.5">
+                    <Users2 className="w-3 h-3" />
+                    <span className="whitespace-nowrap">Equipe da diária{(equipes[d.id]?.length || 0) > 0 && <span className="normal-case tracking-normal"> · {equipes[d.id]!.length}</span>}</span>
+                    {comConfirmacao && !passada && (equipes[d.id]?.length || 0) > 0 && (() => {
+                      const r = resumoDeConfirmacao(equipes[d.id]!.map(m => ({ confirmado: !!m.confirmado_em })));
+                      return <span className={clsx('ml-auto whitespace-nowrap normal-case tracking-normal font-black', r.completa ? 'text-green-600 dark:text-green-400' : 'text-amber-600 dark:text-amber-400')}>{r.texto}</span>;
+                    })()}
                   </p>
                   {escalaIndisponivel ? (
                     <p className="text-[10px] text-lumos-text-secondary italic">Falta rodar a migration da escala no banco.</p>
@@ -354,7 +381,11 @@ export default function ProjectDiarias({ projectId, canManage }: Props) {
                       {(equipes[d.id] || []).map(m => (
                         <span key={m.id} className={clsx('inline-flex items-center gap-1 rounded-full border pl-2 py-0.5 text-[10.5px] font-bold',
                           m.freela ? 'bg-lumos-yellow/10 border-lumos-yellow/40 text-lumos-text-primary' : 'bg-lumos-text-secondary/10 border-lumos-border text-lumos-text-primary',
-                          canManage ? 'pr-1' : 'pr-2')}>
+                          canManage ? 'pr-1' : 'pr-2', comConfirmacao && !passada && '!pl-1')}>
+                          {comConfirmacao && !passada && (
+                            <SeloDeConfirmacao compacto confirmado={!!m.confirmado_em} nome={m.freela?.nome || m.user?.full_name || ''}
+                              onAlternar={canManage ? () => alternarConfirmacao(m) : undefined} />
+                          )}
                           <button type="button" disabled={!canManage} title={canManage ? 'Editar função' : undefined}
                             onClick={() => canManage && setEditandoFuncao(m)} className="text-left">
                             {m.freela?.nome || m.user?.full_name}
