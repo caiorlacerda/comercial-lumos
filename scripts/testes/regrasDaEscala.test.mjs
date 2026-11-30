@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   chaveDoNome, compararFichaComEscala, temDiferenca, assinaturaDaDiferenca, aplicarEscalaNaFicha,
   conflitosPorPessoa, montarMensagemDaDiaria, linkDoMapa,
+  mostraConfirmacao, resumoDeConfirmacao, semColunaDeConfirmacao, camposDaConfirmacao, nomesNosDoisCadastros,
 } from '../../src/lib/regrasDaEscala.ts';
 
 const p = (nome, funcao = '') => ({ nome, funcao });
@@ -109,3 +110,58 @@ test('mensagem com dados faltando e diária que vira a madrugada', () => {
   assert.match(montarMensagemDaDiaria({ nome: 'D', horaInicio: '09:00', equipe: [] }), /a partir das 09:00/);
   assert.match(montarMensagemDaDiaria({ nome: 'D', local: 'Praia', equipe: [] }), /\*Mapa:\* https:\/\/www\.google\.com\/maps\/search\/Praia/);
 });
+
+test('confirmação só aparece para hoje em diante e para diária sem data', () => {
+  assert.equal(mostraConfirmacao('2026-11-28', '2026-11-28'), true);
+  assert.equal(mostraConfirmacao('2026-12-01', '2026-11-28'), true);
+  assert.equal(mostraConfirmacao(null, '2026-11-28'), true);
+  assert.equal(mostraConfirmacao('2026-11-27', '2026-11-28'), false);
+});
+
+test('resumo de confirmados', () => {
+  assert.deepEqual(resumoDeConfirmacao([{ confirmado: true }, { confirmado: false }, {}, { confirmado: true }]), { total: 4, confirmados: 2, completa: false, texto: '2/4 confirmados' });
+  assert.equal(resumoDeConfirmacao([{ confirmado: true }]).texto, '1/1 confirmado');
+  assert.equal(resumoDeConfirmacao([{ confirmado: true }]).completa, true);
+  assert.deepEqual(resumoDeConfirmacao([]), { total: 0, confirmados: 0, completa: false, texto: '0/0 confirmados' });
+});
+
+test('reconhece o banco sem a coluna, e não confunde com outros erros', () => {
+  assert.equal(semColunaDeConfirmacao({ code: '42703', message: 'column diaria_members.confirmado_em does not exist' }), true);
+  assert.equal(semColunaDeConfirmacao({ code: 'PGRST204', message: "Could not find the 'confirmado_em' column of 'diaria_members' in the schema cache" }), true);
+  assert.equal(semColunaDeConfirmacao({ code: '42501', message: 'permission denied for table diaria_members' }), false);
+  assert.equal(semColunaDeConfirmacao({ message: 'Failed to fetch' }), false);
+  assert.equal(semColunaDeConfirmacao(null), false);
+});
+
+test('marcar e desmarcar grava SÓ confirmado_em (não aciona a cobrança de nota)', () => {
+  const agora = new Date('2026-11-28T12:00:00Z');
+  assert.deepEqual(camposDaConfirmacao(true, agora), { confirmado_em: '2026-11-28T12:00:00.000Z' });
+  assert.deepEqual(camposDaConfirmacao(false, agora), { confirmado_em: null });
+  assert.deepEqual(Object.keys(camposDaConfirmacao(true)), ['confirmado_em']);
+});
+
+test('WhatsApp mostra quem confirmou quando a confirmação vale para a diária', () => {
+  const msg = montarMensagemDaDiaria({ nome: 'D', equipe: [{ nome: 'Ana', funcao: 'Direção', confirmado: true }, { nome: 'Bruno', funcao: '', confirmado: false }] });
+  assert.match(msg, /\*Equipe \(1\/2 confirmados\):\*\n• Ana: Direção ✅\n• Bruno _\(a confirmar\)_$/);
+  const sem = montarMensagemDaDiaria({ nome: 'D', equipe: [{ nome: 'Ana', funcao: 'Direção' }] });
+  assert.match(sem, /\*Equipe:\*\n• Ana: Direção$/);
+});
+
+test('a confirmação não conta como diferença entre a ficha e a escala', () => {
+  const d = compararFichaComEscala([{ nome: 'Ana', funcao: 'Foto' }], [{ nome: 'Ana', funcao: 'Foto', confirmado: false }]);
+  assert.equal(temDiferenca(d), false);
+});
+
+test('acha quem está como fornecedor e como time, sem ligar para acento e caixa', () => {
+  const r = nomesNosDoisCadastros([
+    { tipo: 'freela', nome: 'Vinícius  Ankerkrone' }, { tipo: 'user', nome: 'vinicius ankerkrone' },
+    { tipo: 'freela', nome: 'Carol Garcia' }, { tipo: 'user', nome: 'Carol Garcia ' },
+    { tipo: 'freela', nome: 'Só Fornecedor' }, { tipo: 'user', nome: 'Só Time' },
+  ]);
+  assert.deepEqual([...r].sort(), [chaveDoNome('Carol Garcia'), chaveDoNome('Vinicius Ankerkrone')].sort());
+});
+
+test('dois fornecedores com o mesmo nome não contam como "nos dois cadastros"', () => {
+  assert.equal(nomesNosDoisCadastros([{ tipo: 'freela', nome: 'Ana' }, { tipo: 'freela', nome: 'Ana' }]).size, 0);
+});
+
