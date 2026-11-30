@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { addDays, addWeeks, isToday, subWeeks, format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -28,6 +28,9 @@ import QuemEditaModal, { PERMISSAO_CRONOGRAMA } from '@/components/cronograma/Qu
 import VincularNomesModal from '@/components/cronograma/VincularNomesModal';
 import { type ItemAutomatico, automaticosDaCelula, buscarAutomaticos } from '@/lib/cronogramaAutomatico';
 import AgendaDaSemana from '@/components/cronograma/AgendaDaSemana';
+import ItemAutomaticoView from '@/components/cronograma/ItemAutomaticoView';
+import { type Destino, avisoDoMovimento, conferirDestino, podeArrastarAutomatico } from '@/lib/moverNoCronograma';
+import { moverTarefaDoCronograma } from '@/lib/moverTarefaDoCronograma';
 import {
   type Item, type Linha, type Semana, type TipoItem, type TipoLinha,
   type TarefaCatalogo, type Vinculo,
@@ -76,8 +79,8 @@ export default function CronogramaEdicao() {
   const [levarItens, setLevarItens] = useState(true);
   const [novaLinha, setNovaLinha] = useState(false);
   const [vinculando, setVinculando] = useState<Item | null>(null);
-  // O que está sendo arrastado (um item ou uma linha) e a célula onde o item cairia.
-  const [arrastando, setArrastando] = useState<{ tipo: 'item' | 'linha'; id: string; largura: number } | null>(null);
+  // O que está sendo arrastado (um item, um cartão automático ou uma linha) e a célula onde ele cairia.
+  const [arrastando, setArrastando] = useState<{ tipo: 'item' | 'linha' | 'auto'; id: string; largura: number; auto?: ItemAutomatico } | null>(null);
   const [celulaAlvo, setCelulaAlvo] = useState<string | null>(null);
   // Duas visões dos MESMOS itens: "Por pessoa" (a grade da planilha, onde se edita) e "Por dia"
   // (agenda da semana, com filtro por pessoa). A escolha fica guardada neste navegador.
@@ -126,10 +129,24 @@ export default function CronogramaEdicao() {
   // Diárias e entregas da semana, que aparecem sozinhas nas linhas Externas e Entregas (nada é gravado).
   const [automaticos, setAutomaticos] = useState<ItemAutomatico[]>([]);
   const temSemana = !!dados?.semana;
+  const pedidoDosAutomaticosRef = useRef(0);
+  const semanaDosAutomaticosRef = useRef('');
   const carregarAutomaticos = useCallback(async () => {
-    if (!temSemana) { setAutomaticos([]); return; }
-    try { setAutomaticos(await buscarAutomaticos(chave)); } catch { setAutomaticos([]); }
+    const pedido = ++pedidoDosAutomaticosRef.current;
+    if (!temSemana) { semanaDosAutomaticosRef.current = ''; setAutomaticos([]); return; }
+    try {
+      const lista = await buscarAutomaticos(chave);
+      if (pedido !== pedidoDosAutomaticosRef.current) return;   // chegou atrasada
+      semanaDosAutomaticosRef.current = chave;
+      setAutomaticos(lista);
+    } catch {
+      // Sem conexão: mantém o que já está na tela desta semana (só esvazia se for de outra).
+      if (pedido === pedidoDosAutomaticosRef.current && semanaDosAutomaticosRef.current !== chave) setAutomaticos([]);
+    }
   }, [chave, temSemana]);
+  // Quem termina de gravar recarrega a semana que está aberta AGORA, mesmo que tenha trocado no meio.
+  const carregarAutomaticosRef = useRef(carregarAutomaticos);
+  carregarAutomaticosRef.current = carregarAutomaticos;
   useEffect(() => { carregarAutomaticos(); }, [carregarAutomaticos]);
   useRealtimeRefetch(['project_diarias', 'project_tasks'], carregarAutomaticos);
 
@@ -223,14 +240,63 @@ export default function CronogramaEdicao() {
     return d && (d.tipo === 'item' || d.tipo === 'celula') ? `${d.linhaId}|${d.dia}` : null;
   };
   const aoComecarArrasto = (e: DragStartEvent) => {
-    const tipo = e.active.data.current?.tipo === 'linha' ? 'linha' : 'item';
-    setArrastando({ tipo, id: String(e.active.id), largura: e.active.rect.current.initial?.width ?? 160 });
+    const dado = e.active.data.current;
+    const tipo = dado?.tipo === 'linha' ? 'linha' : dado?.tipo === 'auto' ? 'auto' : 'item';
+    setArrastando({ tipo, id: String(e.active.id), largura: e.active.rect.current.initial?.width ?? 160, auto: dado?.auto as ItemAutomatico | undefined });
   };
-  const aoArrastarSobre = (e: DragOverEvent) => setCelulaAlvo(arrastando?.tipo === 'item' ? celulaDe(e.over) : null);
+  /** Para onde um cartão automático iria se fosse solto aqui. */
+  const destinoDe = (over: DragOverEvent['over']): Destino | null => {
+    const d = over?.data.current;
+    if (!d || (d.tipo !== 'item' && d.tipo !== 'celula')) return null;
+    const linha = dados?.linhas.find(l => l.id === d.linhaId);
+    return linha ? { tipo: linha.tipo, userId: linha.user_id, dia: d.dia as string } : null;
+  };
+  const aoArrastarSobre = (e: DragOverEvent) => {
+    if (arrastando?.tipo === 'item') { setCelulaAlvo(celulaDe(e.over)); return; }
+    // Cartão automático só acende a célula onde ele pode ficar.
+    const destino = arrastando?.auto ? destinoDe(e.over) : null;
+    setCelulaAlvo(destino && conferirDestino(arrastando!.auto!, destino).tipo === 'mover' ? celulaDe(e.over) : null);
+  };
   const aoTerminarArrasto = (e: DragEndEvent) => {
     const tipo = arrastando?.tipo;
     setArrastando(null); setCelulaAlvo(null);
-    if (tipo === 'linha') aoSoltarLinha(e); else aoSoltarItem(e);
+    if (tipo === 'linha') aoSoltarLinha(e); else if (tipo === 'auto') aoSoltarAutomatico(e); else aoSoltarItem(e);
+  };
+
+  // ── Cartões automáticos: soltar grava na TAREFA de origem ──────────────
+  const [salvandoAuto, setSalvandoAuto] = useState<ReadonlySet<string>>(() => new Set());
+  const podeArrastarAuto = (a: ItemAutomatico) =>
+    podeArrastarAutomatico(a, { editaCronograma: podeEditar, editaTarefas: isAdmin || can('ordem_do_dia'), papel: profile?.role });
+
+  const aoSoltarAutomatico = async (e: DragEndEvent) => {
+    const cartao = e.active.data.current?.auto as ItemAutomatico | undefined;
+    const destino = destinoDe(e.over);
+    if (!cartao?.taskId || !destino || !podeArrastarAuto(cartao) || salvandoAuto.has(cartao.id)) return;
+    const conferencia = conferirDestino(cartao, destino);
+    if (conferencia.tipo === 'nada') return;
+    if (conferencia.tipo === 'recusar') { toast.error(conferencia.aviso); return; }
+
+    const linha = dados!.linhas.find(l => l.id === e.over!.data.current!.linhaId)!;
+    const userNovo = cartao.linhaTipo === 'pessoa' ? destino.userId : cartao.userId;
+    const posicionar = (dia: string, userId: ItemAutomatico['userId']) =>
+      setAutomaticos(lista => lista.map(x => (x.id === cartao.id ? { ...x, dia, userId } : x)));
+    const marcar = (gravando: boolean) => setSalvandoAuto(s => { const n = new Set(s); if (gravando) n.add(cartao.id); else n.delete(cartao.id); return n; });
+
+    // Otimista: o cartão muda de lugar na hora e volta se o banco não aceitar.
+    posicionar(destino.dia, userNovo);
+    marcar(true);
+    const res = await moverTarefaDoCronograma(cartao.taskId, cartao, destino);
+    if (res.ok) {
+      // Item digitado sobre o mesmo trabalho esconde o cartão (regra de sempre): avisa para não parecer que sumiu.
+      const some = !automaticosDaCelula([{ ...cartao, dia: destino.dia, userId: userNovo }], linha, destino.dia, itensDe(linha.id, destino.dia)).length;
+      toast.success(avisoDoMovimento(cartao.titulo || cartao.texto, res.campos, nomeDaLinha(linha), some));
+    } else {
+      posicionar(cartao.dia, cartao.userId);
+      toast.error(res.aviso);
+    }
+    marcar(false);
+    carregarAutomaticosRef.current();
+    carregarTarefas();
   };
 
   // Soltar um item: ele vai para a posição sobre a qual caiu (ou para o fim da célula vazia/solta),
@@ -444,7 +510,7 @@ export default function CronogramaEdicao() {
                   <SortableContext items={linhasOrdenadas.map(l => l.id)} strategy={verticalListSortingStrategy}>
                     {linhasOrdenadas.map(l => (
                       <LinhaDoCronograma key={l.id} linha={l} dias={dias} podeEditar={podeEditar}
-                        itensDe={itensDe} automaticosDe={automaticosDe} celulaAlvo={celulaAlvo} onAdicionar={adicionarItem} onAtualizar={atualizarItem} onRemover={removerItem}
+                        itensDe={itensDe} automaticosDe={automaticosDe} podeArrastarAuto={podeArrastarAuto} salvandoAuto={salvandoAuto} celulaAlvo={celulaAlvo} onAdicionar={adicionarItem} onAtualizar={atualizarItem} onRemover={removerItem}
                         onVincular={setVinculando} onDesvincular={id => vincularItem(id, null)} onLigar={vincularItem} onRenomear={renomearLinha} onRemoverLinha={removerLinha} />
                     ))}
                   </SortableContext>
@@ -453,6 +519,11 @@ export default function CronogramaEdicao() {
                       const it = dados.itens.find(i => i.id === arrastando.id);
                       return it ? <div style={{ width: arrastando.largura }}><ItemFlutuante item={it} /></div> : null;
                     })()}
+                    {arrastando?.auto && (
+                      <div style={{ width: arrastando.largura }} className="rounded bg-lumos-surface shadow-2xl ring-1 ring-lumos-yellow/60">
+                        <ItemAutomaticoView item={arrastando.auto} arrastavel />
+                      </div>
+                    )}
                   </DragOverlay>
                 </DndContext>
               </div>
@@ -524,12 +595,14 @@ export default function CronogramaEdicao() {
 
 // ── Uma linha da grade (arrastável pela alça à esquerda) ─────────────────────
 // Fica FORA da página de propósito: declarada dentro, seria recriada a cada atualização de estado.
-function LinhaDoCronograma({ linha: l, dias, podeEditar, itensDe, automaticosDe, celulaAlvo, onAdicionar, onAtualizar, onRemover, onVincular, onDesvincular, onLigar, onRenomear, onRemoverLinha }: {
+function LinhaDoCronograma({ linha: l, dias, podeEditar, itensDe, automaticosDe, podeArrastarAuto, salvandoAuto, celulaAlvo, onAdicionar, onAtualizar, onRemover, onVincular, onDesvincular, onLigar, onRenomear, onRemoverLinha }: {
   linha: Linha;
   dias: ReturnType<typeof diasDaSemana>;
   podeEditar: boolean;
   itensDe: (linhaId: string, dia: string) => Item[];
   automaticosDe: (linha: Linha, dia: string) => ItemAutomatico[];
+  podeArrastarAuto: (a: ItemAutomatico) => boolean;
+  salvandoAuto: ReadonlySet<string>;
   celulaAlvo: string | null;
   onAdicionar: (linha: Linha, dia: string, texto: string, tipo: TipoItem, vinculo?: Vinculo) => void;
   onAtualizar: (id: string, patch: Partial<Pick<Item, 'texto' | 'tipo'>>) => void;
@@ -577,7 +650,7 @@ function LinhaDoCronograma({ linha: l, dias, podeEditar, itensDe, automaticosDe,
         <div key={d.iso} className={clsx('border-l border-lumos-border/60 flex flex-col', isToday(d.data) && 'bg-lumos-yellow/[0.05]')}>
           <CelulaCronograma
             linhaId={l.id} dia={d.iso} destaque={celulaAlvo === `${l.id}|${d.iso}`}
-            itens={itensDe(l.id, d.iso)} automaticos={automaticosDe(l, d.iso)} userId={l.user_id} podeEditar={podeEditar} tipoPadrao={tipoPadraoDaLinha(l)} fimDeSemana={d.fimDeSemana}
+            itens={itensDe(l.id, d.iso)} automaticos={automaticosDe(l, d.iso)} podeArrastarAuto={podeArrastarAuto} salvandoAuto={salvandoAuto} userId={l.user_id} podeEditar={podeEditar} tipoPadrao={tipoPadraoDaLinha(l)} fimDeSemana={d.fimDeSemana}
             onAdicionar={(texto, tipo, vinculo) => onAdicionar(l, d.iso, texto, tipo, vinculo)}
             onAtualizar={onAtualizar} onRemover={onRemover} onVincular={onVincular} onDesvincular={onDesvincular}
             onLigar={(id, v) => onLigar(id, v)} />

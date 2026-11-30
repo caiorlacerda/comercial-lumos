@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { Link2, Plus, Unlink, X } from 'lucide-react';
-import { useDroppable } from '@dnd-kit/core';
+import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { type Item, type TarefaCatalogo, type TipoItem, type Vinculo, CORES_LIVRES, TIPOS, buscarTarefasArroba, linkDoItem, sugerirTarefas, tipoDoItem, vinculoDeTarefa } from '@/lib/cronograma';
@@ -20,6 +20,7 @@ import ItemAutomaticoView from '@/components/cronograma/ItemAutomaticoView';
  *  · o ponto colorido troca o tipo (a cor da legenda) e vincula o item a um projeto/tarefa
  *  · ao digitar, aparecem tarefas parecidas da plataforma: Enter/clique liga o item à tarefa; o ícone de corrente (ao passar o mouse) abre a busca
  *  · arraste um item para mudar a ordem, o dia ou a pessoa (o DndContext fica na página)
+ *  · cartão tracejado de prazo ou entrega também arrasta, e a data muda na própria tarefa
  * Sem permissão de edição a célula só mostra.
  */
 
@@ -31,7 +32,9 @@ interface Props {
   tipoPadrao: TipoItem;
   fimDeSemana?: boolean;
   destaque?: boolean;          // é a célula onde o item arrastado vai cair
-  automaticos?: ItemAutomatico[];   // diárias/entregas/prazos que vêm sozinhos (só leitura)
+  automaticos?: ItemAutomatico[];   // diárias/entregas/prazos que vêm sozinhos
+  podeArrastarAuto?: (a: ItemAutomatico) => boolean;
+  salvandoAuto?: ReadonlySet<string>;   // cartões com gravação em andamento
   userId?: string | null;      // a pessoa da linha (as tarefas dela são sugeridas primeiro)
   onAdicionar: (texto: string, tipo: TipoItem, vinculo?: Vinculo) => void;
   onAtualizar: (id: string, patch: Partial<Pick<Item, 'texto' | 'tipo'>>) => void;
@@ -339,7 +342,16 @@ function LinhaDeItem({ item, linhaId, dia, userId, podeEditar, onAtualizar, onRe
   );
 }
 
-export default function CelulaCronograma({ linhaId, dia, itens, automaticos = [], userId, podeEditar, tipoPadrao, fimDeSemana, destaque, onAdicionar, onAtualizar, onRemover, onVincular, onDesvincular, onLigar }: Props) {
+/** Cartão tracejado que dá para arrastar. Sem o gatilho de teclado: Enter e espaço continuam abrindo a tarefa. */
+function AutomaticoArrastavel({ item, linhaId, dia, salvando }: { item: ItemAutomatico; linhaId: string; dia: string; salvando: boolean }) {
+  const { listeners, setNodeRef, isDragging } = useDraggable({
+    id: `auto|${linhaId}|${item.id}`, data: { tipo: 'auto', linhaId, dia, auto: item }, disabled: salvando,
+  });
+  const { onKeyDown: _teclado, ...ponteiro } = listeners ?? {};
+  return <ItemAutomaticoView ref={setNodeRef} {...ponteiro} item={item} arrastavel salvando={salvando} className={isDragging ? 'opacity-30' : undefined} />;
+}
+
+export default function CelulaCronograma({ linhaId, dia, itens, automaticos = [], podeArrastarAuto, salvandoAuto, userId, podeEditar, tipoPadrao, fimDeSemana, destaque, onAdicionar, onAtualizar, onRemover, onVincular, onDesvincular, onLigar }: Props) {
   const [novo, setNovo] = useState(false);
   // Depois de gravar com Enter o campo é remontado limpo, pronto para o próximo item.
   const [chave, setChave] = useState(0);
@@ -357,7 +369,9 @@ export default function CelulaCronograma({ linhaId, dia, itens, automaticos = []
         ))}
       </SortableContext>
 
-      {automaticos.map(a => <ItemAutomaticoView key={a.id} item={a} />)}
+      {automaticos.map(a => podeArrastarAuto?.(a)
+        ? <AutomaticoArrastavel key={a.id} item={a} linhaId={linhaId} dia={dia} salvando={!!salvandoAuto?.has(a.id)} />
+        : <ItemAutomaticoView key={a.id} item={a} />)}
 
       {podeEditar && novo && (
         <div className={clsx('rounded border border-dashed border-lumos-yellow/60 px-1.5 py-1', tipoDoItem(tipoPadrao).caixa)}>
