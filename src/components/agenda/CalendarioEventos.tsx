@@ -28,7 +28,7 @@ const tint = (cor: string, pct: number) => `color-mix(in srgb, ${cor} ${pct}%, t
 const solido = (e: EventoCal) => (e.passado ? `color-mix(in srgb, ${e.cor} 70%, var(--color-lumos-surface))` : e.cor);
 
 const horarioTexto = (e: EventoCal) => {
-  if (!e.hora) return 'Dia todo';
+  if (!e.hora) return e.semHora || 'Dia todo';
   const i = e.hora.slice(0, 5);
   if (!e.horaFim) return i;
   const f = e.horaFim.slice(0, 5);
@@ -146,7 +146,7 @@ function LinhaEvento({ e, onAbrir }: { e: EventoCal; onAbrir: (e: EventoCal) => 
       className={clsx('w-full flex items-stretch gap-3 px-3 py-2.5 text-left hover:bg-lumos-text-primary/5 border-b border-lumos-border/50 last:border-0', e.passado && 'opacity-60')}>
       <span className="w-1 rounded-full flex-shrink-0" style={{ background: e.cor }} />
       <span className="w-[74px] flex-shrink-0 text-[11px] font-black tabular-nums text-lumos-text-primary leading-snug">
-        {e.hora ? <>{e.hora.slice(0, 5)}{e.horaFim && <span className="block font-semibold text-lumos-text-secondary">{e.horaFim.slice(0, 5)}</span>}</> : <span className="font-semibold text-lumos-text-secondary">Dia todo</span>}
+        {e.hora ? <>{e.hora.slice(0, 5)}{e.horaFim && <span className="block font-semibold text-lumos-text-secondary">{e.horaFim.slice(0, 5)}</span>}</> : <span className="font-semibold text-lumos-text-secondary">{e.semHora || 'Dia todo'}</span>}
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5 min-w-0 text-[12.5px] font-bold text-lumos-text-primary">

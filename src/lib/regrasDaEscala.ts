@@ -6,9 +6,40 @@
 
 export interface PessoaDaFicha { nome: string; funcao: string }
 
+// ── confirmação de cada pessoa na diária ─────────────────────────────
+
+/** A confirmação só interessa para o que ainda vai acontecer (hoje em diante, ou sem data). */
+export const mostraConfirmacao = (data: string | null | undefined, hoje: string) => !data || data >= hoje;
+
+export function resumoDeConfirmacao(equipe: { confirmado?: boolean }[]) {
+  const total = equipe.length;
+  const confirmados = equipe.filter(p => p.confirmado).length;
+  return { total, confirmados, completa: total > 0 && confirmados === total, texto: `${confirmados}/${total} ${total === 1 ? 'confirmado' : 'confirmados'}` };
+}
+
+/** O banco ainda não tem a coluna (migration não aplicada)? Aí a tela segue sem a confirmação. */
+export const semColunaDeConfirmacao = (erro: { message?: string | null; code?: string | null } | null | undefined) =>
+  !!erro && /confirmado_em/.test(String(erro.message || ''))
+  && (erro.code === '42703' || erro.code === 'PGRST204' || /does not exist|could not find|schema cache/i.test(String(erro.message || '')));
+
+/**
+ * O que se grava ao marcar ou desmarcar. SÓ esta coluna: o gatilho de cobrança de nota
+ * (trg_nota_escala) dispara em UPDATE de freela_id ou funcao, então eles nunca entram aqui.
+ */
+export const camposDaConfirmacao = (confirmar: boolean, agora: Date = new Date()) =>
+  ({ confirmado_em: confirmar ? agora.toISOString() : null });
+
 const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
 /** A ficha técnica guarda só nome e função (sem id), então a pessoa é reconhecida pelo nome. */
 export const chaveDoNome = (s?: string | null) => semAcento(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+// ── mesma pessoa nos dois cadastros ──────────────────────────────────
+
+/** Nomes que existem ao mesmo tempo como fornecedor e como time (sem ligar para acento ou caixa). */
+export function nomesNosDoisCadastros(catalogo: { tipo: 'user' | 'freela'; nome: string }[]): Set<string> {
+  const time = new Set(catalogo.filter(p => p.tipo === 'user').map(p => chaveDoNome(p.nome)));
+  return new Set(catalogo.filter(p => p.tipo === 'freela').map(p => chaveDoNome(p.nome)).filter(n => n && time.has(n)));
+}
 
 // ── ordem do dia × escala ─────────────────────────────────────────────
 
@@ -104,7 +135,8 @@ export interface DadosDaMensagem {
   local?: string | null;
   /** Endereço do local cadastrado: o mapa usa ele quando existe. */
   endereco?: string | null;
-  equipe: PessoaDaFicha[];
+  /** `confirmado` só vem quando a confirmação vale para esta diária; sem ele a mensagem não fala disso. */
+  equipe: (PessoaDaFicha & { confirmado?: boolean })[];
 }
 
 export function montarMensagemDaDiaria(d: DadosDaMensagem): string {
@@ -125,8 +157,11 @@ export function montarMensagemDaDiaria(d: DadosDaMensagem): string {
   linhas.push('');
   if (d.equipe.length === 0) linhas.push('*Equipe:* ainda não escalada');
   else {
-    linhas.push('*Equipe:*');
-    for (const p of d.equipe) linhas.push(`• ${p.nome}${p.funcao?.trim() ? `: ${p.funcao.trim()}` : ''}`);
+    const comConfirmacao = d.equipe.some(p => p.confirmado !== undefined);
+    linhas.push(comConfirmacao ? `*Equipe (${resumoDeConfirmacao(d.equipe).texto}):*` : '*Equipe:*');
+    for (const p of d.equipe) {
+      linhas.push(`• ${p.nome}${p.funcao?.trim() ? `: ${p.funcao.trim()}` : ''}${comConfirmacao ? (p.confirmado ? ' ✅' : ' _(a confirmar)_') : ''}`);
+    }
   }
   return linhas.join('\n');
 }

@@ -10,6 +10,8 @@ export interface EventoCal {
   hora?: string | null;
   /** HH:MM. Fim menor que o início = termina no dia seguinte. */
   horaFim?: string | null;
+  /** O que dizer quando não há hora de início. Sem isto, "Dia todo". */
+  semHora?: string | null;
   /** Duração (min) quando só há início. Padrão 60. */
   duracaoPadraoMin?: number;
   /** Cor do evento (hex): faixa lateral e véu do fundo. */
