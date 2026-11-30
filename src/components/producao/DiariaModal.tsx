@@ -8,9 +8,11 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
 import Modal from '@/components/common/Modal';
 import SeletorDeLocal from '@/components/producao/SeletorDeLocal';
+import { BrutoDaDiaria } from '@/components/producao/bruto/AtalhosDoBruto';
 import { previsaoParaDiaria, type PrevisaoDia } from '@/lib/weather';
 import { duracaoDaDiaria, horarioInvalido, textoDoHorario } from '@/lib/horarioDiaria';
 import { consultaDeClima, type Local } from '@/lib/locais';
+import { DATA_MAXIMA, DATA_MINIMA, anoDaDiariaInvalido, avisoDoAno } from '@/lib/dataDaDiaria';
 import { linkDoMapa, montarMensagemDaDiaria, mostraConfirmacao, resumoDeConfirmacao, camposDaConfirmacao } from '@/lib/regrasDaEscala';
 import {
   AvatarDaPessoa, AvisoDeConflito, ListaDeEscalaveis, SeloDeConfirmacao, buscarEscala, chaveDaPessoa, chaveDoMembro, gravarConfirmacao, nomeDoMembro,
@@ -80,6 +82,9 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
   const temColunaDeConfirmacao = useConfirmacaoDisponivel();
   const filaDaConfirmacaoRef = useRef<Promise<void>>(Promise.resolve());
   const [adicionando, setAdicionando] = useState(false);
+  const [linkDeBrutoDigitado, setLinkDeBrutoDigitado] = useState(false);
+  // O aviso do ano só aparece fora do campo: enquanto se digita, o ano passa por valores pela metade.
+  const [digitandoData, setDigitandoData] = useState(false);
 
   const [projeto, setProjeto] = useState<{ nome: string | null; clienteId: string | null; clienteNome: string | null }>({ nome: null, clienteId: null, clienteNome: null });
   const [local, setLocal] = useState<Local | null>(null);
@@ -139,7 +144,8 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
     return () => { vivo = false; };
   }, [salvo?.local, salvo?.data, salvo?.local_id, local?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const sujo = canManage && !carregando && (assinatura(form) !== base || (!id && escolhidos.length > 0));
+  const mudouDados = canManage && !carregando && (assinatura(form) !== base || (!id && escolhidos.length > 0));
+  const sujo = mudouDados || linkDeBrutoDigitado;
   const fechar = () => {
     if (sujo && !confirm('Fechar sem salvar? O que você mudou nesta diária se perde.')) return;
     onClose();
@@ -225,7 +231,10 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
   // ── salvar / excluir / duplicar ──────────────────────────────────────
   const salvar = async () => {
     if (!form.nome?.trim()) { toast.error('Dê um nome pra diária.'); return; }
+    if (anoDaDiariaInvalido(form.data)) { toast.error(avisoDoAno(form.data!)); return; }
     if (horarioInvalido(form.hora_inicio, form.hora_fim)) { toast.error('Início e fim não podem ser iguais. Se termina de madrugada, ponha o horário do dia seguinte (ex.: 20:00 → 04:00).'); return; }
+    // O link do bruto tem botão próprio: não deixa ele sumir quando a janela fecha.
+    if (linkDeBrutoDigitado && !confirm('O link do bruto que você colou ainda não foi salvo (ele tem um botão Salvar próprio).\n\nSalvar a diária e descartar o link?')) return;
     // Mudou a data: as confirmações eram para o dia antigo. Quem decide é quem está salvando.
     const jaConfirmados = membros.filter(m => m.confirmado_em).length;
     const voltarConfirmacoes = !!id && temColunaDeConfirmacao && jaConfirmados > 0 && (form.data || null) !== (salvo?.data || null)
@@ -317,6 +326,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
     }));
     setEscolhidos(equipe);
     setMembros([]);
+    setLinkDeBrutoDigitado(false);
     setId(null);
     setSalvo(null);
     setOrdem(null);
@@ -395,6 +405,8 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
             </div>
           )}
 
+          {id && <BrutoDaDiaria key={id} projectId={projectId} diariaId={id} canManage={canManage} onRascunho={setLinkDeBrutoDigitado} />}
+
           {clima && !passada && (
             <p className={clsx('rounded-lumos border px-3 py-2 text-[11.5px] flex items-center gap-2',
               chuva ? 'border-amber-500/40 bg-amber-500/[0.07] text-lumos-text-primary' : 'border-lumos-border text-lumos-text-secondary')}>
@@ -415,7 +427,12 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
                 <div>
                   <label className={ROTULO}>Data prevista</label>
                   <input type="date" className="input-lumos w-full h-10 mt-1 text-sm"
+                    min={DATA_MINIMA} max={DATA_MAXIMA}
+                    onFocus={() => setDigitandoData(true)} onBlur={() => setDigitandoData(false)}
                     value={form.data || ''} onChange={e => mudar({ data: e.target.value })} />
+                  {!digitandoData && anoDaDiariaInvalido(form.data) && (
+                    <p role="alert" className="text-[10.5px] font-bold text-red-500 mt-1 leading-snug">{avisoDoAno(form.data!)}</p>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>

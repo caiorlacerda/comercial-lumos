@@ -9,6 +9,7 @@ import { useToast } from '@/context/ToastContext';
 import Select from '@/components/ui/Select';
 import Modal from '@/components/common/Modal';
 import { duracaoDaDiaria, horarioInvalido } from '@/lib/horarioDiaria';
+import { DATA_MAXIMA, DATA_MINIMA, anoDaDiariaInvalido, avisoDoAno } from '@/lib/dataDaDiaria';
 
 /**
  * Ordens do Dia do projeto. A OD nasce sempre de uma DIÁRIA: o modal pede
@@ -121,6 +122,7 @@ export default function ProjectOrdens({ projectId, projectName, projectCode, can
         toast.error('Dê um nome e uma data pra diária.');
         return;
       }
+      if (anoDaDiariaInvalido(dData)) { setSalvando(false); toast.error(avisoDoAno(dData)); return; }
       if (horarioInvalido(dInicio, dFim)) { setSalvando(false); toast.error('Início e fim não podem ser iguais. Se termina de madrugada, ponha o horário do dia seguinte.'); return; }
       const payload: Record<string, unknown> = {
         project_id: projectId,
@@ -308,7 +310,7 @@ export default function ProjectOrdens({ projectId, projectName, projectCode, can
                   </div>
                   <div>
                     <label className="text-[10px] font-black text-lumos-text-secondary uppercase tracking-widest">Data</label>
-                    <input type="date" value={dData} onChange={e => setDData(e.target.value)} className="input-lumos w-full h-9 mt-1 text-sm" />
+                    <input type="date" min={DATA_MINIMA} max={DATA_MAXIMA} value={dData} onChange={e => setDData(e.target.value)} className="input-lumos w-full h-9 mt-1 text-sm" />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>

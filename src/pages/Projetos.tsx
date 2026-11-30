@@ -17,6 +17,7 @@ import SecaoPortalProjeto from '@/components/producao/SecaoPortalProjeto';
 import ProjectStatusPipeline from '@/components/producao/ProjectStatusPipeline';
 import ProjectBriefing from '@/components/producao/ProjectBriefing';
 import ProjectDiarias from '@/components/producao/ProjectDiarias';
+import { BotaoBrutoDoProjeto, BrutoNaTarefa } from '@/components/producao/bruto/AtalhosDoBruto';
 import ProjectOrdens from '@/components/producao/ProjectOrdens';
 import ProjectEquipe from '@/components/producao/ProjectEquipe';
 import ProjectRoteiros from '@/components/producao/ProjectRoteiros';
@@ -2631,6 +2632,9 @@ export default function Projetos() {
                         <FolderClosed className="w-3.5 h-3.5" /> {projetoSemMarca ? 'Escolha a marca' : 'Pasta ainda não criada'}
                       </button>
                     )}
+                    {/* Bruto das gravações: abre a pasta direto; "Por diária" mostra o de cada gravação. */}
+                    <BotaoBrutoDoProjeto key={`bruto-${selectedProject.id}-${selectedProject.drive_folder_id || ''}`}
+                      projectId={selectedProject.id} nomeDoProjeto={selectedProject.name} canManage={canManage} />
                     {selectedProject.budget_id && (
                       <button
                         onClick={() => handleDownloadOS(selectedProject.id, selectedProject.budget_id!)}
@@ -3980,6 +3984,10 @@ export default function Projetos() {
                   taskId={selectedTask.id}
                   canManage={canManage}
                 />
+
+                {/* Bruto das gravações do projeto: é daqui que a edição parte. */}
+                <BrutoNaTarefa key={`bruto-${selectedTask.project_id}`} projectId={selectedTask.project_id}
+                  nomeDoProjeto={projects.find(p => p.id === selectedTask.project_id)?.name || ''} canManage={canManage} />
 
                 {/* Revisão de vídeo vinculada a esta tarefa (ver status/comentários e vincular) */}
                 <TaskVideoReview
