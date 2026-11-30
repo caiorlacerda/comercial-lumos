@@ -7,15 +7,16 @@ import { type Item, type Linha, type TipoItem, dataDeIso, iso, normalizar } from
  *  · linha Externas → as diárias (project_diarias) marcadas na semana
  *  · linha Entregas → as entregas ao cliente (data_entrega_cliente das tarefas) da semana
  *  · linha de PESSOA → as tarefas em aberto dela que vencem na semana (data_fim), no dia do prazo
- * São só leitura; para mudar, edita-se a diária/tarefa no projeto.
+ * Nada é gravado no cronograma. Prazos e entregas podem ser arrastados: a data muda na própria tarefa
+ * (ver moverNoCronograma.ts). A diária é só leitura aqui; para mudar, edita-se no projeto.
  */
 
 export interface ItemAutomatico {
   id: string;
   linhaTipo: 'externas' | 'entregas' | 'pessoa';
   userId?: string | null;   // linha de pessoa: de quem é a tarefa
-  taskId?: string;          // linha de pessoa: a tarefa (evita repetir o que já foi ligado/digitado à mão)
-  titulo?: string;          // título da tarefa, para comparar com o texto digitado
+  taskId?: string;          // prazo e entrega: a tarefa de origem (no prazo, também evita repetir o que já foi ligado à mão)
+  titulo?: string;          // título da tarefa (no prazo, é comparado com o texto digitado)
   status?: string | null;   // etapa da tarefa
   dia: string;          // AAAA-MM-DD
   texto: string;
@@ -37,6 +38,8 @@ export async function buscarAutomaticos(inicio: string): Promise<ItemAutomatico[
       .is('deleted_at', null).not('responsavel_id', 'is', null).not('status', 'in', '(concluido,entregue)')
       .gte('data_fim', inicio).lte('data_fim', fim),
   ]);
+  const falha = diarias.error || entregas.error || prazos.error;
+  if (falha) throw falha;
 
   const lista: (ItemAutomatico & { hora: string })[] = [];
   for (const d of (diarias.data as any[]) || []) {
@@ -54,7 +57,7 @@ export async function buscarAutomaticos(inicio: string): Promise<ItemAutomatico[
     if (!t.data_entrega_cliente) continue;
     const projeto = nomeDoProjeto(t.projects);
     lista.push({
-      id: `entrega:${t.id}`, linhaTipo: 'entregas', dia: String(t.data_entrega_cliente).slice(0, 10), tipo: 'entrega', projeto, hora: '',
+      id: `entrega:${t.id}`, linhaTipo: 'entregas', taskId: t.id, titulo: t.titulo, dia: String(t.data_entrega_cliente).slice(0, 10), tipo: 'entrega', projeto, hora: '',
       texto: projeto ? `${projeto} · ${t.titulo}` : t.titulo,
       link: `/producao/projetos?projectId=${t.project_id}&taskId=${t.id}`,
     });
