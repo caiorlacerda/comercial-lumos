@@ -1,7 +1,7 @@
 // Rodar: node --test scripts/testes/moverNoCronograma.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { avisoDoMovimento, camposDoMovimento, conferirDestino, podeArrastarAutomatico } from '../../src/lib/moverNoCronograma.ts';
+import { avisoDaDiariaMovida, avisoDoMovimento, camposDoMovimento, conferirDestino, perguntaDeMoverDiaria, podeArrastarAutomatico } from '../../src/lib/moverNoCronograma.ts';
 
 const prazo = { linhaTipo: 'pessoa', userId: 'ana', dia: '2026-12-02' };
 const entrega = { linhaTipo: 'entregas', dia: '2026-12-02' };
@@ -39,8 +39,17 @@ test('entrega só muda de dia, dentro da linha Entregas', () => {
   assert.equal(conferirDestino(entrega, naAna('2026-12-04')).tipo, 'recusar');
 });
 
-test('diária continua travada', () => {
-  assert.equal(conferirDestino(diaria, { tipo: 'externas', userId: null, dia: '2026-12-04' }).tipo, 'recusar');
+const nasExternas = dia => ({ tipo: 'externas', userId: null, dia });
+
+test('diária muda de dia, dentro da linha Externas', () => {
+  assert.deepEqual(conferirDestino(diaria, nasExternas('2026-12-04')), { tipo: 'mover' });
+  assert.deepEqual(conferirDestino(diaria, nasExternas('2026-12-02')), { tipo: 'nada' });
+});
+
+test('diária não sai da linha Externas', () => {
+  for (const destino of [naAna('2026-12-04'), nasEntregas('2026-12-04'), { tipo: 'criacao', userId: null, dia: '2026-12-04' }]) {
+    assert.match(conferirDestino(diaria, destino).aviso, /linha Externas/, destino.tipo);
+  }
 });
 
 // ── o que se grava ───────────────────────────────────────────────────
@@ -88,12 +97,12 @@ test('tarefa apagada não é alterada', () => {
 });
 
 // ── quem pode arrastar ───────────────────────────────────────────────
-const quem = (extra = {}) => ({ editaCronograma: true, editaTarefas: true, papel: 'producao', ...extra });
+const quem = (extra = {}) => ({ editaCronograma: true, editaNoProjeto: true, papel: 'producao', ...extra });
 
-test('precisa editar o cronograma E as tarefas do projeto', () => {
+test('precisa editar o cronograma E poder editar no projeto', () => {
   assert.equal(podeArrastarAutomatico(prazo, quem()), true);
   assert.equal(podeArrastarAutomatico(prazo, quem({ editaCronograma: false })), false);
-  assert.equal(podeArrastarAutomatico(prazo, quem({ editaTarefas: false })), false);
+  assert.equal(podeArrastarAutomatico(prazo, quem({ editaNoProjeto: false })), false);
 });
 
 test('entrega ao cliente segue os papéis que veem esse campo no projeto', () => {
@@ -101,8 +110,38 @@ test('entrega ao cliente segue os papéis que veem esse campo no projeto', () =>
   for (const papel of ['editor', 'social_media', 'basico', undefined]) assert.equal(podeArrastarAutomatico(entrega, quem({ papel })), false, String(papel));
 });
 
-test('diária não arrasta para ninguém', () => {
-  assert.equal(podeArrastarAutomatico(diaria, quem({ papel: 'admin' })), false);
+test('diária: a mesma permissão do formulário da diária, sem depender do papel', () => {
+  // No formulário (projeto e Agenda) a regra é admin ou 'ordem_do_dia'.
+  assert.equal(podeArrastarAutomatico(diaria, quem({ papel: 'editor' })), true);
+  assert.equal(podeArrastarAutomatico(diaria, quem({ editaNoProjeto: false, papel: 'producao' })), false);
+  assert.equal(podeArrastarAutomatico(diaria, quem({ editaCronograma: false, papel: 'admin' })), false);
+});
+
+// ── confirmação antes de mover a diária ──────────────────────────────
+const mudanca = (extra = {}) => ({ nome: 'Diária 1', projeto: 'Shopee', de: '2026-12-10', para: '2026-12-12', ordemDoDia: null, ...extra });
+
+test('a pergunta diz o que muda, de que dia para que dia', () => {
+  assert.equal(perguntaDeMoverDiaria(mudanca()),
+    'Mover a diária “Diária 1” (Shopee) de 10/12 para 12/12?\n\nIsso atualiza agenda, NF dos fornecedores e confirmações da equipe.');
+  assert.match(perguntaDeMoverDiaria(mudanca({ projeto: '' })), /^Mover a diária “Diária 1” de 10\/12/);
+});
+
+test('ordem do dia em outra data: avisa com a data que ELA tem, que pode não ser a da diária', () => {
+  const m = mudanca({ ordemDoDia: { data: '2026-12-08' } });
+  assert.match(perguntaDeMoverDiaria(m), /data da ordem do dia desta diária não muda junto: ela está em 08\/12/);
+  assert.match(avisoDaDiariaMovida(m), /A ordem do dia está em 08\/12: ajuste lá\./);
+  assert.match(perguntaDeMoverDiaria(mudanca({ ordemDoDia: { data: null } })), /ela está sem data/);
+});
+
+test('sem ordem do dia, ou já na data de destino, não há o que avisar', () => {
+  for (const ordemDoDia of [null, { data: '2026-12-12' }]) {
+    assert.doesNotMatch(perguntaDeMoverDiaria(mudanca({ ordemDoDia })), /ordem do dia/i);
+    assert.equal(avisoDaDiariaMovida(mudanca({ ordemDoDia })), 'Diária “Diária 1” agora é 12/12.');
+  }
+});
+
+test('aviso depois de mover a diária conta quando o cartão fica escondido', () => {
+  assert.match(avisoDaDiariaMovida(mudanca(), true), /já há um item digitado/);
 });
 
 // ── mensagem depois de gravar ────────────────────────────────────────

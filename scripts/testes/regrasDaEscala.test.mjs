@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   chaveDoNome, compararFichaComEscala, temDiferenca, assinaturaDaDiferenca, aplicarEscalaNaFicha,
   conflitosPorPessoa, montarMensagemDaDiaria, linkDoMapa,
-  mostraConfirmacao, resumoDeConfirmacao, semColunaDeConfirmacao, camposDaConfirmacao, nomesNosDoisCadastros,
+  mostraConfirmacao, resumoDeConfirmacao, semColunaDeConfirmacao, camposDaConfirmacao, nomesNosDoisCadastros, avisoDeConfirmadosNaDataAntiga,
 } from '../../src/lib/regrasDaEscala.ts';
 
 const p = (nome, funcao = '') => ({ nome, funcao });
@@ -165,3 +165,7 @@ test('dois fornecedores com o mesmo nome não contam como "nos dois cadastros"',
   assert.equal(nomesNosDoisCadastros([{ tipo: 'freela', nome: 'Ana' }, { tipo: 'freela', nome: 'Ana' }]).size, 0);
 });
 
+test('data nova: o aviso conta quem estava confirmado para a data antiga', () => {
+  assert.equal(avisoDeConfirmadosNaDataAntiga(1), 'A data mudou e 1 pessoa estava confirmada para a data antiga.');
+  assert.equal(avisoDeConfirmadosNaDataAntiga(3), 'A data mudou e 3 pessoas estavam confirmadas para a data antiga.');
+});

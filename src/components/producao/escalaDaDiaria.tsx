@@ -53,6 +53,13 @@ export async function gravarConfirmacao(membroId: string, confirmar: boolean): P
   return !error && !!data?.length;
 }
 
+/** A data mudou e quem salvou pediu: a equipe inteira da diária volta para “a confirmar”. */
+export async function voltarConfirmacoesDaDiaria(diariaId: string): Promise<boolean> {
+  const { error } = await supabase.from('diaria_members').update(camposDaConfirmacao(false)).eq('diaria_id', diariaId);
+  return !error;
+}
+export const AVISO_CONFIRMACOES_NAO_VOLTARAM = 'Diária salva, mas as confirmações não voltaram para “a confirmar”. Confira a equipe.';
+
 /** O status de uma pessoa na diária. Um clique alterna. `compacto` = só o ícone (cartões). */
 export function SeloDeConfirmacao({ confirmado, nome, onAlternar, compacto }: {
   confirmado: boolean;

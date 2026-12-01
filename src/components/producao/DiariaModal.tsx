@@ -13,10 +13,12 @@ import { previsaoParaDiaria, type PrevisaoDia } from '@/lib/weather';
 import { duracaoDaDiaria, horarioInvalido, textoDoHorario } from '@/lib/horarioDiaria';
 import { consultaDeClima, type Local } from '@/lib/locais';
 import { DATA_MAXIMA, DATA_MINIMA, anoDaDiariaInvalido, avisoDoAno } from '@/lib/dataDaDiaria';
-import { linkDoMapa, montarMensagemDaDiaria, mostraConfirmacao, resumoDeConfirmacao, camposDaConfirmacao } from '@/lib/regrasDaEscala';
+import { linkDoMapa, montarMensagemDaDiaria, mostraConfirmacao, resumoDeConfirmacao, camposDaConfirmacao, avisoDeConfirmadosNaDataAntiga } from '@/lib/regrasDaEscala';
+import { levarDiariaAoCalendario } from '@/lib/calendarioDaDiaria';
 import {
   AvatarDaPessoa, AvisoDeConflito, ListaDeEscalaveis, SeloDeConfirmacao, buscarEscala, chaveDaPessoa, chaveDoMembro, gravarConfirmacao, nomeDoMembro,
-  useCatalogoDeEscala, useConfirmacaoDisponivel, useConflitosDoDia, type MembroDiaria, type PessoaCatalogo,
+  useCatalogoDeEscala, useConfirmacaoDisponivel, useConflitosDoDia, voltarConfirmacoesDaDiaria, AVISO_CONFIRMACOES_NAO_VOLTARAM,
+  type MembroDiaria, type PessoaCatalogo,
 } from '@/components/producao/escalaDaDiaria';
 
 /**
@@ -238,7 +240,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
     // Mudou a data: as confirmações eram para o dia antigo. Quem decide é quem está salvando.
     const jaConfirmados = membros.filter(m => m.confirmado_em).length;
     const voltarConfirmacoes = !!id && temColunaDeConfirmacao && jaConfirmados > 0 && (form.data || null) !== (salvo?.data || null)
-      && confirm(`A data mudou e ${jaConfirmados === 1 ? '1 pessoa estava confirmada' : `${jaConfirmados} pessoas estavam confirmadas`} para a data antiga.\n\nOK: voltar para “a confirmar”\nCancelar: manter confirmado`);
+      && confirm(`${avisoDeConfirmadosNaDataAntiga(jaConfirmados)}\n\nOK: voltar para “a confirmar”\nCancelar: manter confirmado`);
     await filaDaConfirmacaoRef.current;
     setSalvando(true);
     const payload = {
@@ -275,10 +277,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
     }
     const salvaId = (res.data as { id: string }).id;
 
-    if (voltarConfirmacoes) {
-      const { error } = await supabase.from('diaria_members').update(camposDaConfirmacao(false)).eq('diaria_id', salvaId);
-      if (error) toast.error('Diária salva, mas as confirmações não voltaram para “a confirmar”. Confira a equipe.');
-    }
+    if (voltarConfirmacoes && !(await voltarConfirmacoesDaDiaria(salvaId))) toast.error(AVISO_CONFIRMACOES_NAO_VOLTARAM);
 
     // Diária nova: a equipe escolhida entra agora que ela existe.
     if (!id && escolhidos.length > 0) {
@@ -298,13 +297,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
     onMudou();
     onClose();
     // Diária no calendário da produção: melhor esforço, sem travar o fluxo.
-    if (payload.data) {
-      supabase.functions.invoke('calendar-diaria', { body: { action: 'upsert', diaria_id: salvaId } })
-        .then(({ data: r, error }) => {
-          if (error || (r as any)?.error) toast.error('Diária salva, mas o Google Calendar não aceitou. Confere a conexão do calendário.');
-          else if ((r as any)?.event_id) { toast.success('Diária no Google Calendar ✓'); onMudou(); }
-        });
-    }
+    if (payload.data) levarDiariaAoCalendario(salvaId, toast, onMudou);
   };
 
   const excluir = async () => {
