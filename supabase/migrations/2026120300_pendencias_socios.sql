@@ -1,6 +1,6 @@
 -- PENDÊNCIAS CAIO & VINI: lista rápida e particular dos dois sócios (pedido do Caio, 03/12)
 --
--- O QUE FAZ: cria duas tabelas novas, uma função de acesso e libera três usuários:
+-- O QUE FAZ: cria duas tabelas novas, uma função de acesso e libera dois usuários:
 --   · socios_todo_acesso → quem enxerga a lista (e se a pessoa é "caio" ou "vini");
 --   · socios_todos       → as pendências.
 -- O QUE NÃO FAZ: não altera nenhuma tabela, política, gatilho, função ou dado que já existe, e não
@@ -8,7 +8,7 @@
 --
 -- Quem lê e escreve: SÓ quem está em socios_todo_acesso (e com o cadastro ativo). Admin que não
 -- está na lista não enxerga nada. Anônimo e cliente do portal também não.
--- A lista de acesso é só de leitura pelo app: incluir ou tirar alguém é por SQL (ver no fim).
+-- A lista de acesso é só de leitura pelo app: incluir ou tirar alguém é por SQL.
 --
 -- Os itens iniciais da lista não ficam neste arquivo, porque o repositório é público.
 -- Roda uma vez só (aborta se as tabelas já existirem). Plano de volta no fim.
@@ -83,22 +83,18 @@ CREATE POLICY socios_todos_dos_socios ON public.socios_todos FOR ALL TO authenti
   USING ((SELECT public.tem_acesso_socios_todo()))
   WITH CHECK ((SELECT public.tem_acesso_socios_todo()));
 
--- Acesso: Caio, Vini e, TEMPORARIAMENTE, o usuário de teste (entra como "caio") para testar o preview.
+-- Acesso: só Caio e Vini. (Na aplicação de 03/12 entrou também um usuário de teste, já removido.)
 INSERT INTO public.socios_todo_acesso (user_id, apelido)
 SELECT u.id, v.apelido
 FROM (VALUES
   ('2e3f0aee-8922-4086-b343-ad5ff09fd6f6'::uuid, 'caio'),  -- Caio
-  ('da0e22e8-d70a-4346-95f7-79a51cd7472f'::uuid, 'vini'),  -- Vini
-  ('3a71411c-36e5-4af6-8dc4-290dc043c0f6'::uuid, 'caio')   -- usuário de teste (temporário)
+  ('da0e22e8-d70a-4346-95f7-79a51cd7472f'::uuid, 'vini')   -- Vini
 ) AS v(id, apelido)
 JOIN public.app_users u ON u.id = v.id;
 
 NOTIFY pgrst, 'reload schema';
 
 COMMIT;
-
--- TIRAR O USUÁRIO DE TESTE depois de conferir o preview:
---   DELETE FROM public.socios_todo_acesso WHERE user_id = '3a71411c-36e5-4af6-8dc4-290dc043c0f6';
 
 -- PLANO DE VOLTA (apaga só a lista dos sócios):
 --   DROP TABLE IF EXISTS public.socios_todos;
