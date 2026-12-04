@@ -34,6 +34,9 @@ import PresencaNoDocumento, { EtiquetaDeEdicao } from '@/components/colaboracao/
 import type * as YType from 'yjs';
 import { TipoPilula, TipoSeletor } from '@/components/producao/TipoDeTarefa';
 import { tipoDoPrefixo, useTiposTarefa } from '@/lib/tiposTarefa';
+import { tiposDeConteudo } from '@/lib/tipoDeConteudo';
+import EntregasPorArea from '@/components/producao/EntregasPorArea';
+import ProgressoDoChecklist from '@/components/producao/ProgressoDoChecklist';
 import TaskCollaborators from '@/components/producao/TaskCollaborators';
 import TarefaNoCronograma from '@/components/cronograma/TarefaNoCronograma';
 import { supabase } from '@/lib/supabase';
@@ -1848,9 +1851,9 @@ export default function Projetos() {
   };
 
   // Inline update task details
-  // Renomear com prefixo ("EDIÇÃO | Nome"): vira Tipo + título limpo, sem a pessoa precisar saber.
+  // Renomear com prefixo ("SOCIAL | Nome"): vira Tipo + título limpo, sem a pessoa precisar saber.
   const renomearTarefa = (task: Task, titulo: string) => {
-    const p = tipoDoPrefixo(titulo, tiposTarefa);
+    const p = tipoDoPrefixo(titulo, tiposDeConteudo(tiposTarefa));
     if (p) { handleUpdateTask(task.id, { titulo: p.titulo, tipo_id: p.tipo.id }); toast.success(`Tipo "${p.tipo.nome}" definido; o prefixo saiu do título.`); }
     else handleUpdateTask(task.id, { titulo });
   };
@@ -2015,8 +2018,8 @@ export default function Projetos() {
   const handleQuickAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTaskTitle.trim() || !selectedProjectId) return;
-    // "EDIÇÃO | Nome" digitado vira Tipo + título limpo; senão vale o tipo escolhido ao lado.
-    const comPrefixo = tipoDoPrefixo(newTaskTitle.trim(), tiposTarefa);
+    // "SOCIAL | Nome" digitado vira Tipo + título limpo; senão vale o tipo escolhido ao lado.
+    const comPrefixo = tipoDoPrefixo(newTaskTitle.trim(), tiposDeConteudo(tiposTarefa));
     const tituloFinal = comPrefixo ? comPrefixo.titulo : newTaskTitle.trim();
     const tipoFinal = comPrefixo ? comPrefixo.tipo.id : novoTipo;
 
@@ -3251,6 +3254,7 @@ export default function Projetos() {
                                           {task.titulo}
                                         </span>
                                       )}
+                                      <ProgressoDoChecklist taskId={task.id} />
                                       </div>
                                         </div>
                                         {/* Subir / descer na prioridade: no fim do título, que está sempre à vista
@@ -3442,6 +3446,7 @@ export default function Projetos() {
                                     <span className={clsx('font-semibold text-sm text-lumos-text-primary', isTaskCompleted && 'line-through text-lumos-text-secondary/50')}>
                                       {tipoPorId(task.tipo_id) && <TipoPilula tipo={tipoPorId(task.tipo_id)!} pequeno className="mr-1.5 align-[1px]" />}
                                       {task.titulo}
+                                      <ProgressoDoChecklist taskId={task.id} className="ml-1.5 align-[1px]" />
                                     </span>
                                     {videosPorTarefa[task.id] && (
                                       <div className="flex flex-wrap items-center gap-1 mt-1">
@@ -3957,10 +3962,28 @@ export default function Projetos() {
                 {/* Onde esta tarefa está marcada no cronograma da equipe (só aparece se houver) */}
                 <TarefaNoCronograma taskId={selectedTask.id} />
 
-                {/* Tipo (Roteiro, Edição, Motion...) */}
+                {/* Entregas por área: cada um marca a sua parte; com tudo marcado o banco leva
+                    a tarefa para Revisão interna. */}
+                <EntregasPorArea
+                  key={`areas-${selectedTask.id}`}
+                  task={selectedTask}
+                  colaboradores={taskCollabs[selectedTask.id] || []}
+                  users={teamUsers as any}
+                  freelancers={freelancers as PickableUser[]}
+                  onQuickAddFreela={quickAddFreela}
+                  canManage={canManage}
+                  onEtapa={(status) => {
+                    const id = selectedTask.id;
+                    setProjectTasks(prev => prev.map(t => t.id === id ? { ...t, status } : t));
+                    setTasks(prev => prev.map(t => t.id === id ? { ...t, status } : t));
+                    fetchTaskActivity(id);
+                  }}
+                />
+
+                {/* Tipo de conteúdo para o cliente (Social ou Performance; tarefas antigas mostram o que têm) */}
                 {tiposTarefa.length > 0 && (
                   <div className="space-y-1.5">
-                    <span className="text-[9px] font-black uppercase text-lumos-text-secondary tracking-wider block">Tipo</span>
+                    <span className="text-[9px] font-black uppercase text-lumos-text-secondary tracking-wider block">Tipo de conteúdo</span>
                     <TipoSeletor valor={selectedTask.tipo_id} tipos={tiposTarefa} disabled={!canManage} rotuloVazio="Escolher o tipo"
                       onChange={id => handleUpdateTask(selectedTask.id, { tipo_id: id })} />
                   </div>

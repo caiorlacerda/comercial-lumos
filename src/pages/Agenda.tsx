@@ -16,6 +16,7 @@ import { useDiasFechados } from '@/components/agenda/useDiasFechados';
 import DiariaModal from '@/components/producao/DiariaModal';
 import { textoDoHorario } from '@/lib/horarioDiaria';
 import { TipoPilula } from '@/components/producao/TipoDeTarefa';
+import ProgressoDoChecklist from '@/components/producao/ProgressoDoChecklist';
 import { useTiposTarefa } from '@/lib/tiposTarefa';
 import {
   DIAS_LONGOS as DIAS, MESES_CURTOS as MESES, addDias, diasDaJanela, domingoDe, hojeIso, isoDe as iso,
@@ -57,6 +58,8 @@ const TIPOS: Record<Tipo, { label: string; cor: string; chip: string; Icon: any 
 };
 
 const ROTULO_CURTO = (t: Tipo) => TIPOS[t].label.replace(/s$/, '').replace(' ao cliente', '').replace(' de tarefa', '');
+/** Id da tarefa por trás do item (prazo ou entrega ao cliente); diária e ordem do dia não têm. */
+const tarefaDoItem = (i: Item) => (i.tipo === 'tarefa' || i.tipo === 'entrega' ? i.id.split(':')[1] : null);
 
 export default function Agenda() {
   const navigate = useNavigate();
@@ -372,6 +375,7 @@ export default function Agenda() {
                       {i.hora && <span className="text-[11px] font-black tabular-nums text-lumos-text-primary flex-shrink-0">{i.hora}</span>}
                       {tipoPorId(i.tipoId) && <TipoPilula tipo={tipoPorId(i.tipoId)!} pequeno />}
                       <span className="text-[12.5px] font-bold text-lumos-text-primary truncate flex-1">{i.titulo}</span>
+                      <ProgressoDoChecklist taskId={tarefaDoItem(i)} />
                       {i.projeto && <span className="text-[10.5px] text-lumos-text-secondary truncate max-w-[200px]">{i.projeto}</span>}
                       <span className={clsx('text-[9px] font-black uppercase px-2 py-0.5 rounded-full border flex-shrink-0',
                         i.atrasado ? 'bg-red-500/15 text-red-500 border-red-500/40' : T.chip)}>
@@ -428,6 +432,7 @@ export default function Agenda() {
                         <span className="block text-[12px] font-bold text-lumos-text-primary mt-1 leading-snug">
                           {tipoPorId(i.tipoId) && <TipoPilula tipo={tipoPorId(i.tipoId)!} pequeno className="mr-1.5 align-[1px]" />}
                           {i.titulo}
+                          <ProgressoDoChecklist taskId={tarefaDoItem(i)} className="ml-1.5 align-[1px]" />
                         </span>
                         {i.projeto && <span className="block text-[10px] text-lumos-text-secondary truncate mt-0.5">{i.projeto}</span>}
                       </button>

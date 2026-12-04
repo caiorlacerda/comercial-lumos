@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useBarraDeCarregamento } from '@/lib/progressoDeCarregamento';
+import ProgressoDoChecklist from '@/components/producao/ProgressoDoChecklist';
 import { EsqueletoPagina } from '@/components/ui/Esqueleto';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
@@ -69,6 +70,7 @@ function CardView({ task, dragging, overlay }: { task: Task; dragging?: boolean;
       )}
       <div className="flex items-center justify-between mt-1.5 pt-1.5 border-t border-lumos-border/60 gap-1">
         <span className={clsx('text-[8px] px-1 py-0.5 rounded font-black uppercase tracking-wide', prioBadge(task.prioridade))}>{task.prioridade}</span>
+        <ProgressoDoChecklist taskId={task.id} />
         <span className="text-[8px] font-bold text-lumos-text-secondary truncate">{taskLabel(task.status)}</span>
       </div>
     </div>

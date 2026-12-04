@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { EsqueletoItens } from '@/components/ui/Esqueleto';
 import { TipoPilula } from '@/components/producao/TipoDeTarefa';
+import ProgressoDoChecklist from '@/components/producao/ProgressoDoChecklist';
 import { useTipoDasTarefas } from '@/lib/tiposTarefa';
 import { useNavigate } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
@@ -115,6 +116,7 @@ export default function HojeBloco({ dados }: { dados: DadosHome }) {
                 <span className="flex items-center gap-1.5 min-w-0 text-[13px] font-semibold text-lumos-text-primary group-hover:text-lumos-yellow transition-colors">
                   {item.tipo === 'prazo' && tipoDe(item.id.split(':')[1]) && <TipoPilula tipo={tipoDe(item.id.split(':')[1])!} pequeno />}
                   <span className="truncate">{item.titulo}</span>
+                  {item.tipo === 'prazo' && <ProgressoDoChecklist taskId={item.id.split(':')[1]} />}
                 </span>
                 {item.projeto && <span className="block text-[10px] uppercase tracking-wider text-lumos-text-secondary truncate">{item.projeto}</span>}
               </span>

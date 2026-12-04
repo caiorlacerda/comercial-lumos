@@ -4,6 +4,7 @@ import { Check, Plus } from 'lucide-react';
 import { clsx } from 'clsx';
 import { textoSobre } from '@/lib/cores';
 import type { TipoTarefa } from '@/lib/tiposTarefa';
+import { tiposDeConteudo } from '@/lib/tipoDeConteudo';
 
 /** Pílula sólida com o nome do tipo, na cor do catálogo. */
 export function TipoPilula({ tipo, pequeno, className }: { tipo: Pick<TipoTarefa, 'nome' | 'cor'>; pequeno?: boolean; className?: string }) {
@@ -19,7 +20,8 @@ export function TipoPilula({ tipo, pequeno, className }: { tipo: Pick<TipoTarefa
 }
 
 /**
- * Escolha do tipo de uma tarefa: mostra a pílula (ou "+ Tipo" quando não há) e abre a lista ao clicar.
+ * Escolha do tipo de conteúdo de uma tarefa: mostra a pílula (ou "+ Tipo" quando não há) e abre a lista
+ * ao clicar. Oferece só os tipos de conteúdo; um tipo antigo já gravado continua aparecendo na pílula.
  * Uma escolha só. "Sem tipo" tira.
  */
 export function TipoSeletor({ valor, tipos, onChange, disabled, pequeno, discreto, rotuloVazio = 'Tipo' }: {
@@ -59,7 +61,7 @@ export function TipoSeletor({ valor, tipos, onChange, disabled, pequeno, discret
   return (
     <>
       <button type="button" ref={botao} onClick={abrir} disabled={disabled}
-        title={disabled ? undefined : 'Escolher o tipo da tarefa'}
+        title={disabled ? undefined : 'Escolher o tipo de conteúdo'}
         className={clsx('inline-flex items-center flex-shrink-0 rounded-full transition-[filter,opacity]', !disabled && 'hover:brightness-110',
           !atual && discreto && 'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100')}>
         {atual ? <TipoPilula tipo={atual} pequeno={pequeno} /> : (
@@ -71,7 +73,7 @@ export function TipoSeletor({ valor, tipos, onChange, disabled, pequeno, discret
       </button>
       {pos && createPortal(
         <div data-tipo-menu className="fixed z-[500] w-44 rounded-lumos border border-lumos-border bg-lumos-surface p-1 shadow-2xl" style={{ left: pos.x, top: pos.y }}>
-          {tipos.map(t => (
+          {tiposDeConteudo(tipos).map(t => (
             <button key={t.id} type="button" onClick={e => { e.stopPropagation(); onChange(t.id); setPos(null); }}
               className="w-full flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-lumos-text-primary/5">
               <TipoPilula tipo={t} pequeno />

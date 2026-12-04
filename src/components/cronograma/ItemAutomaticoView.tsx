@@ -5,6 +5,7 @@ import { Zap } from 'lucide-react';
 import { tipoDoItem } from '@/lib/cronograma';
 import type { ItemAutomatico } from '@/lib/cronogramaAutomatico';
 import StatusTarefa from '@/components/cronograma/StatusTarefa';
+import ProgressoDoChecklist from '@/components/producao/ProgressoDoChecklist';
 
 type Props = Omit<ComponentProps<'button'>, 'onClick' | 'title' | 'type'> & {
   item: ItemAutomatico;
@@ -34,6 +35,7 @@ export default function ItemAutomaticoView({ item, arrastavel = false, salvando 
         {item.linhaTipo === 'pessoa' && <span className="mr-1 text-[9px] font-black uppercase tracking-wide text-lumos-text-secondary">Prazo</span>}
         {item.texto}
         {item.status && <StatusTarefa status={item.status} className="ml-1 align-middle" />}
+        <ProgressoDoChecklist taskId={item.taskId} className="ml-1 align-middle" />
       </span>
     </button>
   );

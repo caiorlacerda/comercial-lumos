@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { EsqueletoItens } from '@/components/ui/Esqueleto';
 import { TipoPilula } from '@/components/producao/TipoDeTarefa';
+import ProgressoDoChecklist from '@/components/producao/ProgressoDoChecklist';
 import { useTipoDasTarefas } from '@/lib/tiposTarefa';
 import { AlertTriangle, ChevronRight, CheckCircle2 } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -101,6 +102,7 @@ export default function TarefasBloco({ dados }: { dados: DadosHome }) {
                       </span>
                     )}
                     {getStatusBadge(task.status)}
+                    <ProgressoDoChecklist taskId={task.id} />
                   </div>
                   <h4 className="text-[13px] font-semibold text-lumos-text-primary truncate group-hover:text-lumos-yellow transition-colors leading-tight">
                     {tipoDe(task.id) && <TipoPilula tipo={tipoDe(task.id)!} pequeno className="mr-1.5 align-[1px]" />}
