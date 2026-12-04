@@ -17,6 +17,10 @@ export function resumoDeConfirmacao(equipe: { confirmado?: boolean }[]) {
   return { total, confirmados, completa: total > 0 && confirmados === total, texto: `${confirmados}/${total} ${total === 1 ? 'confirmado' : 'confirmados'}` };
 }
 
+/** A data mudou e havia gente confirmada: o texto da pergunta (formulário da diária e cronograma). */
+export const avisoDeConfirmadosNaDataAntiga = (quantos: number) =>
+  `A data mudou e ${quantos === 1 ? '1 pessoa estava confirmada' : `${quantos} pessoas estavam confirmadas`} para a data antiga.`;
+
 /** O banco ainda não tem a coluna (migration não aplicada)? Aí a tela segue sem a confirmação. */
 export const semColunaDeConfirmacao = (erro: { message?: string | null; code?: string | null } | null | undefined) =>
   !!erro && /confirmado_em/.test(String(erro.message || ''))

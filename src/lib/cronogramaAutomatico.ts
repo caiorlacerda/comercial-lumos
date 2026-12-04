@@ -7,8 +7,8 @@ import { type Item, type Linha, type TipoItem, dataDeIso, iso, normalizar } from
  *  · linha Externas → as diárias (project_diarias) marcadas na semana
  *  · linha Entregas → as entregas ao cliente (data_entrega_cliente das tarefas) da semana
  *  · linha de PESSOA → as tarefas em aberto dela que vencem na semana (data_fim), no dia do prazo
- * Nada é gravado no cronograma. Prazos e entregas podem ser arrastados: a data muda na própria tarefa
- * (ver moverNoCronograma.ts). A diária é só leitura aqui; para mudar, edita-se no projeto.
+ * Nada é gravado no cronograma. Os três podem ser arrastados: a data muda na origem, na tarefa ou na
+ * diária (ver moverNoCronograma.ts).
  */
 
 export interface ItemAutomatico {
@@ -16,7 +16,8 @@ export interface ItemAutomatico {
   linhaTipo: 'externas' | 'entregas' | 'pessoa';
   userId?: string | null;   // linha de pessoa: de quem é a tarefa
   taskId?: string;          // prazo e entrega: a tarefa de origem (no prazo, também evita repetir o que já foi ligado à mão)
-  titulo?: string;          // título da tarefa (no prazo, é comparado com o texto digitado)
+  diariaId?: string;        // diária: a diária de origem
+  titulo?: string;          // título da tarefa ou nome da diária (no prazo, é comparado com o texto digitado)
   status?: string | null;   // etapa da tarefa
   dia: string;          // AAAA-MM-DD
   texto: string;
@@ -48,7 +49,7 @@ export async function buscarAutomaticos(inicio: string): Promise<ItemAutomatico[
     const hora = d.hora_inicio ? String(d.hora_inicio).slice(0, 5) : '';
     const nome = (d.nome || '').trim();
     lista.push({
-      id: `diaria:${d.id}`, linhaTipo: 'externas', dia: String(d.data).slice(0, 10), tipo: 'externa', projeto, hora,
+      id: `diaria:${d.id}`, linhaTipo: 'externas', diariaId: d.id, titulo: nome, dia: String(d.data).slice(0, 10), tipo: 'externa', projeto, hora,
       texto: [hora, projeto, nome && nome !== projeto ? `· ${nome}` : ''].filter(Boolean).join(' '),
       link: `/producao/projetos?projectId=${d.project_id}&tab=diarias`,
     });
