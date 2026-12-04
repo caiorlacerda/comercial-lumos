@@ -25,6 +25,7 @@ import Confetti from '@/components/common/Confetti';
 import UserAvatar from '@/components/common/UserAvatar';
 import OnboardingGate from '@/components/common/OnboardingGate';
 import WelcomeTour from '@/components/common/WelcomeTour';
+import PendenciasSocios from '@/components/home/PendenciasSocios';
 
 interface Birthday { id: string; app_user_id: string | null; full_name: string; photo_url: string | null; }
 
@@ -279,6 +280,9 @@ export default function Home() {
           </span>
         </div>
       </div>
+
+      {/* Quadro dos sócios, logo abaixo do cabeçalho; para os outros não desenha nada. */}
+      <PendenciasSocios />
 
       {/* Resumo do Dia Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

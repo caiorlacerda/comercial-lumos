@@ -2,13 +2,15 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { EsqueletoItens } from '@/components/ui/Esqueleto';
 import { haQuanto, textoEnvio } from '@/lib/dataEnvio';
 import { createPortal } from 'react-dom';
-import { Ban, Lock, Film, ExternalLink, Check, AlertTriangle, RotateCcw, CircleCheckBig, Clock, Link2, Copy, Droplet, DownloadCloud, MessageSquare, FolderUp, RefreshCw, ChevronDown, Pencil, Layers, Scissors, Upload, Play, Trash2, Search, MoreHorizontal, Send, UserCheck, LayoutGrid, List, Loader2 } from 'lucide-react';
+import { Ban, Lock, Film, ExternalLink, Check, AlertTriangle, RotateCcw, CircleCheckBig, Clock, Link2, Copy, Droplet, DownloadCloud, MessageSquare, FolderUp, RefreshCw, ChevronDown, Pencil, Layers, Scissors, Upload, Play, Trash2, Search, MoreHorizontal, Send, UserCheck, LayoutGrid, List, Loader2, Folder, FolderPlus, FolderInput, ChevronRight } from 'lucide-react';
 import { clsx } from 'clsx';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
 import InternalReviewModal from './InternalReviewModal';
-import { useConfirm } from '@/components/ui/useConfirm';
+import { useConfirm, usePrompt } from '@/components/ui/useConfirm';
+import { usePastasDeEntregas } from '@/hooks/usePastasDeEntregas';
+import { ARRASTE_DE_ENTREGA, agruparPorMes, nomeDePasta, separarPorPasta, type PastaDeEntregas } from '@/lib/pastasDeEntregas';
 import Select from '@/components/ui/Select';
 import SeletorMes from '@/components/common/SeletorMes';
 import { chaveMes } from '@/lib/filtroMes';
@@ -151,6 +153,24 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
     try { return (localStorage.getItem('lumos_entregas_view') as 'grid' | 'list') || 'grid'; } catch { return 'grid'; }
   });
   useEffect(() => { try { localStorage.setItem('lumos_entregas_view', viewMode); } catch { /* ignore */ } }, [viewMode]);
+
+  // ── Organização interna: pastas do projeto e blocos por mês (o cliente não vê nada disso) ──
+  const pastas = usePastasDeEntregas(projectId);
+  const { prompt: perguntar, dialog: dialogoPerguntar } = usePrompt();
+  const [pastaMenuFor, setPastaMenuFor] = useState<string | null>(null);
+  const [arrastando, setArrastando] = useState<string | null>(null);   // entrega sendo arrastada
+  const [alvo, setAlvo] = useState<string | null>(null);               // pasta (ou 'fora') sob o mouse
+  /** Blocos recolhidos ("pasta:<id>" ou "mes:<AAAA-MM>"), lembrados por projeto neste navegador. */
+  const chaveFechados = `lumos_entregas_fechados:${projectId}`;
+  const lerFechados = () => { try { return new Set<string>(JSON.parse(localStorage.getItem(chaveFechados) || '[]')); } catch { return new Set<string>(); } };
+  const [fechados, setFechados] = useState<Set<string>>(lerFechados);
+  useEffect(() => { setFechados(lerFechados()); setArrastando(null); setAlvo(null); }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const alternarBloco = (chave: string) => setFechados(prev => {
+    const n = new Set(prev);
+    if (n.has(chave)) n.delete(chave); else n.add(chave);
+    try { localStorage.setItem(chaveFechados, JSON.stringify([...n])); } catch { /* ignore */ }
+    return n;
+  });
 
   const toggleGroupOpen = (id: string) => setOpenGroups(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
@@ -507,8 +527,8 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
   // por inércia do trackpad, a lista atualizando), então o menu fechava no mesmo
   // instante em que abria e parecia que o "⋯" não respondia ao clique.
   useEffect(() => {
-    if (!menuFor && !stackMenuFor) return;
-    const close = () => { setMenuFor(null); setStackMenuFor(null); };
+    if (!menuFor && !stackMenuFor && !pastaMenuFor) return;
+    const close = () => { setMenuFor(null); setStackMenuFor(null); setPastaMenuFor(null); };
     const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
     // Mexe direto no elemento, sem estado: a lista tem dezenas de vídeos e
     // renderizar tudo a cada passo de rolagem travaria a página.
@@ -516,7 +536,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
       // O botão é procurado de novo a cada passo (data-menu-anchor): a linha do
       // vídeo é remontada quando a lista atualiza, e um botão guardado em
       // variável viraria um elemento que já não está na tela.
-      const id = menuFor || stackMenuFor;
+      const id = menuFor || stackMenuFor || pastaMenuFor;
       const a = id ? document.querySelector<HTMLElement>(`[data-menu-anchor="${id}"]`) : null;
       if (!a) { close(); return; }
       const r = a.getBoundingClientRect();
@@ -546,7 +566,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', acompanhar);
     };
-  }, [menuFor, stackMenuFor]);
+  }, [menuFor, stackMenuFor, pastaMenuFor]);
 
   // --- Agrupamento: 1 card por vídeo (grupo); versão atual = maior versão ---
   const groups = useMemo<Group[]>(() => {
@@ -786,6 +806,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
       for (const v of ordered) { n++; await supabase.from('video_versions').update({ group_id: target.id, versao: n }).eq('id', v.id); }
       // Mantém o link do grupo de destino; o do grupo esvaziado deixa de existir.
       await supabase.from('review_links').delete().eq('group_id', source.id);
+      if (pastas.pastaDe[source.id]) await pastas.mover([source.id], null);
       toast.success('Vídeos agrupados ✓');
       await fetchVersions();
     } catch { toast.error('Não foi possível agrupar.'); }
@@ -794,9 +815,91 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
 
   const unstack = async (v: VideoVersion) => {
     setMenuFor(null); setBusy(v.id);
-    const { error } = await supabase.from('video_versions').update({ group_id: crypto.randomUUID(), versao: 1 }).eq('id', v.id);
-    if (error) toast.error('Não foi possível desagrupar.'); else { toast.success('Desagrupado ✓'); await fetchVersions(); }
+    const novoGrupo = crypto.randomUUID();
+    const pasta = pastas.pastaDe[v.group_id || v.id];
+    const { error } = await supabase.from('video_versions').update({ group_id: novoGrupo, versao: 1 }).eq('id', v.id);
+    if (error) toast.error('Não foi possível desagrupar.');
+    else {
+      if (pasta) await pastas.mover([novoGrupo], pasta, profile?.id);   // a versão separada fica na mesma pasta
+      toast.success('Desagrupado ✓'); await fetchVersions();
+    }
     setBusy(null);
+  };
+
+  // ── Pastas ───────────────────────────────────────────────────────────────
+  const podeOrganizar = canManage && pastas.disponivel;
+  const filtrando = statusFilter !== 'all' || taskFilter !== 'all' || !!mes || !!search.trim();
+
+  const moverEntregas = async (ids: string[], pastaId: string | null) => {
+    const mudam = ids.filter(id => (pastas.pastaDe[id] ?? null) !== pastaId);
+    if (!mudam.length) return;
+    const ok = await pastas.mover(mudam, pastaId, profile?.id);
+    if (!ok) { toast.error('Não foi possível mover.'); return; }
+    const quantas = mudam.length > 1 ? `${mudam.length} entregas` : 'Entrega';
+    toast.success(pastaId
+      ? `${quantas} em “${pastas.pastas.find(p => p.id === pastaId)?.nome ?? 'pasta'}” ✓`
+      : `${quantas} fora das pastas ✓`);
+  };
+
+  /** Devolve falso se a pessoa desistiu ou não deu certo. */
+  const novaPasta = async (levar: string[] = []) => {
+    const texto = await perguntar({ title: 'Nova pasta', label: 'Nome da pasta', placeholder: 'Ex.: Campanha de Natal', confirmLabel: 'Criar' });
+    if (texto === null) return false;
+    const nome = nomeDePasta(texto);
+    if (!nome) { toast.error('Dê um nome para a pasta.'); return false; }
+    const p = await pastas.criar(nome, profile?.id);
+    if (!p) { toast.error('Não foi possível criar a pasta.'); return false; }
+    if (levar.length && !await pastas.mover(levar, p.id, profile?.id)) { toast.error('A pasta foi criada, mas não consegui mover.'); return false; }
+    toast.success(`Pasta “${nome}” criada ✓`);
+    return true;
+  };
+
+  const renomearPasta = async (p: PastaDeEntregas) => {
+    const texto = await perguntar({ title: 'Renomear pasta', label: 'Nome da pasta', value: p.nome, confirmLabel: 'Salvar' });
+    const nome = texto === null ? null : nomeDePasta(texto);
+    if (!nome || nome === p.nome) return;
+    if (!await pastas.renomear(p.id, nome)) toast.error('Não foi possível renomear.');
+  };
+
+  const excluirPasta = async (p: PastaDeEntregas) => {
+    const n = groups.filter(g => pastas.pastaDe[g.id] === p.id).length;
+    const ok = await confirm({
+      title: `Excluir a pasta “${p.nome}”?`,
+      message: n === 0 ? 'A pasta está vazia.' : `${n === 1 ? 'A entrega volta' : `As ${n} entregas voltam`} para fora da pasta. Nenhum vídeo é apagado e nada muda no Google Drive.`,
+      confirmLabel: 'Excluir pasta', danger: true,
+    });
+    if (!ok) return;
+    if (!await pastas.excluir(p.id)) toast.error('Não foi possível excluir a pasta.');
+  };
+
+  // Arrastar uma entrega (não confundir com arrastar arquivo, que envia vídeo).
+  const arrasto = (g: Group) => (!podeOrganizar || !pastas.pastas.length || renaming?.id === g.current.id) ? {} : {
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => {
+      e.dataTransfer.setData(ARRASTE_DE_ENTREGA, g.id);
+      e.dataTransfer.effectAllowed = 'move';
+      // Depois do evento: mexer na tela durante o dragstart faz o navegador cancelar o arraste.
+      setTimeout(() => setArrastando(g.id), 0);
+    },
+    onDragEnd: () => { setArrastando(null); setAlvo(null); },
+  };
+
+  const destinoDeArrasto = (destino: string) => !podeOrganizar ? {} : {
+    onDragOver: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes(ARRASTE_DE_ENTREGA)) return;
+      e.preventDefault(); e.stopPropagation();
+      e.dataTransfer.dropEffect = 'move';
+      if (alvo !== destino) setAlvo(destino);
+    },
+    onDragLeave: (e: React.DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setAlvo(a => a === destino ? null : a); },
+    onDrop: (e: React.DragEvent) => {
+      const id = e.dataTransfer.getData(ARRASTE_DE_ENTREGA);
+      if (!id) return;
+      e.preventDefault(); e.stopPropagation();
+      setArrastando(null); setAlvo(null);
+      // Arrastar uma das selecionadas leva a seleção inteira.
+      moverEntregas(selected.has(id) ? [...selected] : [id], destino === 'fora' ? null : destino);
+    },
   };
 
   // ── Ações de um vídeo: 2 botões visíveis + menu ⋯ (compartilhado grade/lista) ──
@@ -853,7 +956,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
           <div className="flex-shrink-0">
             <button type="button"
               onClick={e => {
-                setStackMenuFor(null);
+                setStackMenuFor(null); setPastaMenuFor(null);
                 if (menuFor === g.id) { setMenuFor(null); return; }
                 // Posiciona o menu (fixed) abaixo ou acima do botão, conforme o espaço.
                 const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -906,8 +1009,33 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
                 {groups.length > 1 && (
                   <MenuItem icon={Layers} label="Agrupar como versão de…" onClick={() => { setMenuFor(null); setStackMenuFor(g.id); }} />
                 )}
+                {pastas.disponivel && (
+                  <MenuItem icon={FolderInput} label="Mover para pasta…" onClick={() => { setMenuFor(null); setPastaMenuFor(g.id); }} />
+                )}
                 <div className="h-px bg-lumos-border my-1" />
                 <MenuItem icon={Trash2} label="Excluir vídeo" danger onClick={() => { setMenuFor(null); setSelected(new Set([g.id])); setConfirmingDelete(true); }} />
+              </div>
+            </>, document.body)}
+
+            {pastaMenuFor === g.id && menuPos && createPortal(<>
+              <div className="fixed inset-0 z-[300]" onClick={() => setPastaMenuFor(null)} />
+              {/* A posição veio do menu ⋯ (alto): aberto para cima, este menu menor encosta no botão. */}
+              <div ref={el => {
+                  fitMenu(el);
+                  const r = el && document.querySelector(`[data-menu-anchor="${g.id}"]`)?.getBoundingClientRect();
+                  if (el && r && menuPos.top < r.top) el.style.top = `${Math.max(8, r.top - el.offsetHeight - 4)}px`;
+                }} style={{ position: 'fixed', top: menuPos.top, right: menuPos.right }}
+                className="z-[301] w-60 bg-lumos-surface border border-lumos-border rounded-lumos shadow-2xl py-1 max-h-[70vh] overflow-y-auto custom-scrollbar">
+                <p className="text-[9px] font-black uppercase tracking-widest text-lumos-text-secondary/70 px-3 py-1.5">Mover para pasta</p>
+                {pastas.pastas.map(p => (
+                  <MenuItem key={p.id} icon={Folder} label={p.nome} active={pastas.pastaDe[g.id] === p.id}
+                    onClick={() => { setPastaMenuFor(null); moverEntregas([g.id], p.id); }} />
+                ))}
+                {pastas.pastaDe[g.id] && (
+                  <MenuItem icon={RotateCcw} label="Tirar da pasta" onClick={() => { setPastaMenuFor(null); moverEntregas([g.id], null); }} />
+                )}
+                <div className="h-px bg-lumos-border my-1" />
+                <MenuItem icon={FolderPlus} label="Nova pasta…" onClick={() => { setPastaMenuFor(null); novaPasta([g.id]); }} />
               </div>
             </>, document.body)}
 
@@ -939,13 +1067,13 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
     const totalComments = g.versions.reduce((acc, x) => acc + (counts[x.id] || 0), 0);
 
     return (
-      <div className={clsx('border rounded-lumos overflow-hidden bg-lumos-surface transition-colors flex flex-col',
-        selected.has(g.id) ? 'border-lumos-yellow/60' : 'border-lumos-border hover:border-lumos-yellow/30')}>
+      <div {...arrasto(g)} className={clsx('border rounded-lumos overflow-hidden bg-lumos-surface transition-colors flex flex-col',
+        selected.has(g.id) ? 'border-lumos-yellow/60' : 'border-lumos-border hover:border-lumos-yellow/30', arrastando === g.id && 'opacity-50')}>
         {/* Thumb */}
         <button type="button" onClick={() => openReview(g)} disabled={isBusy}
           className="relative aspect-[16/10] bg-lumos-bg/70 flex items-center justify-center group/thumb overflow-hidden">
           {capaDe(v)
-            ? <img src={capaDe(v)!} alt="" loading="lazy" className="w-full h-full object-cover"
+            ? <img src={capaDe(v)!} alt="" loading="lazy" draggable={false} className="w-full h-full object-cover"
                 onError={(e) => { e.currentTarget.style.display = 'none'; }} />
             : <Film className="w-8 h-8 text-lumos-text-secondary/25" />}
           <span className="absolute inset-0 bg-black/0 group-hover/thumb:bg-black/25 transition-colors flex items-center justify-center">
@@ -1056,7 +1184,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
     const totalComments = g.versions.reduce((acc, x) => acc + (counts[x.id] || 0), 0);
 
     return (
-      <div className="border-b border-lumos-border/60 last:border-b-0">
+      <div {...arrasto(g)} className={clsx('border-b border-lumos-border/60 last:border-b-0', arrastando === g.id && 'opacity-50')}>
       <div className={clsx('flex items-center gap-3 px-3 py-2.5 transition-colors',
         selected.has(g.id) ? 'bg-lumos-yellow/[0.06]' : 'hover:bg-lumos-text-secondary/[0.03]')}>
         {canManage && (
@@ -1066,7 +1194,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
         {/* Thumb pequena */}
         <button type="button" onClick={() => openReview(g)}
           className="relative w-16 h-10 rounded bg-lumos-bg/70 flex items-center justify-center overflow-hidden flex-shrink-0 group/thumb">
-          {capaDe(v) ? <img src={capaDe(v)!} alt="" loading="lazy" className="w-full h-full object-cover" onError={(e) => { e.currentTarget.style.display = 'none'; }} /> : <Film className="w-4 h-4 text-lumos-text-secondary/25" />}
+          {capaDe(v) ? <img src={capaDe(v)!} alt="" loading="lazy" draggable={false} className="w-full h-full object-cover" onError={(e) => { e.currentTarget.style.display = 'none'; }} /> : <Film className="w-4 h-4 text-lumos-text-secondary/25" />}
           <span className="absolute inset-0 bg-black/0 group-hover/thumb:bg-black/30 transition-colors flex items-center justify-center">
             <Play className="w-3 h-3 text-white opacity-0 group-hover/thumb:opacity-100" fill="currentColor" />
           </span>
@@ -1155,6 +1283,92 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
     );
   };
 
+  // VideoCard e VideoRow são chamadas como função, não como <VideoCard/>: são declaradas DENTRO deste
+  // componente, então a cada atualização de estado (abrir um menu, uma capa que chega) o React as via
+  // como componentes novos e RECRIAVA todas as linhas. Com dezenas de vídeos isso engolia o clique no ⋯
+  // (o botão era trocado entre o botão do mouse descer e subir) e a rolagem da página pulava.
+  const listaDeVideos = (lista: Group[]) => viewMode === 'grid' ? (
+    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+      {lista.map(g => <Fragment key={g.id}>{VideoCard({ g })}</Fragment>)}
+    </div>
+  ) : (
+    <div className="border border-lumos-border rounded-lumos overflow-hidden">
+      {lista.map(g => <Fragment key={g.id}>{VideoRow({ g })}</Fragment>)}
+    </div>
+  );
+
+  const { nasPastas, soltas } = separarPorPasta(shownGroups, g => g.id, pastas.pastaDe, pastas.pastas);
+  // Com busca ou filtro ligado: pasta sem resultado some e nada fica recolhido escondendo resultado.
+  const pastasVisiveis = filtrando ? pastas.pastas.filter(p => nasPastas[p.id]?.length) : pastas.pastas;
+  const blocosDeMes = agruparPorMes(soltas, g => g.current.uploaded_at || g.current.created_at, ordem === 'antigas');
+  const aberto = (chave: string) => filtrando || !fechados.has(chave);
+
+  const cabecalhoDeBloco = (chave: string, rotulo: string, quantas: number, icone?: React.ReactNode) => (
+    <button type="button" onClick={() => alternarBloco(chave)} disabled={filtrando} aria-expanded={aberto(chave)}
+      className="flex-1 min-w-0 flex items-center gap-2 py-1.5 text-left">
+      {aberto(chave) ? <ChevronDown className="w-3.5 h-3.5 text-lumos-text-secondary flex-shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 text-lumos-text-secondary flex-shrink-0" />}
+      {icone}
+      <span className="text-[12px] font-black text-lumos-text-primary truncate">{rotulo}</span>
+      <span className="text-[10px] font-bold text-lumos-text-secondary tabular-nums flex-shrink-0">{quantas}</span>
+    </button>
+  );
+
+  const conteudoOrganizado = (
+    <div className="space-y-4">
+      {pastasVisiveis.length > 0 && (
+        <div className="space-y-2">
+          {pastasVisiveis.map(p => {
+            const chave = `pasta:${p.id}`;
+            const itens = nasPastas[p.id] || [];
+            return (
+              <div key={p.id} {...destinoDeArrasto(p.id)}
+                className={clsx('rounded-lumos border px-2.5 transition-colors', alvo === p.id ? 'border-lumos-yellow bg-lumos-yellow/10' : 'border-lumos-border bg-lumos-bg/30')}>
+                <div className="flex items-center gap-1">
+                  {cabecalhoDeBloco(chave, p.nome, itens.length, <Folder className="w-4 h-4 text-lumos-yellow flex-shrink-0" />)}
+                  {podeOrganizar && (<>
+                    <button type="button" onClick={() => renomearPasta(p)} title="Renomear pasta" aria-label={`Renomear a pasta ${p.nome}`}
+                      className="p-1.5 rounded text-lumos-text-secondary hover:text-lumos-yellow flex-shrink-0"><Pencil className="w-3.5 h-3.5" /></button>
+                    <button type="button" onClick={() => excluirPasta(p)} title="Excluir pasta (os vídeos ficam)" aria-label={`Excluir a pasta ${p.nome}`}
+                      className="p-1.5 rounded text-lumos-text-secondary hover:text-red-400 flex-shrink-0"><Trash2 className="w-3.5 h-3.5" /></button>
+                  </>)}
+                </div>
+                {aberto(chave) && (
+                  <div className="pb-2.5">
+                    {itens.length ? listaDeVideos(itens) : (
+                      <p className="text-[11px] text-lumos-text-secondary italic px-1 pb-1">
+                        Pasta vazia.{podeOrganizar && ' Arraste uma entrega para cá ou use ⋯ → Mover para pasta.'}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {arrastando && pastas.pastaDe[arrastando] && (
+        <div {...destinoDeArrasto('fora')}
+          className={clsx('rounded-lumos border-2 border-dashed py-3 text-center text-[11px] font-bold', alvo === 'fora' ? 'border-lumos-yellow bg-lumos-yellow/10 text-lumos-yellow' : 'border-lumos-border text-lumos-text-secondary')}>
+          Solte aqui para tirar da pasta
+        </div>
+      )}
+
+      {blocosDeMes.map(b => {
+        const chave = `mes:${b.chave}`;
+        return (
+          <div key={b.chave} {...(arrastando && pastas.pastaDe[arrastando] ? destinoDeArrasto('fora') : {})}>
+            <div className="flex items-center gap-3 mb-1">
+              <div className="flex min-w-0">{cabecalhoDeBloco(chave, b.rotulo, b.itens.length)}</div>
+              <div className="flex-1 h-px bg-lumos-border/60" />
+            </div>
+            {aberto(chave) && listaDeVideos(b.itens)}
+          </div>
+        );
+      })}
+    </div>
+  );
+
   return (
     <>
     <div className="card p-5 md:p-6 relative"
@@ -1188,6 +1402,13 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
               title="Abre a pasta 06_ENTREGA/01_REVISAO no Google Drive">
               <FolderUp className="w-3.5 h-3.5" /> Drive
             </a>
+          )}
+          {podeOrganizar && (
+            <button type="button" onClick={() => novaPasta()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lumos text-[11px] font-bold border border-lumos-border text-lumos-text-secondary hover:text-lumos-text-primary hover:border-lumos-text-secondary/40 transition-all"
+              title="Cria uma pasta para organizar as entregas aqui no app (o cliente não vê)">
+              <FolderPlus className="w-3.5 h-3.5" /> Nova pasta
+            </button>
           )}
           {canManage && (
             <button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploading}
@@ -1265,7 +1486,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
                   setConfirmingDelete(false);
                   setSelected(e.target.checked ? new Set(shownGroups.map(g => g.id)) : new Set());
                 }} />
-              Selecionar {statusFilter !== 'all' || taskFilter !== 'all' || mes || search.trim() ? 'filtrados' : 'todos'}
+              Selecionar {filtrando ? 'filtrados' : 'todos'}
             </label>
           )}
 
@@ -1367,6 +1588,25 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
                   options={[{ value: '', label: 'Sem tarefa' }, ...tasks.map(t => ({ value: t.id, label: t.titulo }))]} />
               </div>
 
+              {/* Pasta */}
+              {pastas.disponivel && (
+                <div className="w-44 flex-shrink-0">
+                  <Select value="" placeholder="Mover para pasta" ariaLabel="Mover para pasta em lote" menuClassName="min-w-[220px]"
+                    onChange={async v => {
+                      const ids = selectedGroups().map(g => g.id);
+                      if (v === '__nova') { if (!await novaPasta(ids)) return; }   // desistiu: a seleção fica
+                      else await moverEntregas(ids, v === '__fora' ? null : v);
+                      setSelected(new Set());
+                    }}
+                    className="w-full h-8 px-2.5 rounded-lumos border border-lumos-border bg-lumos-surface text-[11px] font-bold text-lumos-text-primary hover:border-lumos-yellow/50"
+                    options={[
+                      ...pastas.pastas.map(p => ({ value: p.id, label: p.nome })),
+                      { value: '__fora', label: 'Tirar da pasta' },
+                      { value: '__nova', label: 'Nova pasta…' },
+                    ]} />
+                </div>
+              )}
+
               {/* Link do cliente */}
               <div className="w-40 flex-shrink-0">
                 <Select value="" placeholder="Link do cliente" ariaLabel="Ações de link em lote" menuClassName="min-w-[210px]"
@@ -1399,35 +1639,28 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
         </div>
       )}
 
+      {pastas.falhou && <p className="mb-3 text-[11px] font-bold text-red-400">Não consegui carregar as pastas. Os vídeos aparecem todos abaixo.</p>}
+
       {loading ? (
         <EsqueletoItens n={4} />
       ) : groups.length === 0 ? (
-        <div className="text-center py-8 border border-dashed border-lumos-border/50 rounded-lumos">
-          <Film className="w-8 h-8 text-lumos-text-secondary/30 mx-auto mb-2" />
-          <p className="text-xs text-lumos-text-secondary">Nenhum vídeo ainda.</p>
-          <p className="text-[10px] text-lumos-text-secondary/60 mt-1">
-            O editor sobe o corte em <b>06_ENTREGA/01_REVISAO</b> (qualquer nome) e ele aparece aqui — clique em <b>Verificar agora</b> pra trazer na hora.
-          </p>
-        </div>
-      ) : shownGroups.length === 0 ? (
+        <>
+          <div className="text-center py-8 border border-dashed border-lumos-border/50 rounded-lumos">
+            <Film className="w-8 h-8 text-lumos-text-secondary/30 mx-auto mb-2" />
+            <p className="text-xs text-lumos-text-secondary">Nenhum vídeo ainda.</p>
+            <p className="text-[10px] text-lumos-text-secondary/60 mt-1">
+              O editor sobe o corte em <b>06_ENTREGA/01_REVISAO</b> (qualquer nome) e ele aparece aqui — clique em <b>Verificar agora</b> pra trazer na hora.
+            </p>
+          </div>
+          {pastas.pastas.length > 0 && <div className="mt-3">{conteudoOrganizado}</div>}
+        </>
+      ) : filtrando && shownGroups.length === 0 ? (
         <p className="text-center py-8 text-xs text-lumos-text-secondary italic">Nenhum vídeo com essa busca/filtro.</p>
-      ) : viewMode === 'grid' ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-          {/* Chamadas como função, não como <VideoCard/>: VideoCard e VideoRow são declarados
-              DENTRO deste componente, então a cada atualização de estado (abrir um menu, uma capa
-              que chega) o React os via como componentes novos e RECRIAVA todas as linhas. Com dezenas
-              de vídeos isso engolia o clique no ⋯ (o botão era trocado entre o botão do mouse descer
-              e subir) e a rolagem da página pulava. Como função, a linha só se atualiza no lugar. */}
-          {shownGroups.map(g => <Fragment key={g.id}>{VideoCard({ g })}</Fragment>)}
-        </div>
-      ) : (
-        <div className="border border-lumos-border rounded-lumos overflow-hidden">
-          {shownGroups.map(g => <Fragment key={g.id}>{VideoRow({ g })}</Fragment>)}
-        </div>
-      )}
+      ) : conteudoOrganizado}
     </div>
 
     {dialogoConfirmar}
+    {dialogoPerguntar}
     {reviewModal && (
       <InternalReviewModal
         versionId={reviewModal.versionId}

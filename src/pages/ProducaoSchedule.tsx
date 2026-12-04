@@ -14,6 +14,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
 import { useToast } from '@/context/ToastContext';
 import { TASK_STATUS_GROUPS, getStatusDetails } from '@/pages/Projetos';
+import ProgressoDoChecklist from '@/components/producao/ProgressoDoChecklist';
 
 // -------------------------------------------------------------
 // Tipos e helpers
@@ -514,7 +515,10 @@ export default function ProducaoSchedule() {
                           style={{ width: NAME_COL_W, minWidth: NAME_COL_W }}
                           title={`${task.titulo} — ${statusDet.label}`}
                         >
-                          <span className="block text-[10px] font-bold text-lumos-text-primary truncate">{task.titulo}</span>
+                          <span className="flex items-center gap-1 min-w-0">
+                            <span className="block text-[10px] font-bold text-lumos-text-primary truncate">{task.titulo}</span>
+                            <ProgressoDoChecklist taskId={task.id} />
+                          </span>
                         </button>
                         <div className="relative flex-shrink-0" style={{ width: chartWidth, height: 30 }}>
                           <GridBackdrop days={days} pxPerDay={pxPerDay} todayIdx={todayIdx} zoom={zoom} />

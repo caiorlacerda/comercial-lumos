@@ -96,7 +96,7 @@ function Quadro({ lista, eu }: { lista: Lista; eu: Apelido }) {
   }));
 
   return (
-    <section aria-label="Pendências Caio & Vini" className="max-w-7xl mx-auto mb-5 text-lumos-text-primary">
+    <section aria-label="Pendências Caio & Vini" className="text-lumos-text-primary">
       {dialog}
       {editando && (
         <EditarPendencia

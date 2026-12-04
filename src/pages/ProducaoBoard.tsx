@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useBarraDeCarregamento } from '@/lib/progressoDeCarregamento';
 import { EsqueletoPagina } from '@/components/ui/Esqueleto';
 import { TipoPilula } from '@/components/producao/TipoDeTarefa';
+import ProgressoDoChecklist from '@/components/producao/ProgressoDoChecklist';
 import { useTipoDasTarefas, type TipoTarefa } from '@/lib/tiposTarefa';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -107,6 +108,7 @@ function BoardCardContent({ task, responsavel, tipo }: { task: BoardTask; respon
           )}
           {task.prioridade === 'alta' && <Flag className="w-3 h-3 text-red-500 fill-red-500/30" />}
           {task.prioridade === 'media' && <Flag className="w-3 h-3 text-amber-500 fill-amber-500/20" />}
+          <ProgressoDoChecklist taskId={task.id} />
         </div>
         {responsavel && <UserAvatar user={responsavel} size={22} showStatus />}
       </div>

@@ -7,6 +7,7 @@ import Select from '@/components/ui/Select';
 import UserAvatar from '@/components/common/UserAvatar';
 import { type Item, type Linha, diasDaSemana, linkDoItem, nomeDaLinha, tipoDoItem } from '@/lib/cronograma';
 import StatusTarefa from '@/components/cronograma/StatusTarefa';
+import ProgressoDoChecklist from '@/components/producao/ProgressoDoChecklist';
 import type { ItemAutomatico } from '@/lib/cronogramaAutomatico';
 import ItemAutomaticoView from '@/components/cronograma/ItemAutomaticoView';
 
@@ -85,6 +86,7 @@ export default function AgendaDaSemana({ linhas, itens, dias, automaticosDe, fil
                                   className="mt-0.5 flex items-center gap-1 max-w-full text-[10px] font-bold text-lumos-text-secondary hover:text-lumos-yellow transition-colors">
                                   <Link2 className="w-2.5 h-2.5 flex-shrink-0" /> <span className="truncate">{i.project?.name || 'Projeto'}{i.task?.titulo ? ` · ${i.task.titulo}` : ''}</span>
                                   {i.task_id && <StatusTarefa status={i.task?.status} className="flex-shrink-0" />}
+                                  <ProgressoDoChecklist taskId={i.task_id} />
                                 </button>
                               )}
                             </div>
