@@ -20,6 +20,7 @@ import WikiTree from '@/components/layout/WikiTree';
 import EscopoVisual from '@/components/ui/EscopoVisual';
 import { clsx } from 'clsx';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { usePendenciasAbertas } from '@/hooks/useSociosTodos';
 
 // Ícone + rótulo de cada seção no rail. As sub-páginas continuam vindo de
 // getSectionItems (fonte única em navigation.ts).
@@ -41,6 +42,7 @@ export default function DesktopNav() {
   const location = useLocation();
 
   const ctx = { can, isAdmin };
+  const pendencias = usePendenciasAbertas();
 
   // Rail: Início + seções visíveis por permissão + Wiki na penúltima posição
   // (antes de Configurações), disponível pra todo o time.
@@ -55,7 +57,7 @@ export default function DesktopNav() {
   if (cfgIdx >= 0) permissionSections.splice(cfgIdx, 0, wikiEntry);
   else permissionSections.push(wikiEntry);
   const railSections: NavSectionMeta[] = [
-    { id: 'home', label: SECTION_META.home.label, icon: SECTION_META.home.icon },
+    { id: 'home', label: SECTION_META.home.label, icon: SECTION_META.home.icon, badge: pendencias },
     ...permissionSections,
   ];
 

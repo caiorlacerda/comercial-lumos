@@ -1,5 +1,6 @@
 import React from 'react';
 import { prefetchRota } from '@/lib/prefetchRotas';
+import SeloDePendencias from '@/components/layout/SeloDePendencias';
 import { clsx } from 'clsx';
 import { ChevronsLeft, Search } from 'lucide-react';
 
@@ -10,6 +11,7 @@ export interface NavSectionMeta {
   id: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+  badge?: number;                          // número sobre o ícone (0 ou vazio = nada)
 }
 export interface NavItemMeta {
   path: string;
@@ -44,14 +46,14 @@ const MAX_PANEL = 460;
 /* --------------------------------- Rail ---------------------------------- */
 
 function RailButton({
-  active, label, onClick, children,
-}: { active?: boolean; label: string; onClick?: () => void; children: React.ReactNode }) {
+  active, label, badge, onClick, children,
+}: { active?: boolean; label: string; badge?: number; onClick?: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
       onClick={onClick}
       title={label}
-      aria-label={label}
+      aria-label={badge ? `${label}, ${badge} ${badge === 1 ? 'pendência aberta' : 'pendências abertas'}` : label}
       className={clsx(
         'group relative flex items-center justify-center rounded-lumos size-11 min-w-11 transition-colors',
         active
@@ -62,6 +64,7 @@ function RailButton({
       {/* Indicador de seção ativa (barrinha à esquerda) */}
       {active && <span className="absolute left-0 top-1/2 -translate-y-1/2 h-6 w-[3px] rounded-full bg-lumos-yellow" />}
       {children}
+      <SeloDePendencias n={badge || 0} className="right-0.5 top-0.5" />
       {/* Tooltip no hover */}
       <span className="pointer-events-none absolute left-full ml-2 z-50 whitespace-nowrap rounded-md bg-lumos-text-primary px-2 py-1 text-[11px] font-bold text-lumos-bg opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
         {label}
@@ -112,6 +115,7 @@ export default function LumosSideNav({
               key={sec.id}
               active={activeSectionId === sec.id}
               label={sec.label}
+              badge={sec.badge}
               onClick={() => onSelectSection(sec.id)}
             >
               <sec.icon className="w-[18px] h-[18px]" />

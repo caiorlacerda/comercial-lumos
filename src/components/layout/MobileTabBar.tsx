@@ -5,6 +5,8 @@ import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/context/ThemeContext';
 import { useLayout, SectionType } from '@/context/LayoutContext';
 import { BottomSheet } from '@/components/ui/BottomSheet';
+import SeloDePendencias from '@/components/layout/SeloDePendencias';
+import { usePendenciasAbertas } from '@/hooks/useSociosTodos';
 import { clsx } from 'clsx';
 
 export default function MobileTabBar() {
@@ -14,6 +16,7 @@ export default function MobileTabBar() {
   const navigate = useNavigate();
   const location = useLocation();
   const [maisOpen, setMaisOpen] = useState(false);
+  const pendencias = usePendenciasAbertas();
 
   const handleSignOut = async () => {
     setMaisOpen(false);
@@ -51,7 +54,10 @@ export default function MobileTabBar() {
             {activeSection === 'home' && (
               <span className="absolute top-0 inset-x-4 h-[2px] bg-lumos-yellow rounded-full" />
             )}
-            <HomeIcon className="w-5 h-5 mb-0.5" />
+            <span className="relative">
+              <HomeIcon className="w-5 h-5 mb-0.5" />
+              <SeloDePendencias n={pendencias} className="-right-2.5 -top-1.5" />
+            </span>
             <span className="rotulo-tab">Início</span>
           </button>
 
