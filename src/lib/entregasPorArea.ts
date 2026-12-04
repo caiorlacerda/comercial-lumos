@@ -79,6 +79,28 @@ export function linhasIniciais(
 
 export const proximaOrdem = (linhas: { ordem: number }[]) => (linhas.length ? Math.max(...linhas.map(l => l.ordem)) + 10 : 10);
 
+/** O que não pode se repetir dentro de uma tarefa: a área junto com o responsável. */
+export type Combinacao = Pick<LinhaDeEntrega, 'area' | 'responsavel_id' | 'responsavel_freela_id'>;
+
+export const LINHA_EM_BRANCO: Combinacao = { area: null, responsavel_id: null, responsavel_freela_id: null };
+
+export const mesmaCombinacao = (a: Combinacao, b: Combinacao) =>
+  (a.area ?? null) === (b.area ?? null)
+  && (a.responsavel_id ?? null) === (b.responsavel_id ?? null)
+  && (a.responsavel_freela_id ?? null) === (b.responsavel_freela_id ?? null);
+
+/** Outra linha com a mesma área e a mesma pessoa. `ignorar` é a própria linha, quando se está editando. */
+export const linhaRepetida = <T extends Combinacao & { id: string }>(linhas: T[], c: Combinacao, ignorar?: string): T | undefined =>
+  linhas.find(l => l.id !== ignorar && mesmaCombinacao(l, c));
+
+export function avisoDeRepetida(c: Combinacao): string {
+  const pessoa = !!(c.responsavel_id || c.responsavel_freela_id);
+  if (c.area && pessoa) return 'Essa pessoa já tem uma linha nessa área.';
+  if (c.area) return 'Já tem uma linha dessa área sem responsável. Escolha a pessoa nela.';
+  if (pessoa) return 'Essa pessoa já tem uma linha sem área. Escolha a área primeiro.';
+  return 'Já tem uma linha em branco. Escolha a área ou a pessoa nela.';
+}
+
 /** Tirar esta linha deixa todas as que sobram marcadas (e o banco avança a tarefa)? */
 export function tirarCompleta(linhas: { id: string; feito: boolean }[], id: string): boolean {
   const alvo = linhas.find(l => l.id === id);

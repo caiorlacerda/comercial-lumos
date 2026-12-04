@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, ListChecks, Plus, X } from 'lucide-react';
+import { Check, ListChecks, Loader2, Plus, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { supabase } from '@/lib/supabase';
 import { useToast } from '@/context/ToastContext';
@@ -8,8 +8,9 @@ import Select from '@/components/ui/Select';
 import AssigneePicker, { type AssigneeValue, type PickableUser } from '@/components/common/AssigneePicker';
 import { atualizarProgresso } from '@/lib/progressoDoChecklist';
 import {
-  AREAS, linhasIniciais, ordenarLinhas, progressoDe, proximaOrdem, semTabelaDeEntregas, tirarCompleta,
-  type AreaId, type LinhaDeEntrega,
+  AREAS, LINHA_EM_BRANCO, avisoDeRepetida, linhaRepetida, linhasIniciais, mesmaCombinacao, ordenarLinhas,
+  progressoDe, proximaOrdem, semTabelaDeEntregas, tirarCompleta,
+  type AreaId, type Combinacao, type LinhaDeEntrega, type LinhaNova,
 } from '@/lib/entregasPorArea';
 
 type Linha = LinhaDeEntrega & { autor?: { full_name: string } | null };
@@ -36,6 +37,14 @@ export default function EntregasPorArea({ task, colaboradores, users, freelancer
   const [linhas, setLinhas] = useState<Linha[] | null>(null);
   const [indisponivel, setIndisponivel] = useState(false);
   const [ocupado, setOcupado] = useState(false);
+  /** Linhas que já estão na tela e ainda não voltaram do banco. */
+  const [chegando, setChegando] = useState<string[]>([]);
+  /** Linha que precisa ficar à vista (a nova, ou a que impediu criar outra). */
+  const [mostrar, setMostrar] = useState<string | null>(null);
+  const lista = useRef<HTMLUListElement>(null);
+  /** Uma gravação por vez. É ref porque dois toques podem chegar antes de a tela redesenhar. */
+  const emCurso = useRef(false);
+  const carregou = useRef(false);
   const atual = useRef(task.id);
   atual.current = task.id;
 
@@ -48,16 +57,24 @@ export default function EntregasPorArea({ task, colaboradores, users, freelancer
     if (atual.current !== taskId) return;
     if (error) {
       if (!semTabelaDeEntregas(error)) toast.error('Não consegui carregar as entregas por área.');
-      setIndisponivel(true);
+      // Falha numa releitura não some com a seção que já está aberta.
+      if (!carregou.current) setIndisponivel(true);
       return;
     }
-    const lista = ordenarLinhas((data as Linha[]) || []);
+    const doBanco = ordenarLinhas((data as Linha[]) || []);
+    carregou.current = true;
     setIndisponivel(false);
-    setLinhas(lista);
-    atualizarProgresso(taskId, lista);
+    setLinhas(doBanco);
+    atualizarProgresso(taskId, doBanco);
   }, [task.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { setLinhas(null); setIndisponivel(false); carregar(); }, [carregar]);
+  useEffect(() => { carregou.current = false; setLinhas(null); setIndisponivel(false); carregar(); }, [carregar]);
+
+  useEffect(() => {
+    if (!mostrar) return;
+    lista.current?.querySelector(`[data-linha="${mostrar}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    setMostrar(null);
+  }, [mostrar]);
 
   const conferirEtapa = async () => {
     const taskId = task.id;
@@ -69,46 +86,80 @@ export default function EntregasPorArea({ task, colaboradores, users, freelancer
     if (status === 'revisao_interna') toast.success('Todas as partes entregues: a tarefa foi para Revisão interna.');
   };
 
-  /** Grava, relê as linhas (o carimbo vem do banco) e, se pode ter fechado o checklist, a etapa. */
-  const gravar = async (acao: () => PromiseLike<{ error: unknown }>, erro: string, podeAvancar = false) => {
+  /**
+   * Mostra a mudança na hora, grava, relê as linhas (o carimbo vem do banco) e, se pode ter fechado
+   * o checklist, a etapa. Se a gravação falhar, a tela volta ao que era.
+   */
+  const gravar = async (
+    acao: () => PromiseLike<{ error: unknown }>,
+    erro: string,
+    { podeAvancar = false, naTela, novas = [] }: { podeAvancar?: boolean; naTela?: (l: Linha[]) => Linha[]; novas?: string[] } = {},
+  ) => {
+    if (emCurso.current) return;
+    emCurso.current = true;
+    const antes = linhas;
     setOcupado(true);
+    setChegando(novas);
+    if (naTela) setLinhas(prev => naTela(prev ?? []));
     try {
       const { error } = await acao();
-      if (error) toast.error(erro);
+      if (error) { toast.error(erro); setLinhas(antes); }
       await carregar();
       if (!error && podeAvancar) await conferirEtapa();
     } finally {
+      emCurso.current = false;
       setOcupado(false);
+      setChegando([]);
     }
   };
 
   const tabela = () => supabase.from('task_area_entregas');
 
-  const criar = () => gravar(
-    () => tabela().insert(linhasIniciais(task, colaboradores).map(l => ({ ...l, task_id: task.id }))),
-    'Não consegui criar o checklist.',
-  );
-
-  const adicionar = () => gravar(
-    () => tabela().insert({ task_id: task.id, ordem: proximaOrdem(linhas ?? []) }),
-    'Não consegui adicionar a linha.',
-  );
-
-  const marcar = (l: Linha) => {
-    setLinhas(prev => prev?.map(x => x.id === l.id ? { ...x, feito: !l.feito, feito_em: null, feito_por: null, autor: null } : x) ?? prev);
-    return gravar(() => tabela().update({ feito: !l.feito }).eq('id', l.id), 'Não consegui salvar a marcação.', !l.feito);
+  /** As linhas aparecem antes de o banco responder: o id nasce aqui e é o mesmo que vai gravado. */
+  const incluir = (dados: LinhaNova[], erro: string) => {
+    const gravadas = dados.map(d => ({ ...d, id: crypto.randomUUID(), task_id: task.id }));
+    const agora = new Date().toISOString();
+    const novas: Linha[] = gravadas.map(g => ({ ...g, area: null, feito: false, feito_por: null, feito_em: null, created_at: agora }));
+    // Na tela estreita a linha nova pode nascer fora do que está visível.
+    if (novas.length === 1) setMostrar(novas[0].id);
+    return gravar(() => tabela().insert(gravadas), erro, {
+      naTela: prev => ordenarLinhas([...prev, ...novas]),
+      novas: novas.map(n => n.id),
+    });
   };
 
-  const editar = (l: Linha, mudanca: Partial<Pick<LinhaDeEntrega, 'area' | 'responsavel_id' | 'responsavel_freela_id'>>) => {
-    setLinhas(prev => prev?.map(x => x.id === l.id ? { ...x, ...mudanca } : x) ?? prev);
-    return gravar(() => tabela().update(mudanca).eq('id', l.id), 'Não consegui salvar a linha.');
+  const criar = () => incluir(linhasIniciais(task, colaboradores), 'Não consegui criar o checklist.');
+
+  const adicionar = () => {
+    if (!linhas || emCurso.current) return;
+    const emBranco = linhaRepetida(linhas, LINHA_EM_BRANCO);
+    if (emBranco) { toast.warning(avisoDeRepetida(LINHA_EM_BRANCO)); setMostrar(emBranco.id); return; }
+    return incluir([{ responsavel_id: null, responsavel_freela_id: null, ordem: proximaOrdem(linhas) }], 'Não consegui adicionar a linha.');
+  };
+
+  const marcar = (l: Linha) => gravar(
+    () => tabela().update({ feito: !l.feito }).eq('id', l.id),
+    'Não consegui salvar a marcação.',
+    { podeAvancar: !l.feito, naTela: prev => prev.map(x => x.id === l.id ? { ...x, feito: !l.feito, feito_em: null, feito_por: null, autor: null } : x) },
+  );
+
+  const editar = (l: Linha, mudanca: Partial<Combinacao>) => {
+    const depois: Combinacao = { area: l.area, responsavel_id: l.responsavel_id, responsavel_freela_id: l.responsavel_freela_id, ...mudanca };
+    if (mesmaCombinacao(l, depois)) return;
+    const repetida = linhaRepetida(linhas ?? [], depois, l.id);
+    if (repetida) { toast.warning(avisoDeRepetida(depois)); setMostrar(repetida.id); return; }
+    return gravar(
+      () => tabela().update(mudanca).eq('id', l.id),
+      'Não consegui salvar a linha.',
+      { naTela: prev => prev.map(x => x.id === l.id ? { ...x, ...mudanca } : x) },
+    );
   };
 
   const tirar = async (l: Linha) => {
     const fecha = tirarCompleta(linhas ?? [], l.id) && ['na_fila', 'roteiro', 'captacao', 'em_progresso'].includes(task.status);
     if (fecha && !await confirm({ title: 'Tirar a linha', message: 'As outras partes já estão entregues. Tirando esta linha, a tarefa vai para Revisão interna.', confirmLabel: 'Tirar' })) return;
     if (l.feito && !await confirm({ title: 'Tirar a linha', message: 'Esta parte já foi marcada como entregue. O registro de quem marcou e quando se perde.', confirmLabel: 'Tirar', danger: true })) return;
-    return gravar(() => tabela().delete().eq('id', l.id), 'Não consegui tirar a linha.', !l.feito);
+    return gravar(() => tabela().delete().eq('id', l.id), 'Não consegui tirar a linha.', { podeAvancar: !l.feito });
   };
 
   if (indisponivel || linhas === null) return null;
@@ -138,13 +189,13 @@ export default function EntregasPorArea({ task, colaboradores, users, freelancer
         </div>
       </div>
 
-      <ul className="rounded-lumos border border-lumos-border/60 divide-y divide-lumos-border/40">
+      <ul ref={lista} className="rounded-lumos border border-lumos-border/60 divide-y divide-lumos-border/40">
         {linhas.map(l => {
           const responsavel: AssigneeValue = l.responsavel_id ? { type: 'user', id: l.responsavel_id }
             : l.responsavel_freela_id ? { type: 'freela', id: l.responsavel_freela_id } : null;
           const autor = l.autor?.full_name || users.find(u => u.id === l.feito_por)?.full_name;
           return (
-            <li key={l.id} className="flex items-start gap-2.5 px-2.5 py-2">
+            <li key={l.id} data-linha={l.id} className={clsx('flex items-start gap-2.5 px-2.5 py-2', chegando.includes(l.id) && 'opacity-60')}>
               <button type="button" role="checkbox" aria-checked={l.feito} disabled={ocupado} onClick={() => marcar(l)}
                 title={l.feito ? 'Desmarcar' : 'Marcar como entregue'}
                 className={clsx('mt-1 w-5 h-5 rounded border-2 flex items-center justify-center flex-shrink-0 transition-colors disabled:opacity-60',
@@ -190,9 +241,9 @@ export default function EntregasPorArea({ task, colaboradores, users, freelancer
       </ul>
 
       {canManage && (
-        <button type="button" onClick={adicionar} disabled={ocupado}
-          className="inline-flex items-center gap-1 text-[10px] font-bold text-lumos-text-secondary hover:text-lumos-yellow disabled:opacity-50">
-          <Plus className="w-3 h-3" /> Adicionar linha
+        <button type="button" onClick={adicionar} disabled={ocupado} aria-busy={ocupado}
+          className="inline-flex items-center gap-1 py-1 text-[10px] font-bold text-lumos-text-secondary hover:text-lumos-yellow disabled:opacity-60 disabled:cursor-wait disabled:hover:text-lumos-text-secondary">
+          {ocupado ? <><Loader2 className="w-3 h-3 animate-spin" /> Salvando…</> : <><Plus className="w-3 h-3" /> Adicionar linha</>}
         </button>
       )}
       {dialog}
