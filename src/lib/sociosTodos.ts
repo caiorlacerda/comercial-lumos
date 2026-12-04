@@ -1,5 +1,5 @@
 /**
- * Pendências Caio & Vini: as regras da lista (ordem, filtros, o que ainda aparece).
+ * Pendências Caio & Vini: as regras do quadro (colunas, ordem, filtros, o que muda ao mover).
  * Quem enxerga é decidido no banco (tabela socios_todo_acesso + RLS), não aqui.
  * Sem imports com "@/", para o teste em node rodar direto.
  */
@@ -7,13 +7,14 @@
 export type Apelido = 'caio' | 'vini';
 export type Responsavel = Apelido | 'ambos';
 export type TipoPendencia = 'fazer' | 'discutir' | 'tirar_da_frente';
-export type FiltroPendencias = 'todos' | 'meus' | 'do_outro' | 'pauta';
+export type Prioridade = 'alta' | 'media' | 'baixa';
 
 export interface Pendencia {
   id: string;
   titulo: string;
   responsavel: Responsavel;
   tipo: TipoPendencia;
+  prioridade: Prioridade;
   prazo: string | null;          // AAAA-MM-DD
   concluido_em: string | null;
   concluido_por: string | null;
@@ -23,15 +24,26 @@ export interface Pendencia {
   updated_at: string;
 }
 
+export type CamposEditaveis = Pick<Pendencia, 'titulo' | 'responsavel' | 'prioridade' | 'tipo' | 'prazo'>;
+
+/** As colunas do quadro, na ordem em que aparecem. */
+export const COLUNAS: Responsavel[] = ['caio', 'vini', 'ambos'];
+export const PRIORIDADES: Prioridade[] = ['alta', 'media', 'baixa'];
+
 export const NOME: Record<Responsavel, string> = { caio: 'Caio', vini: 'Vini', ambos: 'Ambos' };
 export const ROTULO_TIPO: Record<TipoPendencia, string> = { fazer: 'Fazer', discutir: 'Discutir', tirar_da_frente: 'Tirar da frente' };
+export const ROTULO_PRIORIDADE: Record<Prioridade, string> = { alta: 'Alta', media: 'Média', baixa: 'Baixa' };
+
+export interface Filtros {
+  prioridades: Prioridade[];         // vazio = todas
+  tipo: TipoPendencia | 'todos';
+  soAtrasados: boolean;
+}
+export const SEM_FILTRO: Filtros = { prioridades: [], tipo: 'todos', soAtrasados: false };
 
 /** Por quanto tempo um item concluído continua na tela, riscado. No banco ele fica para sempre. */
 const DIAS_RISCADO = 7;
 const UM_DIA = 86_400_000;
-
-export const outroSocio = (eu: Apelido): Apelido => (eu === 'caio' ? 'vini' : 'caio');
-export const rotuloDoOutro = (eu: Apelido) => `Do ${NOME[outroSocio(eu)]}`;
 
 const doisDigitos = (n: number) => String(n).padStart(2, '0');
 
@@ -39,7 +51,7 @@ export function hojeLocal(agora: Date = new Date()): string {
   return `${agora.getFullYear()}-${doisDigitos(agora.getMonth() + 1)}-${doisDigitos(agora.getDate())}`;
 }
 
-export function urgencia(p: Pendencia, hoje: string): 'atrasado' | 'hoje' | null {
+export function urgencia(p: Pick<Pendencia, 'prazo' | 'concluido_em'>, hoje: string): 'atrasado' | 'hoje' | null {
   if (p.concluido_em || !p.prazo) return null;
   if (p.prazo < hoje) return 'atrasado';
   return p.prazo === hoje ? 'hoje' : null;
@@ -50,37 +62,66 @@ export function visivel(p: Pendencia, agora: Date): boolean {
   return agora.getTime() - new Date(p.concluido_em).getTime() < DIAS_RISCADO * UM_DIA;
 }
 
-function noFiltro(p: Pendencia, filtro: FiltroPendencias, eu: Apelido): boolean {
-  if (filtro === 'meus') return p.responsavel === eu || p.responsavel === 'ambos';
-  if (filtro === 'do_outro') return p.responsavel === outroSocio(eu);
-  if (filtro === 'pauta') return p.tipo === 'discutir';
-  return true;
+export function passaNosFiltros(p: Pick<Pendencia, 'prioridade' | 'tipo' | 'prazo' | 'concluido_em'>, f: Filtros, hoje: string): boolean {
+  if (f.prioridades.length && !f.prioridades.includes(p.prioridade)) return false;
+  if (f.tipo !== 'todos' && p.tipo !== f.tipo) return false;
+  return !f.soAtrasados || urgencia(p, hoje) === 'atrasado';
 }
 
 /**
- * Abertas primeiro, por prazo (o que já venceu e o que vence hoje caem naturalmente no topo) e as sem
- * prazo por último, na ordem em que entraram. Concluídas no fim, a mais recente primeiro.
+ * Abertas primeiro: atrasadas, depois por prioridade, depois por prazo (sem prazo por último) e, no
+ * empate, na ordem em que entraram. Concluídas no fim, a mais recente primeiro.
  */
-function comparar(a: Pendencia, b: Pendencia): number {
+function comparar(a: Pendencia, b: Pendencia, hoje: string): number {
   if (!a.concluido_em !== !b.concluido_em) return a.concluido_em ? 1 : -1;
   if (a.concluido_em && b.concluido_em) return b.concluido_em.localeCompare(a.concluido_em);
-  const porPrazo = (a.prazo || '9999-99-99').localeCompare(b.prazo || '9999-99-99');
-  return porPrazo || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
+  const atrasada = (p: Pendencia) => (urgencia(p, hoje) === 'atrasado' ? 0 : 1);
+  return atrasada(a) - atrasada(b)
+    || PRIORIDADES.indexOf(a.prioridade) - PRIORIDADES.indexOf(b.prioridade)
+    || (a.prazo || '9999-99-99').localeCompare(b.prazo || '9999-99-99')
+    || a.created_at.localeCompare(b.created_at)
+    || a.id.localeCompare(b.id);
 }
 
-export function listar(itens: Pendencia[], filtro: FiltroPendencias, eu: Apelido, agora: Date = new Date()): Pendencia[] {
-  return itens.filter(p => visivel(p, agora) && noFiltro(p, filtro, eu)).sort(comparar);
+export function quadro(itens: Pendencia[], filtros: Filtros, agora: Date = new Date()): Record<Responsavel, Pendencia[]> {
+  const hoje = hojeLocal(agora);
+  const mostrados = itens
+    .filter(p => visivel(p, agora) && passaNosFiltros(p, filtros, hoje))
+    .sort((a, b) => comparar(a, b, hoje));
+  const coluna = (r: Responsavel) => mostrados.filter(p => p.responsavel === r);
+  return { caio: coluna('caio'), vini: coluna('vini'), ambos: coluna('ambos') };
 }
 
 export const contarAbertas = (itens: Pendencia[]) => itens.filter(p => !p.concluido_em).length;
 
-export const podePegar = (p: Pendencia, eu: Apelido) => !p.concluido_em && p.responsavel === outroSocio(eu);
+/**
+ * Levar um item para outra coluna troca o responsável. Para a própria coluna, fica registrado quem
+ * pegou; para qualquer outra, o registro é limpo. Na mesma coluna não há o que gravar.
+ */
+export function camposAoMover(p: Pendencia, destino: Responsavel, eu: Apelido, meuId: string | null) {
+  if (destino === p.responsavel) return null;
+  return { responsavel: destino, pego_por: destino === eu ? meuId : null };
+}
+
+/** O que gravar ao salvar a edição: só o que a pessoa mudou em relação ao item como ela o abriu. */
+export function camposAlterados(original: Pendencia, novo: CamposEditaveis, eu: Apelido, meuId: string | null): Partial<Pendencia> {
+  const mudou: Partial<Pendencia> = {};
+  const titulo = novo.titulo.trim();
+  if (titulo && titulo !== original.titulo) mudou.titulo = titulo;
+  if (novo.prioridade !== original.prioridade) mudou.prioridade = novo.prioridade;
+  if (novo.tipo !== original.tipo) mudou.tipo = novo.tipo;
+  if (novo.prazo !== original.prazo) mudou.prazo = novo.prazo;
+  return { ...mudou, ...camposAoMover(original, novo.responsavel, eu, meuId) };
+}
+
+export function dataCurta(prazo: string, hoje: string): string {
+  const [ano, mes, dia] = prazo.split('-');
+  return ano === hoje.slice(0, 4) ? `${dia}/${mes}` : `${dia}/${mes}/${ano}`;
+}
 
 export function rotuloDoPrazo(prazo: string, hoje: string): string {
   if (prazo === hoje) return 'Hoje';
   const [a, m, d] = hoje.split('-').map(Number);
   if (prazo === hojeLocal(new Date(a, m - 1, d + 1))) return 'Amanhã';
-  const [ano, mes, dia] = prazo.split('-');
-  const curta = ano === hoje.slice(0, 4) ? `${dia}/${mes}` : `${dia}/${mes}/${ano}`;
-  return prazo < hoje ? `Atrasado · ${curta}` : curta;
+  return prazo < hoje ? `Atrasado · ${dataCurta(prazo, hoje)}` : dataCurta(prazo, hoje);
 }

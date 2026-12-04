@@ -1,10 +1,13 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
-import { contarAbertas, type Apelido, type Pendencia, type Responsavel, type TipoPendencia } from '@/lib/sociosTodos';
+import {
+  camposAlterados, camposAoMover, contarAbertas,
+  type Apelido, type CamposEditaveis, type Pendencia, type Responsavel,
+} from '@/lib/sociosTodos';
 
 /**
- * Pendências Caio & Vini: um estado só, compartilhado entre o cartão da Home e o número no menu.
+ * Pendências Caio & Vini: um estado só, compartilhado entre o quadro da Home e o número no menu.
  * Quem não está em socios_todo_acesso recebe lista vazia do banco (RLS) e não vê nada na tela.
  */
 
@@ -66,7 +69,7 @@ function assumir(dono: string) {
   void recarregarPendencias();
 }
 
-// O outro sócio mexe na mesma lista: ao voltar para a aba ou à Home, rebusca (no máximo a cada 15 s).
+// O outro sócio mexe no mesmo quadro: ao voltar para a aba ou à Home, rebusca (no máximo a cada 15 s).
 export function recarregarSeAntiga() {
   if (estado.acesso === 'nao' || Date.now() - ultimaCarga <= 15_000) return;
   void recarregarPendencias();
@@ -111,9 +114,7 @@ async function mudar(id: string, campos: Partial<Pendencia>): Promise<boolean> {
   return true;
 }
 
-export interface NovaPendencia { titulo: string; responsavel: Responsavel; tipo: TipoPendencia; prazo: string | null }
-
-async function adicionar(nova: NovaPendencia): Promise<boolean> {
+async function adicionar(nova: CamposEditaveis): Promise<boolean> {
   versao++;
   const { data, error } = await supabase.from('socios_todos')
     .insert({ ...nova, titulo: nova.titulo.trim(), criado_por: estado.dono })
@@ -136,10 +137,20 @@ async function excluir(id: string): Promise<boolean> {
 const concluir = (id: string, feito: boolean) =>
   mudar(id, { concluido_em: feito ? new Date().toISOString() : null, concluido_por: feito ? estado.dono : null });
 
-const pegar = (id: string) =>
-  estado.eu ? mudar(id, { responsavel: estado.eu, pego_por: estado.dono }) : Promise.resolve(false);
+/** Arrastar (ou "Mover para…"): troca o responsável. */
+async function mover(id: string, destino: Responsavel): Promise<boolean> {
+  const item = estado.itens?.find(p => p.id === id);
+  if (!item || !estado.eu) return false;
+  const campos = camposAoMover(item, destino, estado.eu, estado.dono);
+  return campos ? mudar(id, campos) : true;
+}
 
-const renomear = (id: string, titulo: string) => mudar(id, { titulo: titulo.trim() });
+/** Salvar da janela de edição. `original` é o item como foi aberto: o que o outro mudou nesse meio-tempo não é desfeito. */
+async function editar(original: Pendencia, novo: CamposEditaveis): Promise<boolean> {
+  if (!estado.eu) return false;
+  const campos = camposAlterados(original, novo, estado.eu, estado.dono);
+  return Object.keys(campos).length ? mudar(original.id, campos) : true;
+}
 
 export function useSociosTodos() {
   const { profile } = useAuth();
@@ -148,7 +159,7 @@ export function useSociosTodos() {
   useEffect(() => { if (dono) assumir(dono); }, [dono]);
   // Enquanto o estado é de outra pessoa (troca de conta), nada aparece.
   const meu = dono && atual.dono === dono ? atual : VAZIO;
-  return { ...meu, adicionar, concluir, pegar, renomear, excluir, recarregar: recarregarPendencias };
+  return { ...meu, adicionar, concluir, mover, editar, excluir, recarregar: recarregarPendencias };
 }
 
 /** Número de pendências abertas para o menu. 0 para quem não tem acesso (nada é desenhado). */

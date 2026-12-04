@@ -1,64 +1,76 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Check, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { DndContext, DragOverlay, MouseSensor, TouchSensor, pointerWithin, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { clsx } from 'clsx';
 import BlocoCartao from '@/components/home/BlocoCartao';
-import Select from '@/components/ui/Select';
-import DatePicker from '@/components/ui/DatePicker';
+import EscopoVisual from '@/components/ui/EscopoVisual';
+import { Tabs } from '@/components/ui/Tabs';
 import { useConfirm } from '@/components/ui/useConfirm';
 import { useToast } from '@/context/ToastContext';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { recarregarSeAntiga, useSociosTodos } from '@/hooks/useSociosTodos';
+import AdicionarPendencia from '@/components/home/pendencias/AdicionarPendencia';
+import CartaoPendencia, { CorpoDoCartao } from '@/components/home/pendencias/CartaoPendencia';
+import ColunaPendencias from '@/components/home/pendencias/ColunaPendencias';
+import EditarPendencia from '@/components/home/pendencias/EditarPendencia';
+import { COR_PRIORIDADE, TIPOS } from '@/components/home/pendencias/comum';
 import {
-  NOME, ROTULO_TIPO, contarAbertas, hojeLocal, listar, podePegar, rotuloDoOutro, rotuloDoPrazo, urgencia,
-  type Apelido, type FiltroPendencias, type Pendencia, type Responsavel, type TipoPendencia,
+  COLUNAS, NOME, PRIORIDADES, ROTULO_PRIORIDADE, ROTULO_TIPO, SEM_FILTRO,
+  contarAbertas, hojeLocal, passaNosFiltros, quadro,
+  type Apelido, type CamposEditaveis, type Filtros, type Pendencia, type Prioridade, type Responsavel,
 } from '@/lib/sociosTodos';
 
-const RESPONSAVEIS = (['caio', 'vini', 'ambos'] as Responsavel[]).map(v => ({ value: v, label: NOME[v] }));
-const TIPOS = (Object.keys(ROTULO_TIPO) as TipoPendencia[]).map(v => ({ value: v, label: ROTULO_TIPO[v] }));
 const NAO_SALVOU = 'Não consegui salvar. Tente de novo.';
 
 type Lista = ReturnType<typeof useSociosTodos>;
 
-/** Cartão no topo da Home. Para quem não está na lista de acesso, não desenha nada. */
+/** Quadro no topo da Home. Para quem não está na lista de acesso, não desenha nada. */
 export default function PendenciasSocios() {
   const lista = useSociosTodos();
   if (lista.acesso !== 'sim' || !lista.eu) return null;
-  return <Cartao lista={lista} eu={lista.eu} />;
+  return <Quadro lista={lista} eu={lista.eu} />;
 }
 
-function Cartao({ lista, eu }: { lista: Lista; eu: Apelido }) {
+function Quadro({ lista, eu }: { lista: Lista; eu: Apelido }) {
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
-  const [texto, setTexto] = useState('');
-  const [responsavel, setResponsavel] = useState<Responsavel>(eu);
-  const [tipo, setTipo] = useState<TipoPendencia>('fazer');
-  const [prazo, setPrazo] = useState<string | null>(null);
-  const [filtro, setFiltro] = useState<FiltroPendencias>('todos');
+  const [filtros, setFiltros] = useState<Filtros>(SEM_FILTRO);
+  const [aba, setAba] = useState<Responsavel>(eu);                       // só no celular
+  const [adicionando, setAdicionando] = useState<Responsavel | null>(null);
+  const [editando, setEditando] = useState<Pendencia | null>(null);      // o item como estava ao abrir
+  const [arrastandoId, setArrastandoId] = useState<string | null>(null);
+  // No celular aparece uma coluna por vez, então não há para onde arrastar: lá se move pelo menu do cartão.
+  const celular = useMediaQuery('(max-width: 767px)');
+
+  const sensores = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    // No toque, segurar um instante pega o cartão; deslizar continua rolando a página.
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+  );
 
   useEffect(() => { recarregarSeAntiga(); }, []);
 
   const hoje = hojeLocal();
-  const itens = lista.itens ? listar(lista.itens, filtro, eu) : null;
-  const abertas = contarAbertas(lista.itens || []);
-  const filtros: { id: FiltroPendencias; rotulo: string }[] = [
-    { id: 'todos', rotulo: 'Todos' },
-    { id: 'meus', rotulo: 'Meus' },
-    { id: 'do_outro', rotulo: rotuloDoOutro(eu) },
-    { id: 'pauta', rotulo: 'Pauta' },
-  ];
-
-  const enviar = async (e: FormEvent) => {
-    e.preventDefault();
-    const nova = { titulo: texto.trim(), responsavel, tipo, prazo };
-    if (!nova.titulo) return;
-    // Limpa na hora, para dar para emendar o próximo; se o banco recusar, o texto volta.
-    setTexto(''); setResponsavel(eu); setTipo('fazer'); setPrazo(null);
-    if (await lista.adicionar(nova)) return;
-    setTexto(atual => atual || nova.titulo);
-    setResponsavel(nova.responsavel); setTipo(nova.tipo); setPrazo(nova.prazo);
-    toast.error(NAO_SALVOU);
-  };
+  const colunas = lista.itens ? quadro(lista.itens, filtros) : null;
+  const total = contarAbertas(lista.itens || []);
+  const abertasEm = (r: Responsavel) => contarAbertas(colunas?.[r] || []);
+  const arrastando = arrastandoId ? lista.itens?.find(p => p.id === arrastandoId) : undefined;
+  const filtrando = filtros.prioridades.length > 0 || filtros.tipo !== 'todos' || filtros.soAtrasados;
 
   const avisarSeFalhar = async (gravacao: Promise<boolean>) => { if (!(await gravacao)) toast.error(NAO_SALVOU); };
+
+  const adicionar = async (nova: CamposEditaveis) => {
+    const ok = await lista.adicionar(nova);
+    if (!ok) toast.error(NAO_SALVOU);
+    else if (!passaNosFiltros({ ...nova, concluido_em: null }, filtros, hoje)) toast.info('Adicionado. Os filtros atuais estão escondendo este item.');
+    return ok;
+  };
+
+  const salvar = async (campos: CamposEditaveis) => {
+    if (!editando) return;
+    if (await lista.editar(editando, campos)) setEditando(null);
+    else toast.error(NAO_SALVOU);
+  };
 
   const excluir = async (p: Pendencia) => {
     const ok = await confirm({
@@ -67,185 +79,169 @@ function Cartao({ lista, eu }: { lista: Lista; eu: Apelido }) {
       confirmLabel: 'Excluir',
       danger: true,
     });
-    if (ok) await avisarSeFalhar(lista.excluir(p.id));
+    if (!ok) return;
+    if (await lista.excluir(p.id)) setEditando(null);
+    else toast.error(NAO_SALVOU);
   };
+
+  const soltar = ({ active, over }: DragEndEvent) => {
+    setArrastandoId(null);
+    const destino = over?.data.current?.coluna as Responsavel | undefined;
+    if (destino) void avisarSeFalhar(lista.mover(String(active.id), destino));
+  };
+
+  const alternarPrioridade = (pr: Prioridade) => setFiltros(f => ({
+    ...f,
+    prioridades: f.prioridades.includes(pr) ? f.prioridades.filter(x => x !== pr) : [...f.prioridades, pr],
+  }));
 
   return (
     <section aria-label="Pendências Caio & Vini" className="max-w-7xl mx-auto mb-5 text-lumos-text-primary">
       {dialog}
+      {editando && (
+        <EditarPendencia
+          key={editando.id}
+          item={editando}
+          pegoPor={editando.pego_por ? lista.socios[editando.pego_por] : undefined}
+          onSalvar={salvar}
+          onExcluir={() => void excluir(editando)}
+          onFechar={() => setEditando(null)}
+        />
+      )}
       <BlocoCartao
         titulo="Pendências Caio & Vini"
         direita={lista.itens && (
           <span className="text-[10px] uppercase tracking-[2px] text-lumos-text-secondary whitespace-nowrap">
-            {abertas} {abertas === 1 ? 'aberta' : 'abertas'}
+            {total} {total === 1 ? 'aberta' : 'abertas'}
           </span>
         )}
       >
-        <form onSubmit={enviar} className="flex flex-col gap-2 lg:flex-row">
-          <input
-            value={texto}
-            onChange={e => setTexto(e.target.value)}
-            aria-label="Nova pendência"
-            placeholder="Nova pendência… Enter para adicionar"
-            enterKeyHint="done"
-            className="input-lumos h-10 w-full min-w-0 text-sm lg:flex-1"
-          />
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1.3fr_1.2fr_auto] lg:flex">
-            <div className="min-w-0 lg:w-28">
-              <Select ariaLabel="Responsável" value={responsavel} onChange={v => setResponsavel(v as Responsavel)} options={RESPONSAVEIS} className="input-lumos h-10 text-xs" />
-            </div>
-            <div className="min-w-0 lg:w-40">
-              <Select ariaLabel="Tipo" value={tipo} onChange={v => setTipo(v as TipoPendencia)} options={TIPOS} className="input-lumos h-10 text-xs" />
-            </div>
-            <div className="min-w-0 lg:w-36">
-              <DatePicker value={prazo} onChange={setPrazo} placeholder="Prazo" align="right" className="w-full h-10 text-xs" />
-            </div>
-            <button type="submit" disabled={!texto.trim()} aria-label="Adicionar" title="Adicionar" className="btn-primary flex h-10 items-center justify-center gap-1.5 !px-3 !py-0">
-              <Plus className="w-4 h-4" /> <span className="text-xs sm:hidden">Adicionar</span>
-            </button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div role="group" aria-label="Filtrar por prioridade" className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-lumos-text-secondary">Prioridade</span>
+            {PRIORIDADES.map(pr => (
+              <Chip key={pr} ligado={filtros.prioridades.includes(pr)} onClick={() => alternarPrioridade(pr)} corLigado={COR_PRIORIDADE[pr].cheia}>
+                <span className={clsx('h-2 w-2 rounded-full', filtros.prioridades.includes(pr) ? 'bg-current' : COR_PRIORIDADE[pr].ponto)} />
+                {ROTULO_PRIORIDADE[pr]}
+              </Chip>
+            ))}
           </div>
-        </form>
-
-        <div role="group" aria-label="Filtrar pendências" className="flex flex-wrap gap-1.5">
-          {filtros.map(f => (
-            <button
-              key={f.id}
-              type="button"
-              aria-pressed={filtro === f.id}
-              onClick={() => setFiltro(f.id)}
-              className={clsx(
-                'h-7 rounded-full border px-3 text-[11px] font-bold transition-colors',
-                filtro === f.id
-                  ? 'bg-lumos-yellow border-lumos-yellow text-black'
-                  : 'border-lumos-border text-lumos-text-secondary hover:text-lumos-text-primary hover:border-lumos-text-secondary',
-              )}
-            >
-              {f.rotulo}
+          <div role="group" aria-label="Filtrar por tipo" className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-lumos-text-secondary">Tipo</span>
+            {(['todos', ...TIPOS] as Filtros['tipo'][]).map(t => (
+              <Chip key={t} ligado={filtros.tipo === t} onClick={() => setFiltros(f => ({ ...f, tipo: t }))}>
+                {t === 'todos' ? 'Todos' : t === 'discutir' ? 'Pauta' : ROTULO_TIPO[t]}
+              </Chip>
+            ))}
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={filtros.soAtrasados}
+            onClick={() => setFiltros(f => ({ ...f, soAtrasados: !f.soAtrasados }))}
+            className="flex h-7 items-center gap-2 text-[11px] font-bold text-lumos-text-secondary hover:text-lumos-text-primary"
+          >
+            <span className={clsx('relative h-4 w-7 rounded-full transition-colors', filtros.soAtrasados ? 'bg-red-500' : 'bg-lumos-text-secondary/30')}>
+              <span className={clsx('absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all', filtros.soAtrasados ? 'left-3.5' : 'left-0.5')} />
+            </span>
+            Só atrasados
+          </button>
+          {filtrando && (
+            <button type="button" onClick={() => setFiltros(SEM_FILTRO)} className="text-[11px] font-bold text-lumos-text-secondary underline hover:text-lumos-text-primary">
+              Limpar filtros
             </button>
-          ))}
+          )}
         </div>
 
         {lista.falhou && (
           <p className="text-xs text-lumos-text-secondary">
-            Não deu para atualizar a lista.{' '}
+            Não deu para atualizar o quadro.{' '}
             <button type="button" onClick={() => void lista.recarregar()} className="font-bold text-lumos-text-primary underline">Tentar de novo</button>
           </p>
         )}
 
-        {itens && (itens.length === 0 ? (
-          <p className="py-3 text-center text-xs text-lumos-text-secondary">Nada por aqui.</p>
-        ) : (
-          <ul className="max-h-[28rem] space-y-1.5 overflow-y-auto custom-scrollbar">
-            {itens.map(p => (
-              <Linha
-                key={p.id}
-                p={p}
-                eu={eu}
-                hoje={hoje}
-                pegoPor={p.pego_por ? lista.socios[p.pego_por] : undefined}
-                onConcluir={() => avisarSeFalhar(lista.concluir(p.id, !p.concluido_em))}
-                onPegar={() => avisarSeFalhar(lista.pegar(p.id))}
-                onRenomear={titulo => avisarSeFalhar(lista.renomear(p.id, titulo))}
-                onExcluir={() => excluir(p)}
-              />
-            ))}
-          </ul>
-        ))}
+        {colunas && (
+          <>
+            <Tabs
+              className="md:hidden"
+              value={aba}
+              onChange={v => setAba(v as Responsavel)}
+              items={COLUNAS.map(c => ({ id: c, label: NOME[c], count: abertasEm(c) }))}
+            />
+            <DndContext
+              sensors={sensores}
+              collisionDetection={pointerWithin}
+              onDragStart={e => setArrastandoId(String(e.active.id))}
+              onDragCancel={() => setArrastandoId(null)}
+              onDragEnd={soltar}
+            >
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                {COLUNAS.map(c => (
+                  <ColunaPendencias
+                    key={c}
+                    responsavel={c}
+                    ativa={aba === c}
+                    abertas={abertasEm(c)}
+                    vazia={colunas[c].length === 0}
+                    adicionar={(
+                      <AdicionarPendencia
+                        responsavel={c}
+                        aberto={adicionando === c}
+                        onAbrir={() => setAdicionando(c)}
+                        onFechar={() => setAdicionando(null)}
+                        onAdicionar={adicionar}
+                      />
+                    )}
+                  >
+                    {colunas[c].map(p => (
+                      <CartaoPendencia
+                        key={p.id}
+                        p={p}
+                        hoje={hoje}
+                        arrastavel={!celular}
+                        onAbrir={() => setEditando(p)}
+                        onConcluir={() => void avisarSeFalhar(lista.concluir(p.id, !p.concluido_em))}
+                        onMover={destino => void avisarSeFalhar(lista.mover(p.id, destino))}
+                      />
+                    ))}
+                  </ColunaPendencias>
+                ))}
+              </div>
+              {/* No <body>: dentro do cartão de vidro, o que "voa" ficaria deslocado do ponteiro. */}
+              {createPortal(
+                <EscopoVisual>
+                  <DragOverlay dropAnimation={null}>
+                    {arrastando && (
+                      <div className="rotate-1 cursor-grabbing rounded-lumos border border-lumos-yellow bg-lumos-surface px-3 py-2 shadow-2xl">
+                        <CorpoDoCartao p={arrastando} hoje={hoje} />
+                      </div>
+                    )}
+                  </DragOverlay>
+                </EscopoVisual>,
+                document.body,
+              )}
+            </DndContext>
+          </>
+        )}
       </BlocoCartao>
     </section>
   );
 }
 
-function Linha({ p, eu, hoje, pegoPor, onConcluir, onPegar, onRenomear, onExcluir }: {
-  p: Pendencia; eu: Apelido; hoje: string; pegoPor?: Apelido;
-  onConcluir: () => void; onPegar: () => void; onRenomear: (titulo: string) => void; onExcluir: () => void;
+function Chip({ ligado, onClick, corLigado = 'bg-lumos-yellow text-black', children }: {
+  ligado: boolean; onClick: () => void; corLigado?: string; children: React.ReactNode;
 }) {
-  const [rascunho, setRascunho] = useState<string | null>(null);   // null = não está editando
-  const desistiu = useRef(false);
-  const feito = !!p.concluido_em;
-  const urgente = urgencia(p, hoje);
-
-  const fecharEdicao = () => {
-    const novo = (rascunho || '').trim();
-    setRascunho(null);
-    if (!desistiu.current && novo && novo !== p.titulo) onRenomear(novo);
-  };
-
   return (
-    <li className={clsx(
-      'flex items-start gap-1.5 rounded-lumos border px-1.5 py-1.5',
-      urgente ? 'border-red-500/50 bg-red-500/10' : 'border-lumos-border/60',
-    )}>
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={feito}
-        aria-label={`${feito ? 'Desfazer a conclusão' : 'Concluir'}: ${p.titulo}`}
-        title={feito ? 'Desfazer' : 'Concluir'}
-        onClick={onConcluir}
-        className="flex-shrink-0 p-1.5"
-      >
-        <span className={clsx(
-          'flex h-5 w-5 items-center justify-center rounded border transition-colors',
-          feito ? 'bg-lumos-yellow border-lumos-yellow text-black'
-            : urgente ? 'border-red-500' : 'border-lumos-text-secondary/60 hover:border-lumos-yellow',
-        )}>
-          {feito && <Check className="w-3.5 h-3.5" />}
-        </span>
-      </button>
-
-      <div className="min-w-0 flex-1 py-1">
-        {rascunho !== null ? (
-          <input
-            autoFocus
-            value={rascunho}
-            onChange={e => setRascunho(e.target.value)}
-            onBlur={fecharEdicao}
-            onKeyDown={e => {
-              if (e.key !== 'Enter' && e.key !== 'Escape') return;
-              e.preventDefault();
-              desistiu.current = e.key === 'Escape';
-              e.currentTarget.blur();
-            }}
-            aria-label="Editar pendência"
-            className="input-lumos w-full !py-1 text-sm"
-          />
-        ) : (
-          <button
-            type="button"
-            onClick={() => { desistiu.current = false; setRascunho(p.titulo); }}
-            title="Clique para editar"
-            className={clsx('block w-full break-words text-left text-sm', feito ? 'line-through text-lumos-text-secondary' : 'text-lumos-text-primary')}
-          >
-            {p.titulo}
-          </button>
-        )}
-        <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] uppercase tracking-wider text-lumos-text-secondary">
-          <span className="font-bold">{NOME[p.responsavel]}</span>
-          <span>{ROTULO_TIPO[p.tipo]}</span>
-          {p.prazo && !feito && <span className={clsx(urgente && 'font-black text-red-500')}>{rotuloDoPrazo(p.prazo, hoje)}</span>}
-          {pegoPor && <span>pego por {NOME[pegoPor]}</span>}
-        </div>
-      </div>
-
-      {podePegar(p, eu) && (
-        <button
-          type="button"
-          onClick={onPegar}
-          className="mt-1 h-7 flex-shrink-0 whitespace-nowrap rounded-full border border-lumos-yellow/60 px-2.5 text-[11px] font-bold text-lumos-text-primary transition-colors hover:bg-lumos-yellow hover:text-black"
-        >
-          Pego eu
-        </button>
+    <button
+      type="button"
+      aria-pressed={ligado}
+      onClick={onClick}
+      className={clsx(
+        'flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-bold transition-colors',
+        ligado ? `${corLigado} border-transparent` : 'border-lumos-border text-lumos-text-secondary hover:text-lumos-text-primary hover:border-lumos-text-secondary',
       )}
-      <button
-        type="button"
-        onClick={onExcluir}
-        aria-label={`Excluir: ${p.titulo}`}
-        title="Excluir"
-        className="flex-shrink-0 p-2 text-lumos-text-secondary/70 transition-colors hover:text-red-500"
-      >
-        <Trash2 className="w-4 h-4" />
-      </button>
-    </li>
+    >
+      {children}
+    </button>
   );
 }
