@@ -15,6 +15,7 @@ import { consultaDeClima, type Local } from '@/lib/locais';
 import { DATA_MAXIMA, DATA_MINIMA, anoDaDiariaInvalido, avisoDoAno } from '@/lib/dataDaDiaria';
 import { linkDoMapa, montarMensagemDaDiaria, mostraConfirmacao, resumoDeConfirmacao, camposDaConfirmacao, avisoDeConfirmadosNaDataAntiga } from '@/lib/regrasDaEscala';
 import { levarDiariaAoCalendario } from '@/lib/calendarioDaDiaria';
+import { excluirDiaria } from '@/lib/excluirDiaria';
 import { levarOrdemDoDiaParaNovaData } from '@/lib/ordemDoDiaDaDiaria';
 import { AVISO_SO_A_DIARIA_FOI, excluirOrdensDoDia, ordensDaDiaria } from '@/lib/excluirOrdemDoDia';
 import type { OrdemResumo } from '@/lib/textosExclusaoDeOrdem';
@@ -328,9 +329,9 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
   const apagarDiaria = async (ordensJunto: OrdemResumo[]) => {
     if (!id) return;
     setExcluindo(true);
-    const { error } = await supabase.from('project_diarias').delete().eq('id', id);
-    if (error) { setExcluindo(false); setOrdensNaExclusao(null); toast.error('Não foi possível excluir.'); return; }
-    if (salvo?.google_event_id) void supabase.functions.invoke('calendar-diaria', { body: { action: 'delete', event_id: salvo.google_event_id } });
+    // O mesmo caminho para com e sem ordem: apaga a diária e tira o evento do Google Calendar (avisa se não sair).
+    const apagada = await excluirDiaria(id, toast);
+    if (!apagada.ok) { setExcluindo(false); setOrdensNaExclusao(null); toast.error(apagada.aviso); return; }
     if (ordensJunto.length) {
       const r = await excluirOrdensDoDia(ordensJunto.map(o => o.id));
       if (!r.ok) toast.error(AVISO_SO_A_DIARIA_FOI);
