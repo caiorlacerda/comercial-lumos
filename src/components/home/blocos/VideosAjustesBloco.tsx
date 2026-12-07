@@ -13,7 +13,8 @@ const ROTULO: Record<string, string> = { ALTERACOES_INTERNAS: 'Ajustes internos'
 /** Vídeos das minhas tarefas cuja versão mais recente voltou com ajustes (internos ou do cliente). */
 export default function VideosAjustesBloco({ dados }: { dados: DadosHome }) {
   const navigate = useNavigate();
-  const idsChave = dados.tarefas.map(t => t.id).sort().join(',');
+  // Todas as minhas tarefas abertas, também as que esperam revisão ou o cliente: o vídeo com ajustes continua aparecendo.
+  const idsChave = dados.todas.map(t => t.id).sort().join(',');
   const [itens, setItens] = useState<VideoAjuste[]>([]);
   const [carregando, setCarregando] = useState(true);
 

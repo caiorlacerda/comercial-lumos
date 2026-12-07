@@ -26,6 +26,8 @@ import UserAvatar from '@/components/common/UserAvatar';
 import OnboardingGate from '@/components/common/OnboardingGate';
 import WelcomeTour from '@/components/common/WelcomeTour';
 import PendenciasSocios from '@/components/home/PendenciasSocios';
+import SecaoAguardando from '@/components/home/SecaoAguardando';
+import { separarPendentes } from '@/lib/pendentesDaTarefa';
 
 interface Birthday { id: string; app_user_id: string | null; full_name: string; photo_url: string | null; }
 
@@ -53,7 +55,9 @@ export default function Home() {
   const toast = useToast();
   const { items: notifications, markAsRead, markAllAsRead } = useNotifications();
 
-  const [tasks, setTasks] = useState<TaskWithProject[]>([]);
+  const [allTasks, setAllTasks] = useState<TaskWithProject[]>([]);
+  // Tarefas em que sou colaborador: diz se sou o revisor da que está em Revisão interna.
+  const [colaboroEm, setColaboroEm] = useState<string[]>([]);
   const [loadingTasks, setLoadingTasks] = useState(true);
 
   // Aniversariantes de hoje → confete + banner comemorativo (para todo o time)
@@ -111,7 +115,8 @@ export default function Home() {
           .neq('status', 'concluido');
 
         if (error) throw error;
-        setTasks((data as any) || []);
+        setAllTasks((data as any) || []);
+        setColaboroEm(collabIds);
       } catch (err: any) {
         console.error('Error fetching home tasks:', err);
         toast.error('Erro ao carregar suas tarefas pendentes.');
@@ -133,6 +138,12 @@ export default function Home() {
     }).format(new Date());
     return dateStr.charAt(0).toUpperCase() + dateStr.slice(1);
   }, []);
+
+  // Pendentes que dependem de mim; as que esperam revisão ou o cliente vão para a seção do fim da lista.
+  const { tasks, aguardando } = useMemo(() => {
+    const r = separarPendentes(allTasks, { revisorFixo: !!profile?.revisor_fixo, colaboroEm });
+    return { tasks: r.pendentes, aguardando: r.aguardando };
+  }, [allTasks, colaboroEm, profile?.revisor_fixo]);
 
   const todayStr = useMemo(() => new Date().toLocaleDateString('en-CA'), []);
 
@@ -160,6 +171,12 @@ export default function Home() {
       return a.data_fim.localeCompare(b.data_fim);
     });
   }, [tasks]);
+
+  const sortedAguardando = useMemo(() => [...aguardando].sort((a, b) => {
+    if (!a.data_fim) return 1;
+    if (!b.data_fim) return -1;
+    return a.data_fim.localeCompare(b.data_fim);
+  }), [aguardando]);
 
   // Filter dynamic visible navigation items as shortcuts
   const shortcuts = useMemo(() => {
@@ -227,6 +244,71 @@ export default function Home() {
 
   const myBirthday = birthdays.some(b => (b.app_user_id && b.app_user_id === profile?.id) || b.full_name === profile?.full_name);
   const birthdayNames = birthdays.map(b => b.full_name.split(' ')[0]).join(', ').replace(/, ([^,]*)$/, ' e $1');
+
+  const cartao = (task: TaskWithProject) => {
+        const isOverdue = task.data_fim && task.data_fim < todayStr;
+        const isDueToday = task.data_fim === todayStr;
+
+        return (
+          <div
+            key={task.id}
+            onClick={() => {
+              const projId = task.projects?.id;
+              if (projId) {
+                navigate(`/producao/projetos?projectId=${projId}&taskId=${task.id}`);
+              } else {
+                navigate('/producao/projetos');
+              }
+            }}
+            className={clsx(
+              "bg-lumos-surface border rounded-lumos p-4 transition-all cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-lumos-yellow/40 group hover:shadow-md",
+              isOverdue ? "border-red-500/25 bg-red-500/[0.01]" : "border-lumos-border"
+            )}
+          >
+            <div className="space-y-1.5 flex-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                {task.prioridade && (
+                  <span className={clsx("px-2 py-0.5 rounded text-[8px] font-black uppercase border tracking-wider", getPriorityBadgeClass(task.prioridade))}>
+                    {task.prioridade}
+                  </span>
+                )}
+                {getStatusBadge(task.status)}
+              </div>
+              <h4 className="text-xs md:text-sm font-black text-lumos-text-primary truncate group-hover:text-lumos-yellow transition-colors leading-tight">
+                {task.titulo}
+              </h4>
+              <p className="text-[10px] text-lumos-text-secondary font-semibold uppercase tracking-wider">
+                {task.projects?.clients?.name || 'Cliente Sem Nome'} • {task.projects?.name || 'Projeto Sem Nome'}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between md:justify-end gap-4 border-t md:border-t-0 border-lumos-border/40 pt-3 md:pt-0">
+              {/* Deadline info */}
+              <div className="text-left md:text-right">
+                <span className="block text-[8px] font-bold text-lumos-text-secondary uppercase tracking-widest">Prazo</span>
+                {task.data_fim ? (
+                  <span className={clsx(
+                    "text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 mt-0.5",
+                    isOverdue ? "text-red-500" : isDueToday ? "text-lumos-yellow" : "text-lumos-text-primary"
+                  )}>
+                    {isOverdue && <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 animate-pulse" />}
+                    {new Date(task.data_fim + 'T12:00:00').toLocaleDateString('pt-BR')}
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-bold text-lumos-text-secondary/60 mt-0.5 block italic">
+                    Sem prazo
+                  </span>
+                )}
+              </div>
+
+              {/* Go icon */}
+              <div className="p-1.5 rounded-full bg-lumos-bg border border-lumos-border/50 group-hover:bg-lumos-yellow/10 group-hover:border-lumos-yellow/30 text-lumos-text-secondary group-hover:text-lumos-yellow transition-all flex items-center justify-center flex-shrink-0">
+                <ChevronRight className="w-4 h-4" />
+              </div>
+            </div>
+          </div>
+        );
+  };
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto font-work-sans text-lumos-text-primary pb-10">
@@ -391,72 +473,11 @@ export default function Home() {
             </div>
           ) : (
             <div className="space-y-3">
-              {sortedTasks.map(task => {
-                const isOverdue = task.data_fim && task.data_fim < todayStr;
-                const isDueToday = task.data_fim === todayStr;
-
-                return (
-                  <div
-                    key={task.id}
-                    onClick={() => {
-                      const projId = task.projects?.id;
-                      if (projId) {
-                        navigate(`/producao/projetos?projectId=${projId}&taskId=${task.id}`);
-                      } else {
-                        navigate('/producao/projetos');
-                      }
-                    }}
-                    className={clsx(
-                      "bg-lumos-surface border rounded-lumos p-4 transition-all cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-lumos-yellow/40 group hover:shadow-md",
-                      isOverdue ? "border-red-500/25 bg-red-500/[0.01]" : "border-lumos-border"
-                    )}
-                  >
-                    <div className="space-y-1.5 flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {task.prioridade && (
-                          <span className={clsx("px-2 py-0.5 rounded text-[8px] font-black uppercase border tracking-wider", getPriorityBadgeClass(task.prioridade))}>
-                            {task.prioridade}
-                          </span>
-                        )}
-                        {getStatusBadge(task.status)}
-                      </div>
-                      <h4 className="text-xs md:text-sm font-black text-lumos-text-primary truncate group-hover:text-lumos-yellow transition-colors leading-tight">
-                        {task.titulo}
-                      </h4>
-                      <p className="text-[10px] text-lumos-text-secondary font-semibold uppercase tracking-wider">
-                        {task.projects?.clients?.name || 'Cliente Sem Nome'} • {task.projects?.name || 'Projeto Sem Nome'}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center justify-between md:justify-end gap-4 border-t md:border-t-0 border-lumos-border/40 pt-3 md:pt-0">
-                      {/* Deadline info */}
-                      <div className="text-left md:text-right">
-                        <span className="block text-[8px] font-bold text-lumos-text-secondary uppercase tracking-widest">Prazo</span>
-                        {task.data_fim ? (
-                          <span className={clsx(
-                            "text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 mt-0.5",
-                            isOverdue ? "text-red-500" : isDueToday ? "text-lumos-yellow" : "text-lumos-text-primary"
-                          )}>
-                            {isOverdue && <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 animate-pulse" />}
-                            {new Date(task.data_fim + 'T12:00:00').toLocaleDateString('pt-BR')}
-                          </span>
-                        ) : (
-                          <span className="text-[10px] font-bold text-lumos-text-secondary/60 mt-0.5 block italic">
-                            Sem prazo
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Go icon */}
-                      <div className="p-1.5 rounded-full bg-lumos-bg border border-lumos-border/50 group-hover:bg-lumos-yellow/10 group-hover:border-lumos-yellow/30 text-lumos-text-secondary group-hover:text-lumos-yellow transition-all flex items-center justify-center flex-shrink-0">
-                        <ChevronRight className="w-4 h-4" />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+              {sortedTasks.map(cartao)}
             </div>
           )}
+
+          {!loadingTasks && <SecaoAguardando quantidade={aguardando.length}>{sortedAguardando.map(cartao)}</SecaoAguardando>}
         </div>
 
         {/* Right Columns: Notifications + Shortcuts */}

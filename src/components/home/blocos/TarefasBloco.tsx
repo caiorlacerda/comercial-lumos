@@ -5,7 +5,8 @@ import ProgressoDoChecklist from '@/components/producao/ProgressoDoChecklist';
 import { useTipoDasTarefas } from '@/lib/tiposTarefa';
 import { AlertTriangle, ChevronRight, CheckCircle2 } from 'lucide-react';
 import { clsx } from 'clsx';
-import type { DadosHome } from '../tipos';
+import SecaoAguardando from '../SecaoAguardando';
+import type { DadosHome, TarefaHome } from '../tipos';
 
 const getPriorityBadgeClass = (priority: string) => {
   switch (priority) {
@@ -44,8 +45,75 @@ const getStatusBadge = (status: string) => {
 /** Minhas tarefas pendentes, por prazo. */
 export default function TarefasBloco({ dados }: { dados: DadosHome }) {
   const navigate = useNavigate();
-  const { tarefas, ordenadas: sortedTasks, carregando: loadingTasks, hojeStr: todayStr } = dados;
-  const tipoDe = useTipoDasTarefas(sortedTasks.map(t => t.id));
+  const { tarefas, ordenadas: sortedTasks, aguardando, carregando: loadingTasks, hojeStr: todayStr } = dados;
+  const tipoDe = useTipoDasTarefas([...sortedTasks, ...aguardando].map(t => t.id));
+
+  const cartao = (task: TarefaHome) => {
+    const isOverdue = task.data_fim && task.data_fim < todayStr;
+    const isDueToday = task.data_fim === todayStr;
+
+    return (
+      <div
+        key={task.id}
+        onClick={() => {
+          const projId = task.projects?.id;
+          if (projId) {
+            navigate(`/producao/projetos?projectId=${projId}&taskId=${task.id}`);
+          } else {
+            navigate('/producao/projetos');
+          }
+        }}
+        className={clsx(
+          "bg-lumos-surface border rounded-lumos p-3.5 transition-all cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-lumos-yellow/40 group hover:shadow-md",
+          isOverdue ? "border-red-500/25 bg-red-500/[0.01]" : "border-lumos-border"
+        )}
+      >
+        <div className="space-y-1.5 flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            {task.prioridade && (
+              <span className={clsx("px-2 py-0.5 rounded text-[8px] font-black uppercase border tracking-wider", getPriorityBadgeClass(task.prioridade))}>
+                {task.prioridade}
+              </span>
+            )}
+            {getStatusBadge(task.status)}
+            <ProgressoDoChecklist taskId={task.id} />
+          </div>
+          <h4 className="text-[13px] font-semibold text-lumos-text-primary truncate group-hover:text-lumos-yellow transition-colors leading-tight">
+            {tipoDe(task.id) && <TipoPilula tipo={tipoDe(task.id)!} pequeno className="mr-1.5 align-[1px]" />}
+            {task.titulo}
+          </h4>
+          <p className="text-[10px] text-lumos-text-secondary font-semibold uppercase tracking-wider">
+            {task.projects?.clients?.name || 'Cliente Sem Nome'} • {task.projects?.name || 'Projeto Sem Nome'}
+          </p>
+        </div>
+
+        <div className="flex items-center justify-between md:justify-end gap-4 border-t md:border-t-0 border-lumos-border/40 pt-3 md:pt-0">
+          {/* Deadline info */}
+          <div className="text-left md:text-right">
+            <span className="block text-[8px] font-bold text-lumos-text-secondary uppercase tracking-widest">Prazo</span>
+            {task.data_fim ? (
+              <span className={clsx(
+                "text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 mt-0.5",
+                isOverdue ? "text-red-500" : isDueToday ? "text-lumos-yellow" : "text-lumos-text-primary"
+              )}>
+                {isOverdue && <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 animate-pulse" />}
+                {new Date(task.data_fim + 'T12:00:00').toLocaleDateString('pt-BR')}
+              </span>
+            ) : (
+              <span className="text-[10px] font-bold text-lumos-text-secondary/60 mt-0.5 block italic">
+                Sem prazo
+              </span>
+            )}
+          </div>
+
+          {/* Go icon */}
+          <div className="p-1.5 rounded-full bg-lumos-bg border border-lumos-border/50 group-hover:bg-lumos-yellow/10 group-hover:border-lumos-yellow/30 text-lumos-text-secondary group-hover:text-lumos-yellow transition-all flex items-center justify-center flex-shrink-0">
+            <ChevronRight className="w-4 h-4" />
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-4">
@@ -74,74 +142,11 @@ export default function TarefasBloco({ dados }: { dados: DadosHome }) {
         </div>
       ) : (
         <div className="space-y-3">
-          {sortedTasks.map(task => {
-            const isOverdue = task.data_fim && task.data_fim < todayStr;
-            const isDueToday = task.data_fim === todayStr;
-
-            return (
-              <div
-                key={task.id}
-                onClick={() => {
-                  const projId = task.projects?.id;
-                  if (projId) {
-                    navigate(`/producao/projetos?projectId=${projId}&taskId=${task.id}`);
-                  } else {
-                    navigate('/producao/projetos');
-                  }
-                }}
-                className={clsx(
-                  "bg-lumos-surface border rounded-lumos p-3.5 transition-all cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-lumos-yellow/40 group hover:shadow-md",
-                  isOverdue ? "border-red-500/25 bg-red-500/[0.01]" : "border-lumos-border"
-                )}
-              >
-                <div className="space-y-1.5 flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {task.prioridade && (
-                      <span className={clsx("px-2 py-0.5 rounded text-[8px] font-black uppercase border tracking-wider", getPriorityBadgeClass(task.prioridade))}>
-                        {task.prioridade}
-                      </span>
-                    )}
-                    {getStatusBadge(task.status)}
-                    <ProgressoDoChecklist taskId={task.id} />
-                  </div>
-                  <h4 className="text-[13px] font-semibold text-lumos-text-primary truncate group-hover:text-lumos-yellow transition-colors leading-tight">
-                    {tipoDe(task.id) && <TipoPilula tipo={tipoDe(task.id)!} pequeno className="mr-1.5 align-[1px]" />}
-                    {task.titulo}
-                  </h4>
-                  <p className="text-[10px] text-lumos-text-secondary font-semibold uppercase tracking-wider">
-                    {task.projects?.clients?.name || 'Cliente Sem Nome'} • {task.projects?.name || 'Projeto Sem Nome'}
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-between md:justify-end gap-4 border-t md:border-t-0 border-lumos-border/40 pt-3 md:pt-0">
-                  {/* Deadline info */}
-                  <div className="text-left md:text-right">
-                    <span className="block text-[8px] font-bold text-lumos-text-secondary uppercase tracking-widest">Prazo</span>
-                    {task.data_fim ? (
-                      <span className={clsx(
-                        "text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 mt-0.5",
-                        isOverdue ? "text-red-500" : isDueToday ? "text-lumos-yellow" : "text-lumos-text-primary"
-                      )}>
-                        {isOverdue && <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 animate-pulse" />}
-                        {new Date(task.data_fim + 'T12:00:00').toLocaleDateString('pt-BR')}
-                      </span>
-                    ) : (
-                      <span className="text-[10px] font-bold text-lumos-text-secondary/60 mt-0.5 block italic">
-                        Sem prazo
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Go icon */}
-                  <div className="p-1.5 rounded-full bg-lumos-bg border border-lumos-border/50 group-hover:bg-lumos-yellow/10 group-hover:border-lumos-yellow/30 text-lumos-text-secondary group-hover:text-lumos-yellow transition-all flex items-center justify-center flex-shrink-0">
-                    <ChevronRight className="w-4 h-4" />
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+          {sortedTasks.map(cartao)}
         </div>
       )}
+
+      {!loadingTasks && <SecaoAguardando quantidade={aguardando.length}>{aguardando.map(cartao)}</SecaoAguardando>}
     </div>
   );
 }

@@ -14,6 +14,8 @@ import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
 import UserAvatar from '@/components/common/UserAvatar';
 import VideoReviewHub from '@/components/producao/VideoReviewHub';
 import { useToast } from '@/context/ToastContext';
+import SecaoAguardando from '@/components/home/SecaoAguardando';
+import { separarPendentes } from '@/lib/pendentesDaTarefa';
 import { TASK_STATUS_GROUPS, getStatusDetails, stageTheme } from '@/pages/Projetos';
 
 // -------------------------------------------------------------
@@ -270,12 +272,14 @@ export default function ProducaoOverview() {
   }, [dueSoon]);
 
   // Minha fila: minhas tarefas abertas (como responsável OU colaborador),
-  // atrasadas primeiro, depois por prazo.
-  const myTasks = useMemo(() => {
-    if (!profile?.id) return [];
+  // atrasadas primeiro, depois por prazo. As que esperam revisão ou o cliente (e não dependem de mim)
+  // ficam na seção "Aguardando revisão/cliente", no fim.
+  const { myTasks, myAguardando } = useMemo(() => {
+    if (!profile?.id) return { myTasks: [], myAguardando: [] };
     const mine = openTasks.filter(t => t.responsavel_id === profile.id || myCollabTaskIds.includes(t.id));
+    const { pendentes, aguardando } = separarPendentes(mine, { revisorFixo: !!profile.revisor_fixo, colaboroEm: myCollabTaskIds });
     const today = todayStr();
-    return mine.sort((a, b) => {
+    const ordenar = (lista: typeof mine) => [...lista].sort((a, b) => {
       const aLate = a.data_fim && a.data_fim < today ? 0 : 1;
       const bLate = b.data_fim && b.data_fim < today ? 0 : 1;
       if (aLate !== bLate) return aLate - bLate;
@@ -283,8 +287,9 @@ export default function ProducaoOverview() {
       if (!a.data_fim) return 1;
       if (!b.data_fim) return -1;
       return a.data_fim.localeCompare(b.data_fim);
-    }).slice(0, 8);
-  }, [openTasks, profile?.id, myCollabTaskIds]);
+    });
+    return { myTasks: ordenar(pendentes).slice(0, 8), myAguardando: ordenar(aguardando) };
+  }, [openTasks, profile?.id, profile?.revisor_fixo, myCollabTaskIds]);
 
   // Pipeline por etapa (só abertas; concluídas atrás do toggle).
   const stageCounts = useMemo(() => {
@@ -369,6 +374,25 @@ export default function ProducaoOverview() {
 
   const stageChipCls = (s: string) => clsx('text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full border whitespace-nowrap', getStatusDetails(s).color);
 
+  const cartaoDaFila = (t: OverviewTask) => {
+    const late = t.data_fim && t.data_fim < todayStr();
+    const isToday = t.data_fim === todayStr();
+    return (
+      <button key={t.id} onClick={() => openTaskInManager(t.project_id, t.id)}
+        className={clsx('min-w-[220px] max-w-[260px] flex-shrink-0 text-left border rounded-lumos p-3 transition-colors hover:border-lumos-yellow/50',
+          late ? 'border-red-500/40 bg-red-500/[0.03]' : 'border-lumos-border bg-lumos-bg/30')}>
+        <p className={clsx('text-[9px] font-black uppercase tracking-widest', late ? 'text-red-400' : isToday ? 'text-lumos-yellow' : 'text-lumos-text-secondary')}>
+          {late ? `Atrasada · ${fmtDay(t.data_fim!)}` : isToday ? 'Hoje' : t.data_fim ? fmtDow(t.data_fim) : 'Sem prazo'}
+        </p>
+        <p className="text-xs font-bold text-lumos-text-primary truncate mt-1">{t.titulo}</p>
+        <p className="text-[10px] text-lumos-text-secondary truncate mt-1 flex items-center gap-1.5">
+          <span className="truncate">{t.project?.client?.name ? `${t.project.client.name} · ` : ''}{t.project?.name}</span>
+          <span className={stageChipCls(t.status)}>{getStatusDetails(t.status).label}</span>
+        </p>
+      </button>
+    );
+  };
+
   return (
     <div className="space-y-6 font-work-sans">
       {/* Header */}
@@ -388,31 +412,19 @@ export default function ProducaoOverview() {
           <ListChecks className="w-4 h-4 text-lumos-yellow" />
           <h3 className="text-xs font-black text-lumos-text-primary uppercase tracking-widest">Minha fila</h3>
           <span className="text-[11px] text-lumos-text-secondary font-semibold">
-            {myTasks.length === 0 ? 'nada aberto no seu nome 🙌' : `${myTasks.length} tarefa${myTasks.length > 1 ? 's' : ''} · ${profile?.full_name?.split(' ')[0] || ''}`}
+            {myTasks.length === 0 ? (myAguardando.length === 0 ? 'nada aberto no seu nome 🙌' : 'nada pendente com você 🙌') : `${myTasks.length} tarefa${myTasks.length > 1 ? 's' : ''} · ${profile?.full_name?.split(' ')[0] || ''}`}
           </span>
         </div>
         {myTasks.length > 0 && (
           <div className="flex gap-2.5 overflow-x-auto pb-1 no-scrollbar">
-            {myTasks.map(t => {
-              const late = t.data_fim && t.data_fim < todayStr();
-              const isToday = t.data_fim === todayStr();
-              return (
-                <button key={t.id} onClick={() => openTaskInManager(t.project_id, t.id)}
-                  className={clsx('min-w-[220px] max-w-[260px] flex-shrink-0 text-left border rounded-lumos p-3 transition-colors hover:border-lumos-yellow/50',
-                    late ? 'border-red-500/40 bg-red-500/[0.03]' : 'border-lumos-border bg-lumos-bg/30')}>
-                  <p className={clsx('text-[9px] font-black uppercase tracking-widest', late ? 'text-red-400' : isToday ? 'text-lumos-yellow' : 'text-lumos-text-secondary')}>
-                    {late ? `Atrasada · ${fmtDay(t.data_fim!)}` : isToday ? 'Hoje' : t.data_fim ? fmtDow(t.data_fim) : 'Sem prazo'}
-                  </p>
-                  <p className="text-xs font-bold text-lumos-text-primary truncate mt-1">{t.titulo}</p>
-                  <p className="text-[10px] text-lumos-text-secondary truncate mt-1 flex items-center gap-1.5">
-                    <span className="truncate">{t.project?.client?.name ? `${t.project.client.name} · ` : ''}{t.project?.name}</span>
-                    <span className={stageChipCls(t.status)}>{getStatusDetails(t.status).label}</span>
-                  </p>
-                </button>
-              );
-            })}
+            {myTasks.map(cartaoDaFila)}
           </div>
         )}
+        <SecaoAguardando quantidade={myAguardando.length} className="mt-1">
+          <div className="flex gap-2.5 overflow-x-auto pb-1 no-scrollbar">
+            {myAguardando.map(cartaoDaFila)}
+          </div>
+        </SecaoAguardando>
       </div>
 
       {/* ================= KPIs ================= */}
