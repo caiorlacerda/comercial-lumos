@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { EsqueletoItens } from '@/components/ui/Esqueleto';
 import { useNavigate } from 'react-router-dom';
-import { CalendarDays, Check, ChevronRight, Link2, Loader2, Plus, ScrollText, Video } from 'lucide-react';
+import { CalendarDays, Check, ChevronRight, Link2, Loader2, Plus, ScrollText, Trash2, Video } from 'lucide-react';
 import { clsx } from 'clsx';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
@@ -9,6 +9,8 @@ import { useToast } from '@/context/ToastContext';
 import Select from '@/components/ui/Select';
 import Modal from '@/components/common/Modal';
 import { duracaoDaDiaria, horarioInvalido } from '@/lib/horarioDiaria';
+import ConfirmarExclusaoDeOrdem from '@/components/producao/ConfirmarExclusaoDeOrdem';
+import { excluirOrdensDoDia } from '@/lib/excluirOrdemDoDia';
 import { DATA_MAXIMA, DATA_MINIMA, anoDaDiariaInvalido, avisoDoAno } from '@/lib/dataDaDiaria';
 
 /**
@@ -48,6 +50,9 @@ export default function ProjectOrdens({ projectId, projectName, projectCode, can
   const [ordens, setOrdens] = useState<Ordem[]>([]);
   const [soltas, setSoltas] = useState<Ordem[]>([]);
   const [vinculando, setVinculando] = useState('');
+  // excluir uma ordem (mesma confirmação da página geral)
+  const [paraExcluir, setParaExcluir] = useState<Ordem | null>(null);
+  const [excluindo, setExcluindo] = useState(false);
 
   // modal de criação
   const [criando, setCriando] = useState(false);
@@ -195,6 +200,17 @@ export default function ProjectOrdens({ projectId, projectName, projectCode, can
     load();
   };
 
+  const excluir = async () => {
+    if (!paraExcluir || excluindo) return;
+    setExcluindo(true);
+    const r = await excluirOrdensDoDia([paraExcluir.id]);
+    setExcluindo(false);
+    if (!r.ok) { toast.error(r.aviso); return; }
+    toast.success('Ordem do Dia excluída.');
+    setParaExcluir(null);
+    load();
+  };
+
   if (loading) return <EsqueletoItens n={4} />;
 
   return (
@@ -232,13 +248,21 @@ export default function ProjectOrdens({ projectId, projectName, projectCode, can
       ) : (
         <div className="card divide-y divide-lumos-border/60 overflow-hidden">
           {ordens.map(o => (
-            <button key={o.id} type="button" onClick={() => navigate(`/ordem-do-dia/${o.id}`)}
-              className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-lumos-text-primary/5 transition-colors group">
-              <span className="text-[10px] font-black text-lumos-yellow bg-lumos-yellow/10 px-2 py-0.5 rounded uppercase flex-shrink-0">{o.codigo}</span>
-              <span className="text-[13px] font-bold truncate flex-1 text-lumos-text-primary">{o.titulo}</span>
-              <span className="text-[11px] text-lumos-text-secondary flex-shrink-0">{fmtDia(o.data_producao)}</span>
-              <ChevronRight className="w-4 h-4 text-lumos-text-secondary group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
-            </button>
+            <div key={o.id} className="flex items-center hover:bg-lumos-text-primary/5 transition-colors group">
+              <button type="button" onClick={() => navigate(`/ordem-do-dia/${o.id}`)}
+                className="flex-1 min-w-0 flex items-center gap-3 px-4 py-3 text-left">
+                <span className="text-[10px] font-black text-lumos-yellow bg-lumos-yellow/10 px-2 py-0.5 rounded uppercase flex-shrink-0">{o.codigo}</span>
+                <span className="text-[13px] font-bold truncate flex-1 text-lumos-text-primary">{o.titulo}</span>
+                <span className="text-[11px] text-lumos-text-secondary flex-shrink-0">{fmtDia(o.data_producao)}</span>
+                <ChevronRight className="w-4 h-4 text-lumos-text-secondary group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
+              </button>
+              {canManage && (
+                <button type="button" onClick={() => setParaExcluir(o)} title="Excluir" aria-label={`Excluir a ordem do dia ${o.codigo}`}
+                  className="p-2.5 mr-2 rounded-full hover:bg-red-500/10 text-lumos-text-secondary hover:text-red-500 transition-all flex-shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           ))}
         </div>
       )}
@@ -248,6 +272,8 @@ export default function ProjectOrdens({ projectId, projectName, projectCode, can
           <Link2 className="w-3 h-3" /> {soltas.length} orde{soltas.length > 1 ? 'ns' : 'm'} do dia antiga{soltas.length > 1 ? 's' : ''} sem projeto, dá pra adotar pelo seletor.
         </p>
       )}
+
+      <ConfirmarExclusaoDeOrdem ordem={paraExcluir} ocupado={excluindo} onCancelar={() => setParaExcluir(null)} onConfirmar={excluir} />
 
       {/* Modal de criação: a OD nasce de uma diária */}
       {criando && (
