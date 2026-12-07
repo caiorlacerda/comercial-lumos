@@ -34,6 +34,7 @@ import { moverTarefaDoCronograma } from '@/lib/moverTarefaDoCronograma';
 import { gravarDataDaDiaria, lerDiariaParaMover } from '@/lib/moverDiariaDoCronograma';
 import { AVISO_CONFIRMACOES_NAO_VOLTARAM, voltarConfirmacoesDaDiaria } from '@/components/producao/escalaDaDiaria';
 import { levarDiariaAoCalendario } from '@/lib/calendarioDaDiaria';
+import { levarOrdemDoDiaParaNovaData } from '@/lib/ordemDoDiaDaDiaria';
 import { avisoDeConfirmadosNaDataAntiga } from '@/lib/regrasDaEscala';
 import {
   type Item, type Linha, type Semana, type TipoItem, type TipoLinha,
@@ -307,7 +308,7 @@ export default function CronogramaEdicao() {
     carregarTarefas();
   };
 
-  // A diária muda "tudo" (nota, agenda, equipe): o cartão só sai do lugar depois da confirmação.
+  // A diária muda "tudo" (nota, agenda, equipe, ordem do dia): o cartão só sai do lugar depois da confirmação.
   const moverDiaria = async (cartao: ItemAutomatico, linha: Linha, dia: string) => {
     const diariaId = cartao.diariaId;
     if (!diariaId) return;
@@ -335,7 +336,13 @@ export default function CronogramaEdicao() {
       return;
     }
     if (voltarConfirmacoes && !(await voltarConfirmacoesDaDiaria(diariaId))) toast.error(AVISO_CONFIRMACOES_NAO_VOLTARAM);
-    toast.success(avisoDaDiariaMovida(mudanca, ficaEscondido(cartao, linha, dia, cartao.userId)));
+    // A ordem do dia desta diária vai junto para a data nova (a mesma função do formulário).
+    let ordemFoi = false;
+    if (atual.ordemDoDia) {
+      const ordem = await levarOrdemDoDiaParaNovaData(diariaId, dia);
+      if (ordem.ok) ordemFoi = true; else toast.error(ordem.aviso);
+    }
+    toast.success(avisoDaDiariaMovida(mudanca, ficaEscondido(cartao, linha, dia, cartao.userId), ordemFoi));
     encerrar();
     levarDiariaAoCalendario(diariaId, toast);
   };

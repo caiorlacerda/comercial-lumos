@@ -107,30 +107,23 @@ export interface MudancaDaDiaria {
   projeto: string;
   de: string;
   para: string;
-  /** A ordem do dia feita desta diária, se houver. A data dela é copiada só na criação: não acompanha. */
-  ordemDoDia: { data: string | null } | null;
+  /** Há ordem do dia feita desta diária? Ela vai junto para a data nova. */
+  ordemDoDia: boolean;
 }
-
-/** Em que data a ordem do dia vai ficar diferente da diária; null = não há o que avisar. */
-const ordemQueFicaDiferente = (m: MudancaDaDiaria) => {
-  if (!m.ordemDoDia || m.ordemDoDia.data === m.para) return null;
-  return m.ordemDoDia.data ? `em ${diaMes(m.ordemDoDia.data)}` : 'sem data';
-};
 
 /** A confirmação antes de soltar uma diária em outro dia. */
 export function perguntaDeMoverDiaria(m: MudancaDaDiaria): string {
   const projeto = m.projeto ? ` (${m.projeto})` : '';
-  const fica = ordemQueFicaDiferente(m);
-  const ordem = fica
-    ? `\n\nAtenção: a data da ordem do dia desta diária não muda junto: ela está ${fica}. O formulário da diária também não altera: ajuste na própria ordem do dia.`
-    : '';
-  return `Mover a diária “${m.nome}”${projeto} de ${diaMes(m.de)} para ${diaMes(m.para)}?\n\nIsso atualiza agenda, NF dos fornecedores e confirmações da equipe.${ordem}`;
+  const efeitos = m.ordemDoDia
+    ? 'agenda, NF dos fornecedores, confirmações da equipe e ordem do dia'
+    : 'agenda, NF dos fornecedores e confirmações da equipe';
+  return `Mover a diária “${m.nome}”${projeto} de ${diaMes(m.de)} para ${diaMes(m.para)}?\n\nIsso atualiza ${efeitos}.`;
 }
 
-export function avisoDaDiariaMovida(m: MudancaDaDiaria, escondido = false): string {
+/** `ordemFoi`: a ordem do dia já está na data nova (se não foi, quem chama avisa o erro à parte). */
+export function avisoDaDiariaMovida(m: MudancaDaDiaria, escondido = false, ordemFoi = false): string {
   const frases = [`Diária “${m.nome}” agora é ${diaMes(m.para)}.`];
-  const fica = ordemQueFicaDiferente(m);
-  if (fica) frases.push(`A ordem do dia está ${fica}: ajuste lá.`);
+  if (m.ordemDoDia && ordemFoi) frases.push('A ordem do dia foi junto.');
   if (escondido) frases.push(AVISO_ESCONDIDO);
   return frases.join(' ');
 }

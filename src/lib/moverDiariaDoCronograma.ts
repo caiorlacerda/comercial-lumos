@@ -3,22 +3,23 @@ import { buscarEscala } from '@/components/producao/escalaDaDiaria';
 
 /**
  * Diária solta em outro dia do cronograma. Só a DATA muda, na própria diária: a cobrança de nota sai do
- * gatilho do banco (trg_nota_diaria), como no formulário. As confirmações e o Google Calendar usam as
- * mesmas funções do formulário (voltarConfirmacoesDaDiaria e levarDiariaAoCalendario).
+ * gatilho do banco (trg_nota_diaria), como no formulário. As confirmações, o Google Calendar e a ordem do
+ * dia usam as mesmas funções do formulário (voltarConfirmacoesDaDiaria, levarDiariaAoCalendario e
+ * levarOrdemDoDiaParaNovaData).
  */
 
 const NADA_MUDOU = 'Nada mudou.';
 
 /** Lê a diária como está AGORA no banco, para perguntar com os dados certos. */
 export async function lerDiariaParaMover(diariaId: string, diaDoCartao: string): Promise<
-  { ok: true; nome: string; projeto: string; confirmados: number; ordemDoDia: { data: string | null } | null } | { ok: false; aviso: string }
+  { ok: true; nome: string; projeto: string; confirmados: number; ordemDoDia: boolean } | { ok: false; aviso: string }
 > {
   const recusa = (aviso: string) => ({ ok: false as const, aviso: `${aviso} ${NADA_MUDOU}` });
   try {
     const [lida, escala, ordem] = await Promise.all([
       supabase.from('project_diarias').select('nome, data, projects(name)').eq('id', diariaId).maybeSingle(),
       buscarEscala([diariaId]),
-      supabase.from('ordens_do_dia').select('data_producao').eq('diaria_id', diariaId).limit(1),
+      supabase.from('ordens_do_dia').select('id').eq('diaria_id', diariaId).limit(1),
     ]);
     if (lida.error) return recusa('Não foi possível abrir a diária.');
     const d = lida.data as any;
@@ -31,8 +32,8 @@ export async function lerDiariaParaMover(diariaId: string, diaDoCartao: string):
       nome: (d.nome || '').trim() || 'Diária',
       projeto: (Array.isArray(d.projects) ? d.projects[0]?.name : d.projects?.name) || '',
       confirmados: escala.comConfirmacao ? escala.membros.filter(m => m.confirmado_em).length : 0,
-      // A coluna do vínculo pode não existir: aí segue sem o aviso, como no formulário.
-      ordemDoDia: ordem.data?.[0] ? { data: (ordem.data[0] as { data_producao: string | null }).data_producao?.slice(0, 10) ?? null } : null,
+      // A coluna do vínculo pode não existir: aí segue sem ordem do dia, como no formulário.
+      ordemDoDia: !!ordem.data?.length,
     };
   } catch {
     return recusa('Não foi possível abrir a diária.');

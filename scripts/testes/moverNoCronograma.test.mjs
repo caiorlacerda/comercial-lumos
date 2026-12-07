@@ -118,7 +118,7 @@ test('diária: a mesma permissão do formulário da diária, sem depender do pap
 });
 
 // ── confirmação antes de mover a diária ──────────────────────────────
-const mudanca = (extra = {}) => ({ nome: 'Diária 1', projeto: 'Shopee', de: '2026-12-10', para: '2026-12-12', ordemDoDia: null, ...extra });
+const mudanca = (extra = {}) => ({ nome: 'Diária 1', projeto: 'Shopee', de: '2026-12-10', para: '2026-12-12', ordemDoDia: false, ...extra });
 
 test('a pergunta diz o que muda, de que dia para que dia', () => {
   assert.equal(perguntaDeMoverDiaria(mudanca()),
@@ -126,18 +126,21 @@ test('a pergunta diz o que muda, de que dia para que dia', () => {
   assert.match(perguntaDeMoverDiaria(mudanca({ projeto: '' })), /^Mover a diária “Diária 1” de 10\/12/);
 });
 
-test('ordem do dia em outra data: avisa com a data que ELA tem, que pode não ser a da diária', () => {
-  const m = mudanca({ ordemDoDia: { data: '2026-12-08' } });
-  assert.match(perguntaDeMoverDiaria(m), /data da ordem do dia desta diária não muda junto: ela está em 08\/12/);
-  assert.match(avisoDaDiariaMovida(m), /A ordem do dia está em 08\/12: ajuste lá\./);
-  assert.match(perguntaDeMoverDiaria(mudanca({ ordemDoDia: { data: null } })), /ela está sem data/);
+test('com ordem do dia ligada à diária, a pergunta diz que ela vai junto (e não pede ajuste manual)', () => {
+  const m = mudanca({ ordemDoDia: true });
+  assert.match(perguntaDeMoverDiaria(m), /Isso atualiza agenda, NF dos fornecedores, confirmações da equipe e ordem do dia\./);
+  assert.doesNotMatch(perguntaDeMoverDiaria(m), /ajuste|não muda junto/i);
 });
 
-test('sem ordem do dia, ou já na data de destino, não há o que avisar', () => {
-  for (const ordemDoDia of [null, { data: '2026-12-12' }]) {
-    assert.doesNotMatch(perguntaDeMoverDiaria(mudanca({ ordemDoDia })), /ordem do dia/i);
-    assert.equal(avisoDaDiariaMovida(mudanca({ ordemDoDia })), 'Diária “Diária 1” agora é 12/12.');
-  }
+test('o aviso de depois só diz que a ordem do dia foi junto quando ela foi mesmo', () => {
+  const m = mudanca({ ordemDoDia: true });
+  assert.equal(avisoDaDiariaMovida(m, false, true), 'Diária “Diária 1” agora é 12/12. A ordem do dia foi junto.');
+  assert.equal(avisoDaDiariaMovida(m, false, false), 'Diária “Diária 1” agora é 12/12.');
+});
+
+test('sem ordem do dia, nada sobre ordem do dia', () => {
+  assert.doesNotMatch(perguntaDeMoverDiaria(mudanca()), /ordem do dia/i);
+  assert.equal(avisoDaDiariaMovida(mudanca(), false, true), 'Diária “Diária 1” agora é 12/12.');
 });
 
 test('aviso depois de mover a diária conta quando o cartão fica escondido', () => {

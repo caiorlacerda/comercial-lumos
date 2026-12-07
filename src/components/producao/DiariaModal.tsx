@@ -15,6 +15,7 @@ import { consultaDeClima, type Local } from '@/lib/locais';
 import { DATA_MAXIMA, DATA_MINIMA, anoDaDiariaInvalido, avisoDoAno } from '@/lib/dataDaDiaria';
 import { linkDoMapa, montarMensagemDaDiaria, mostraConfirmacao, resumoDeConfirmacao, camposDaConfirmacao, avisoDeConfirmadosNaDataAntiga } from '@/lib/regrasDaEscala';
 import { levarDiariaAoCalendario } from '@/lib/calendarioDaDiaria';
+import { levarOrdemDoDiaParaNovaData } from '@/lib/ordemDoDiaDaDiaria';
 import {
   AvatarDaPessoa, AvisoDeConflito, ListaDeEscalaveis, SeloDeConfirmacao, buscarEscala, chaveDaPessoa, chaveDoMembro, gravarConfirmacao, nomeDoMembro,
   useCatalogoDeEscala, useConfirmacaoDisponivel, useConflitosDoDia, voltarConfirmacoesDaDiaria, AVISO_CONFIRMACOES_NAO_VOLTARAM,
@@ -278,6 +279,13 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
     const salvaId = (res.data as { id: string }).id;
 
     if (voltarConfirmacoes && !(await voltarConfirmacoesDaDiaria(salvaId))) toast.error(AVISO_CONFIRMACOES_NAO_VOLTARAM);
+
+    // Mudou a data: a ordem do dia ligada a esta diária vai junto (a mesma função do arrasto no cronograma).
+    if (id && payload.data && (form.data || null) !== (salvo?.data || null)) {
+      const ordem = await levarOrdemDoDiaParaNovaData(salvaId, payload.data);
+      if (!ordem.ok) toast.error(ordem.aviso);
+      else if (ordem.acompanhou) toast.success('A ordem do dia foi junto para a nova data ✓');
+    }
 
     // Diária nova: a equipe escolhida entra agora que ela existe.
     if (!id && escolhidos.length > 0) {
