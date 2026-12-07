@@ -1,4 +1,5 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js';
+import { criarFetchComSessao } from '@/lib/sessaoVencida';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -14,8 +15,22 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
  * URL específica em cache (foi o caso de um único projeto ficar vazio).
  * Com no-store, toda leitura vai ao servidor e o dado na tela é o dado real.
  */
-export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+export const supabase: SupabaseClient = createClient(supabaseUrl, supabaseAnonKey, {
   global: {
-    fetch: (input, init) => fetch(input, { ...init, cache: 'no-store' }),
+    // Também trata a sessão vencida (ver lib/sessaoVencida.ts): renova e refaz a leitura, ou manda para o login.
+    fetch: criarFetchComSessao({
+      fetch: (input, init) => fetch(input, { ...init, cache: 'no-store' }),
+      chaveAnonima: supabaseAnonKey,
+      renovar: renovarSessao,
+    }),
   },
 });
+
+/** Renova o login. Se a sessão não tem mais volta, sai dela (o app então leva para /login). Sem internet, não derruba. */
+async function renovarSessao(): Promise<string | null> {
+  const { data, error } = await supabase.auth.refreshSession();
+  if (data.session) return data.session.access_token;
+  if (error && isAuthRetryableFetchError(error)) return null;
+  await supabase.auth.signOut({ scope: 'local' });
+  return null;
+}

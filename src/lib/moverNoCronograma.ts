@@ -1,11 +1,13 @@
 /**
  * Regras de arrastar os cartões AUTOMÁTICOS (tracejados) do cronograma da equipe. Eles não são itens
- * salvos no cronograma: mostram uma data da própria tarefa. Então soltar em outro lugar grava NA TAREFA.
+ * salvos no cronograma: mostram uma data da própria tarefa ou diária. Então soltar em outro lugar grava
+ * NA ORIGEM.
  *
  *  · Prazo (linha de pessoa) = data_fim. Se a tarefa tem início, o intervalo anda inteiro, com a mesma
  *    duração. Soltar na linha de outra pessoa troca o responsável, como se troca no projeto.
  *  · Entrega ao cliente (linha Entregas) = data_entrega_cliente, que é independente do prazo.
- *  · Diária (linha Externas) não arrasta: mudar a data dela mexe na cobrança de nota fiscal.
+ *  · Diária (linha Externas) muda de dia com confirmação, porque a data nova vale para tudo: cobrança de
+ *    nota (gatilho do banco), Google Calendar e confirmações da equipe, como no formulário da diária.
  *
  * Aqui não há tela nem banco (testado em scripts/testes/moverNoCronograma.test.mjs).
  */
@@ -39,7 +41,10 @@ export type Conferencia = { tipo: 'mover' } | { tipo: 'nada' } | { tipo: 'recusa
 
 export function conferirDestino(cartao: CartaoAutomatico, destino: Destino): Conferencia {
   const recusar = (aviso: string): Conferencia => ({ tipo: 'recusar', aviso });
-  if (cartao.linhaTipo === 'externas') return recusar('A diária não arrasta por aqui: mude a data dentro do projeto.');
+  if (cartao.linhaTipo === 'externas') {
+    if (destino.tipo !== 'externas') return recusar('A diária fica na linha Externas. Solte em outro dia dessa linha.');
+    return destino.dia === cartao.dia ? { tipo: 'nada' } : { tipo: 'mover' };
+  }
   if (cartao.linhaTipo === 'entregas') {
     if (destino.tipo !== 'entregas') return recusar('A entrega ao cliente fica na linha Entregas. Solte em outro dia dessa linha.');
     return destino.dia === cartao.dia ? { tipo: 'nada' } : { tipo: 'mover' };
@@ -84,6 +89,7 @@ export function camposDoMovimento(
 }
 
 const diaMes = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+const AVISO_ESCONDIDO = 'Nessa célula não aparece o cartão tracejado, porque já há um item digitado sobre isso.';
 
 /** O que dizer depois de gravar: tudo o que mudou na tarefa, em uma frase por mudança. */
 export function avisoDoMovimento(titulo: string, campos: CamposDaTarefa, nomeDoDestino: string, escondido = false): string {
@@ -92,19 +98,48 @@ export function avisoDoMovimento(titulo: string, campos: CamposDaTarefa, nomeDoD
   if (campos.data_fim) frases.push(`Prazo de “${titulo}” agora é ${diaMes(campos.data_fim)}.`);
   if (campos.data_inicio) frases.push(`O início foi junto, para ${diaMes(campos.data_inicio)}.`);
   if (campos.responsavel_id) frases.push(campos.data_fim ? `Responsável: ${nomeDoDestino}.` : `Responsável por “${titulo}” agora é ${nomeDoDestino}.`);
-  if (escondido) frases.push('Nessa célula não aparece o cartão tracejado, porque já há um item digitado sobre isso.');
+  if (escondido) frases.push(AVISO_ESCONDIDO);
+  return frases.join(' ');
+}
+
+export interface MudancaDaDiaria {
+  nome: string;
+  projeto: string;
+  de: string;
+  para: string;
+  /** Há ordem do dia feita desta diária? Ela vai junto para a data nova. */
+  ordemDoDia: boolean;
+}
+
+/** A confirmação antes de soltar uma diária em outro dia. */
+export function perguntaDeMoverDiaria(m: MudancaDaDiaria): string {
+  const projeto = m.projeto ? ` (${m.projeto})` : '';
+  const efeitos = m.ordemDoDia
+    ? 'agenda, NF dos fornecedores, confirmações da equipe e ordem do dia'
+    : 'agenda, NF dos fornecedores e confirmações da equipe';
+  return `Mover a diária “${m.nome}”${projeto} de ${diaMes(m.de)} para ${diaMes(m.para)}?\n\nIsso atualiza ${efeitos}.`;
+}
+
+/** `ordemFoi`: a ordem do dia já está na data nova (se não foi, quem chama avisa o erro à parte). */
+export function avisoDaDiariaMovida(m: MudancaDaDiaria, escondido = false, ordemFoi = false): string {
+  const frases = [`Diária “${m.nome}” agora é ${diaMes(m.para)}.`];
+  if (m.ordemDoDia && ordemFoi) frases.push('A ordem do dia foi junto.');
+  if (escondido) frases.push(AVISO_ESCONDIDO);
   return frases.join(' ');
 }
 
 /** Quem vê o campo "Entrega ao cliente" na página do projeto (mesma lista de canSeeClientDeadline em Projetos.tsx). */
 const PAPEIS_DA_ENTREGA = ['admin', 'producao', 'time', 'atendimento'];
 
-/** Arrastar grava na tarefa: exige editar o cronograma E poder editar a mesma data na página do projeto. */
+/**
+ * Arrastar grava na origem: exige editar o cronograma E poder editar a mesma data no projeto.
+ * `editaNoProjeto` é a regra das tarefas e também a do formulário da diária (admin ou 'ordem_do_dia').
+ */
 export function podeArrastarAutomatico(
   cartao: Pick<CartaoAutomatico, 'linhaTipo'>,
-  quem: { editaCronograma: boolean; editaTarefas: boolean; papel?: string },
+  quem: { editaCronograma: boolean; editaNoProjeto: boolean; papel?: string },
 ): boolean {
-  if (!quem.editaCronograma || !quem.editaTarefas) return false;
-  if (cartao.linhaTipo === 'pessoa') return true;
-  return cartao.linhaTipo === 'entregas' && PAPEIS_DA_ENTREGA.includes(quem.papel || '');
+  if (!quem.editaCronograma || !quem.editaNoProjeto) return false;
+  if (cartao.linhaTipo !== 'entregas') return true;
+  return PAPEIS_DA_ENTREGA.includes(quem.papel || '');
 }

@@ -29,8 +29,13 @@ import VincularNomesModal from '@/components/cronograma/VincularNomesModal';
 import { type ItemAutomatico, automaticosDaCelula, buscarAutomaticos } from '@/lib/cronogramaAutomatico';
 import AgendaDaSemana from '@/components/cronograma/AgendaDaSemana';
 import ItemAutomaticoView from '@/components/cronograma/ItemAutomaticoView';
-import { type Destino, avisoDoMovimento, conferirDestino, podeArrastarAutomatico } from '@/lib/moverNoCronograma';
+import { type Destino, avisoDaDiariaMovida, avisoDoMovimento, conferirDestino, perguntaDeMoverDiaria, podeArrastarAutomatico } from '@/lib/moverNoCronograma';
 import { moverTarefaDoCronograma } from '@/lib/moverTarefaDoCronograma';
+import { gravarDataDaDiaria, lerDiariaParaMover } from '@/lib/moverDiariaDoCronograma';
+import { AVISO_CONFIRMACOES_NAO_VOLTARAM, voltarConfirmacoesDaDiaria } from '@/components/producao/escalaDaDiaria';
+import { levarDiariaAoCalendario } from '@/lib/calendarioDaDiaria';
+import { levarOrdemDoDiaParaNovaData } from '@/lib/ordemDoDiaDaDiaria';
+import { avisoDeConfirmadosNaDataAntiga } from '@/lib/regrasDaEscala';
 import {
   type Item, type Linha, type Semana, type TipoItem, type TipoLinha,
   type TarefaCatalogo, type Vinculo,
@@ -263,40 +268,83 @@ export default function CronogramaEdicao() {
     if (tipo === 'linha') aoSoltarLinha(e); else if (tipo === 'auto') aoSoltarAutomatico(e); else aoSoltarItem(e);
   };
 
-  // ── Cartões automáticos: soltar grava na TAREFA de origem ──────────────
+  // ── Cartões automáticos: soltar grava na ORIGEM (tarefa ou diária) ─────
   const [salvandoAuto, setSalvandoAuto] = useState<ReadonlySet<string>>(() => new Set());
   const podeArrastarAuto = (a: ItemAutomatico) =>
-    podeArrastarAutomatico(a, { editaCronograma: podeEditar, editaTarefas: isAdmin || can('ordem_do_dia'), papel: profile?.role });
+    podeArrastarAutomatico(a, { editaCronograma: podeEditar, editaNoProjeto: isAdmin || can('ordem_do_dia'), papel: profile?.role });
+  const posicionarAuto = (id: string, dia: string, userId: ItemAutomatico['userId']) =>
+    setAutomaticos(lista => lista.map(x => (x.id === id ? { ...x, dia, userId } : x)));
+  const marcarSalvando = (id: string, gravando: boolean) =>
+    setSalvandoAuto(s => { const n = new Set(s); if (gravando) n.add(id); else n.delete(id); return n; });
+  // Item digitado sobre o mesmo trabalho esconde o cartão (regra de sempre): avisa para não parecer que sumiu.
+  const ficaEscondido = (cartao: ItemAutomatico, linha: Linha, dia: string, userId: ItemAutomatico['userId']) =>
+    !automaticosDaCelula([{ ...cartao, dia, userId }], linha, dia, itensDe(linha.id, dia)).length;
 
   const aoSoltarAutomatico = async (e: DragEndEvent) => {
     const cartao = e.active.data.current?.auto as ItemAutomatico | undefined;
     const destino = destinoDe(e.over);
-    if (!cartao?.taskId || !destino || !podeArrastarAuto(cartao) || salvandoAuto.has(cartao.id)) return;
+    if (!cartao || !destino || !podeArrastarAuto(cartao) || salvandoAuto.has(cartao.id)) return;
     const conferencia = conferirDestino(cartao, destino);
     if (conferencia.tipo === 'nada') return;
     if (conferencia.tipo === 'recusar') { toast.error(conferencia.aviso); return; }
 
     const linha = dados!.linhas.find(l => l.id === e.over!.data.current!.linhaId)!;
+    if (cartao.linhaTipo === 'externas') { moverDiaria(cartao, linha, destino.dia); return; }
+    if (!cartao.taskId) return;
     const userNovo = cartao.linhaTipo === 'pessoa' ? destino.userId : cartao.userId;
-    const posicionar = (dia: string, userId: ItemAutomatico['userId']) =>
-      setAutomaticos(lista => lista.map(x => (x.id === cartao.id ? { ...x, dia, userId } : x)));
-    const marcar = (gravando: boolean) => setSalvandoAuto(s => { const n = new Set(s); if (gravando) n.add(cartao.id); else n.delete(cartao.id); return n; });
 
     // Otimista: o cartão muda de lugar na hora e volta se o banco não aceitar.
-    posicionar(destino.dia, userNovo);
-    marcar(true);
+    posicionarAuto(cartao.id, destino.dia, userNovo);
+    marcarSalvando(cartao.id, true);
     const res = await moverTarefaDoCronograma(cartao.taskId, cartao, destino);
     if (res.ok) {
-      // Item digitado sobre o mesmo trabalho esconde o cartão (regra de sempre): avisa para não parecer que sumiu.
-      const some = !automaticosDaCelula([{ ...cartao, dia: destino.dia, userId: userNovo }], linha, destino.dia, itensDe(linha.id, destino.dia)).length;
-      toast.success(avisoDoMovimento(cartao.titulo || cartao.texto, res.campos, nomeDaLinha(linha), some));
+      toast.success(avisoDoMovimento(cartao.titulo || cartao.texto, res.campos, nomeDaLinha(linha), ficaEscondido(cartao, linha, destino.dia, userNovo)));
     } else {
-      posicionar(cartao.dia, cartao.userId);
+      posicionarAuto(cartao.id, cartao.dia, cartao.userId);
       toast.error(res.aviso);
     }
-    marcar(false);
+    marcarSalvando(cartao.id, false);
     carregarAutomaticosRef.current();
     carregarTarefas();
+  };
+
+  // A diária muda "tudo" (nota, agenda, equipe, ordem do dia): o cartão só sai do lugar depois da confirmação.
+  const moverDiaria = async (cartao: ItemAutomatico, linha: Linha, dia: string) => {
+    const diariaId = cartao.diariaId;
+    if (!diariaId) return;
+    marcarSalvando(cartao.id, true);
+    const encerrar = () => { marcarSalvando(cartao.id, false); carregarAutomaticosRef.current(); };
+
+    const atual = await lerDiariaParaMover(diariaId, cartao.dia);
+    if (!atual.ok) { toast.error(atual.aviso); encerrar(); return; }
+    const mudanca = { ...atual, de: cartao.dia, para: dia };
+    const seguir = await confirm({ title: 'Mover a diária?', message: perguntaDeMoverDiaria(mudanca), confirmLabel: 'Mover diária' });
+    if (!seguir) { encerrar(); return; }
+    // A mesma pergunta do formulário: as confirmações eram para o dia antigo.
+    const voltarConfirmacoes = atual.confirmados > 0 && await confirm({
+      title: 'E as confirmações?',
+      message: `${avisoDeConfirmadosNaDataAntiga(atual.confirmados)}\n\nA diária vai ser movida nos dois casos: fechar esta janela mantém as confirmações.`,
+      confirmLabel: 'Voltar para “a confirmar”', cancelLabel: 'Manter confirmado',
+    });
+
+    posicionarAuto(cartao.id, dia, cartao.userId);
+    const res = await gravarDataDaDiaria(diariaId, cartao.dia, dia);
+    if (!res.ok) {
+      posicionarAuto(cartao.id, cartao.dia, cartao.userId);
+      toast.error(res.aviso);
+      encerrar();
+      return;
+    }
+    if (voltarConfirmacoes && !(await voltarConfirmacoesDaDiaria(diariaId))) toast.error(AVISO_CONFIRMACOES_NAO_VOLTARAM);
+    // A ordem do dia desta diária vai junto para a data nova (a mesma função do formulário).
+    let ordemFoi = false;
+    if (atual.ordemDoDia) {
+      const ordem = await levarOrdemDoDiaParaNovaData(diariaId, dia);
+      if (ordem.ok) ordemFoi = true; else toast.error(ordem.aviso);
+    }
+    toast.success(avisoDaDiariaMovida(mudanca, ficaEscondido(cartao, linha, dia, cartao.userId), ordemFoi));
+    encerrar();
+    levarDiariaAoCalendario(diariaId, toast);
   };
 
   // Soltar um item: ele vai para a posição sobre a qual caiu (ou para o fim da célula vazia/solta),

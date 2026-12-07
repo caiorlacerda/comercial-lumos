@@ -17,6 +17,7 @@ type Props = Omit<ComponentProps<'button'>, 'onClick' | 'title' | 'type'> & {
 /** O que o cartão explica ao passar o mouse. */
 function dica(item: ItemAutomatico, arrastavel: boolean) {
   if (arrastavel && item.linhaTipo === 'pessoa') return 'Automático, do prazo da tarefa. Arraste para mudar o dia ou a pessoa: grava na própria tarefa. Clique para abrir a tarefa.';
+  if (arrastavel && item.linhaTipo === 'externas') return 'Automático, da diária. Arraste para outro dia: muda a data da própria diária, com confirmação. Clique para abrir as diárias do projeto.';
   if (arrastavel) return 'Automático, da entrega ao cliente. Arraste para outro dia: grava na própria tarefa. Clique para abrir a tarefa.';
   const origem = item.linhaTipo === 'externas' ? 'da diária' : item.linhaTipo === 'pessoa' ? 'do prazo da tarefa' : 'da entrega';
   return `Automático, ${origem} no projeto. Para mudar, edite lá. Clique para abrir${item.taskId ? ' a tarefa' : ''}.`;
