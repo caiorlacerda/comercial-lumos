@@ -103,13 +103,13 @@ export function AvatarDaPessoa({ nome, fornecedor }: { nome: string; fornecedor:
 }
 
 /** Quem pode ser escalado: equipe do projeto em destaque, depois fornecedores e o time Lumos. */
-export function useCatalogoDeEscala(projectId: string) {
+export function useCatalogoDeEscala(projectId: string | null) {
   const [catalogo, setCatalogo] = useState<PessoaCatalogo[]>([]);
   useEffect(() => {
     let vivo = true;
     (async () => {
       const [pm, forn, users] = await Promise.all([
-        supabase.from('project_members').select('user_id, freela_id, funcao').eq('project_id', projectId),
+        projectId ? supabase.from('project_members').select('user_id, freela_id, funcao').eq('project_id', projectId) : Promise.resolve({ data: [] as any[] }),
         supabase.from('fornecedores').select('id, nome').order('nome'),
         supabase.from('app_users').select('id, full_name').eq('status', 'ativo').order('full_name'),
       ]);
