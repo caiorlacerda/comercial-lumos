@@ -3,22 +3,30 @@ import { gravarCache, lerCache } from '@/lib/cacheDeTela';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
+import { separarPendentes } from '@/lib/pendentesDaTarefa';
 import type { DadosHome, TarefaHome } from './tipos';
 
-/** Tarefas abertas da pessoa (responsável ou colaboradora) e os números do resumo. */
+/**
+ * Tarefas abertas da pessoa (responsável ou colaboradora) e os números do resumo. As que estão esperando
+ * revisão ou o cliente saem dos pendentes e dos números (ver lib/pendentesDaTarefa.ts) e vão para `aguardando`.
+ */
+interface Guardado { tarefas: TarefaHome[]; colaboroEm: string[] }
+
 export function useMinhasTarefas(): DadosHome {
   const { profile } = useAuth();
   const toast = useToast();
   const userId = profile?.id;
   const chaveCache = `home-tarefas:${userId ?? ''}`;
-  const [tarefas, setTarefas] = useState<TarefaHome[]>(() => lerCache<TarefaHome[]>(chaveCache) ?? []);
-  const [carregando, setCarregando] = useState(() => !lerCache(chaveCache));
+  const [todas, setTodas] = useState<TarefaHome[]>(() => lerCache<Guardado>(chaveCache)?.tarefas ?? []);
+  // Tarefas em que sou colaborador: é o que diz se sou o revisor da tarefa que está em Revisão interna.
+  const [colaboroEm, setColaboroEm] = useState<string[]>(() => lerCache<Guardado>(chaveCache)?.colaboroEm ?? []);
+  const [carregando, setCarregando] = useState(() => !lerCache<Guardado>(chaveCache));
 
   useEffect(() => {
     async function buscar() {
       if (!userId) return;
       try {
-        if (!lerCache(chaveCache)) setCarregando(true);
+        if (!lerCache<Guardado>(chaveCache)) setCarregando(true);
         // Minhas tarefas = onde sou responsável OU colaborador.
         const { data: collabRows } = await supabase
           .from('task_collaborators').select('task_id').eq('user_id', userId);
@@ -54,8 +62,9 @@ export function useMinhasTarefas(): DadosHome {
           .neq('status', 'concluido');
 
         if (error) throw error;
-        setTarefas((data as any) || []);
-        gravarCache(chaveCache, (data as any) || []);
+        setTodas((data as any) || []);
+        setColaboroEm(collabIds);
+        gravarCache(chaveCache, { tarefas: (data as any) || [], colaboroEm: collabIds } satisfies Guardado);
       } catch (err: any) {
         console.error('Error fetching home tasks:', err);
         toast.error('Erro ao carregar suas tarefas pendentes.');
@@ -65,6 +74,12 @@ export function useMinhasTarefas(): DadosHome {
     }
     buscar();
   }, [userId, toast]);
+
+  const revisorFixo = !!profile?.revisor_fixo;
+  const { tarefas, aguardando } = useMemo(() => {
+    const { pendentes, aguardando } = separarPendentes(todas, { revisorFixo, colaboroEm });
+    return { tarefas: pendentes, aguardando };
+  }, [todas, revisorFixo, colaboroEm]);
 
   const hojeStr = useMemo(() => new Date().toLocaleDateString('en-CA'), []);
 
@@ -79,11 +94,13 @@ export function useMinhasTarefas(): DadosHome {
   }, [tarefas, hojeStr]);
 
   // Por prazo crescente; sem prazo no fim
-  const ordenadas = useMemo(() => [...tarefas].sort((a, b) => {
+  const porPrazo = (a: TarefaHome, b: TarefaHome) => {
     if (!a.data_fim) return 1;
     if (!b.data_fim) return -1;
     return a.data_fim.localeCompare(b.data_fim);
-  }), [tarefas]);
+  };
+  const ordenadas = useMemo(() => [...tarefas].sort(porPrazo), [tarefas]);
+  const aguardandoOrdenadas = useMemo(() => [...aguardando].sort(porPrazo), [aguardando]);
 
-  return { tarefas, ordenadas, carregando, hojeStr, resumo };
+  return { tarefas, ordenadas, aguardando: aguardandoOrdenadas, todas, carregando, hojeStr, resumo };
 }

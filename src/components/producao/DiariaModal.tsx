@@ -16,6 +16,7 @@ import { DATA_MAXIMA, DATA_MINIMA, anoDaDiariaInvalido, avisoDoAno } from '@/lib
 import { linkDoMapa, montarMensagemDaDiaria, mostraConfirmacao, resumoDeConfirmacao, camposDaConfirmacao, avisoDeConfirmadosNaDataAntiga } from '@/lib/regrasDaEscala';
 import { levarDiariaAoCalendario } from '@/lib/calendarioDaDiaria';
 import { excluirDiaria } from '@/lib/excluirDiaria';
+import SeletorDeProjetoDaDiaria from '@/components/producao/SeletorDeProjetoDaDiaria';
 import { levarOrdemDoDiaParaNovaData } from '@/lib/ordemDoDiaDaDiaria';
 import { AVISO_SO_A_DIARIA_FOI, excluirOrdensDoDia, ordensDaDiaria } from '@/lib/excluirOrdemDoDia';
 import type { OrdemResumo } from '@/lib/textosExclusaoDeOrdem';
@@ -45,7 +46,8 @@ export interface DiariaDados {
 interface Escolhido { pessoa: PessoaCatalogo; funcao: string; confirmado: boolean }
 
 interface Props {
-  projectId: string;
+  /** Projeto da diária. null só com `escolherProjeto` (Agenda): o projeto é escolhido no topo do painel. */
+  projectId: string | null;
   /** null = diária nova. */
   diariaId: string | null;
   /** Valores de partida da diária nova (ex.: data e hora clicadas no calendário). */
@@ -53,6 +55,8 @@ interface Props {
   canManage: boolean;
   /** Fora da página do projeto (Agenda): mostra o atalho "Abrir projeto". */
   mostrarProjeto?: boolean;
+  /** Diária nova fora do projeto (Agenda): mostra, no topo, o seletor obrigatório de projeto. */
+  escolherProjeto?: boolean;
   onClose: () => void;
   /** Algo mudou no banco (dados, equipe, exclusão): quem abriu recarrega a lista. */
   onMudou: () => void;
@@ -70,10 +74,12 @@ const dataPorExtenso = (d?: string | null) => {
 const ROTULO = 'text-[10px] font-black text-lumos-text-secondary uppercase tracking-widest';
 const ATALHO = 'inline-flex items-center gap-1.5 h-8 px-3 rounded-lumos border border-lumos-border text-[11px] font-bold text-lumos-text-primary hover:border-lumos-yellow/60 transition-colors';
 
-export default function DiariaModal({ projectId, diariaId, inicial, canManage, mostrarProjeto, onClose, onMudou }: Props) {
+export default function DiariaModal({ projectId: projetoDeFora, diariaId, inicial, canManage, mostrarProjeto, escolherProjeto, onClose, onMudou }: Props) {
   const { profile } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
+  // O projeto vem de fora (aba do projeto) ou é escolhido aqui (diária nova aberta pela Agenda).
+  const [projectId, setProjectId] = useState<string | null>(projetoDeFora);
   const catalogo = useCatalogoDeEscala(projectId);
 
   const [id, setId] = useState<string | null>(diariaId);
@@ -99,6 +105,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
   const [ordem, setOrdem] = useState<{ id: string; titulo: string } | null>(null);
 
   useEffect(() => {
+    if (!projectId) { setProjeto({ nome: null, clienteId: null, clienteNome: null }); return; }
     supabase.from('projects').select('name, client_id, clients(name)').eq('id', projectId).maybeSingle()
       .then(({ data }) => {
         const d = data as any;
@@ -166,7 +173,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
   const mudar = (parte: DiariaDados) => setForm(f => ({ ...f, ...parte }));
 
   // Conflito segue a data que está no formulário (avisa antes mesmo de salvar a troca de data).
-  const conflitos = useConflitosDoDia(carregando ? null : form.data, id, projectId);
+  const conflitos = useConflitosDoDia(carregando ? null : form.data, id, projectId || '');
 
   // ── mensagem para WhatsApp: sempre com o que está salvo (a equipe é salva na hora) ──
   const copiarParaWhatsApp = async () => {
@@ -237,6 +244,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
 
   // ── salvar / excluir / duplicar ──────────────────────────────────────
   const salvar = async () => {
+    if (!projectId) { toast.error('Escolha o projeto da diária.'); return; }
     if (!form.nome?.trim()) { toast.error('Dê um nome pra diária.'); return; }
     if (anoDaDiariaInvalido(form.data)) { toast.error(avisoDoAno(form.data!)); return; }
     if (horarioInvalido(form.hora_inicio, form.hora_fim)) { toast.error('Início e fim não podem ser iguais. Se termina de madrugada, ponha o horário do dia seguinte (ex.: 20:00 → 04:00).'); return; }
@@ -394,7 +402,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
         )}
       </div>
       <button type="button" onClick={fechar} className="text-[11px] font-bold text-lumos-text-secondary px-2">{sujo ? 'Cancelar' : 'Fechar'}</button>
-      <button type="button" onClick={salvar} disabled={salvando || carregando}
+      <button type="button" onClick={salvar} disabled={salvando || carregando || !projectId} title={!projectId ? 'Escolha o projeto da diária' : undefined}
         className="btn-primary h-9 px-5 text-xs font-black disabled:opacity-50 flex items-center gap-1.5">
         {salvando && <Loader2 className="w-3.5 h-3.5 animate-spin" />} {id ? 'Salvar' : 'Criar diária'}
       </button>
@@ -409,6 +417,9 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
         <div className="py-10 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-lumos-text-secondary" /></div>
       ) : (
         <div className="space-y-4">
+          {/* Diária nova aberta fora do projeto (Agenda): o projeto vem primeiro e é obrigatório */}
+          {escolherProjeto && !id && canManage && <SeletorDeProjetoDaDiaria value={projectId} onChange={setProjectId} />}
+
           {/* Atalhos da diária */}
           {(id || mostrarProjeto) && (
             <div className="flex items-center gap-2 flex-wrap">
@@ -432,7 +443,7 @@ export default function DiariaModal({ projectId, diariaId, inicial, canManage, m
             </div>
           )}
 
-          {id && <BrutoDaDiaria key={id} projectId={projectId} diariaId={id} canManage={canManage} onRascunho={setLinkDeBrutoDigitado} />}
+          {id && projectId && <BrutoDaDiaria key={id} projectId={projectId} diariaId={id} canManage={canManage} onRascunho={setLinkDeBrutoDigitado} />}
 
           {clima && !passada && (
             <p className={clsx('rounded-lumos border px-3 py-2 text-[11.5px] flex items-center gap-2',

@@ -76,8 +76,14 @@ export interface DadosAdmin {
 
 /** O que a Home carrega uma vez e entrega aos blocos. */
 export interface DadosHome {
+  /** Pendentes que dependem de mim (fora as que esperam revisão ou o cliente). */
   tarefas: TarefaHome[];
+  /** As mesmas `tarefas`, por prazo. */
   ordenadas: TarefaHome[];
+  /** Esperando revisão interna ou o cliente (e não dependem de mim), por prazo. */
+  aguardando: TarefaHome[];
+  /** Todas as minhas tarefas abertas: pendentes + aguardando. */
+  todas: TarefaHome[];
   carregando: boolean;
   hojeStr: string;
   resumo: ResumoTarefas;
