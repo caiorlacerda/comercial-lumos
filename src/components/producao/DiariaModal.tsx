@@ -15,8 +15,12 @@ import { consultaDeClima, type Local } from '@/lib/locais';
 import { DATA_MAXIMA, DATA_MINIMA, anoDaDiariaInvalido, avisoDoAno } from '@/lib/dataDaDiaria';
 import { linkDoMapa, montarMensagemDaDiaria, mostraConfirmacao, resumoDeConfirmacao, camposDaConfirmacao, avisoDeConfirmadosNaDataAntiga } from '@/lib/regrasDaEscala';
 import { levarDiariaAoCalendario } from '@/lib/calendarioDaDiaria';
+import { excluirDiaria } from '@/lib/excluirDiaria';
 import SeletorDeProjetoDaDiaria from '@/components/producao/SeletorDeProjetoDaDiaria';
 import { levarOrdemDoDiaParaNovaData } from '@/lib/ordemDoDiaDaDiaria';
+import { AVISO_SO_A_DIARIA_FOI, excluirOrdensDoDia, ordensDaDiaria } from '@/lib/excluirOrdemDoDia';
+import type { OrdemResumo } from '@/lib/textosExclusaoDeOrdem';
+import ExcluirDiariaComOrdemModal from '@/components/producao/ExcluirDiariaComOrdemModal';
 import {
   AvatarDaPessoa, AvisoDeConflito, ListaDeEscalaveis, SeloDeConfirmacao, buscarEscala, chaveDaPessoa, chaveDoMembro, gravarConfirmacao, nomeDoMembro,
   useCatalogoDeEscala, useConfirmacaoDisponivel, useConflitosDoDia, voltarConfirmacoesDaDiaria, AVISO_CONFIRMACOES_NAO_VOLTARAM,
@@ -316,12 +320,33 @@ export default function DiariaModal({ projectId: projetoDeFora, diariaId, inicia
     if (payload.data) levarDiariaAoCalendario(salvaId, toast, onMudou);
   };
 
+  // Diária com ordem do dia: pergunta se a ordem vai junto (no banco a ordem só perde o vínculo, não sai).
+  const [ordensNaExclusao, setOrdensNaExclusao] = useState<OrdemResumo[] | null>(null);
+  const [excluindo, setExcluindo] = useState(false);
+
   const excluir = async () => {
-    if (!id) return;
+    if (!id || excluindo) return;
+    const achadas = await ordensDaDiaria(id);
+    if (!achadas.ok) { toast.error(achadas.aviso); return; }
+    if (achadas.ordens.length) { setOrdensNaExclusao(achadas.ordens); return; }
     if (!confirm(`Excluir a diária "${salvo?.nome || form.nome}"?`)) return;
-    const { error } = await supabase.from('project_diarias').delete().eq('id', id);
-    if (error) { toast.error('Não foi possível excluir.'); return; }
-    if (salvo?.google_event_id) void supabase.functions.invoke('calendar-diaria', { body: { action: 'delete', event_id: salvo.google_event_id } });
+    await apagarDiaria([]);
+  };
+
+  /** `ordensJunto`: as ordens que saem com a diária. A diária vai primeiro: se o banco recusar, nada se perde. */
+  const apagarDiaria = async (ordensJunto: OrdemResumo[]) => {
+    if (!id) return;
+    setExcluindo(true);
+    // O mesmo caminho para com e sem ordem: apaga a diária e tira o evento do Google Calendar (avisa se não sair).
+    const apagada = await excluirDiaria(id, toast);
+    if (!apagada.ok) { setExcluindo(false); setOrdensNaExclusao(null); toast.error(apagada.aviso); return; }
+    if (ordensJunto.length) {
+      const r = await excluirOrdensDoDia(ordensJunto.map(o => o.id));
+      if (!r.ok) toast.error(AVISO_SO_A_DIARIA_FOI);
+      else toast.success(ordensJunto.length === 1 ? 'Diária e ordem do dia excluídas.' : 'Diária e ordens do dia excluídas.');
+    }
+    setExcluindo(false);
+    setOrdensNaExclusao(null);
     onMudou();
     onClose();
   };
@@ -385,6 +410,7 @@ export default function DiariaModal({ projectId: projetoDeFora, diariaId, inicia
   ) : undefined;
 
   return (
+    <>
     <Modal isOpen portal onClose={fechar} title={id ? 'Diária' : 'Nova diária'} header={cabecalho} footer={rodape}
       maxWidth="max-w-3xl" padding="p-4 sm:p-5" fecharAoClicarFora={!sujo}>
       {carregando ? (
@@ -572,5 +598,14 @@ export default function DiariaModal({ projectId: projetoDeFora, diariaId, inicia
         </div>
       )}
     </Modal>
+    <ExcluirDiariaComOrdemModal
+      nomeDaDiaria={salvo?.nome || form.nome || 'Diária'}
+      ordens={ordensNaExclusao}
+      ocupado={excluindo}
+      onCancelar={() => setOrdensNaExclusao(null)}
+      onSoDiaria={() => void apagarDiaria([])}
+      onAmbas={() => void apagarDiaria(ordensNaExclusao || [])}
+    />
+    </>
   );
 }

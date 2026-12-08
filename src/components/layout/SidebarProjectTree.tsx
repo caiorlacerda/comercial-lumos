@@ -7,6 +7,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
 import { formatBudgetCode } from '@/utils/formatters';
 import { montarArvore } from '@/lib/arvoreProjetos';
+import { eventosDasDiariasDoProjeto, tirarEventosDoCalendario } from '@/lib/excluirDiaria';
 import type { ProjetoArvore, ClienteBasico, ClienteNaArvore } from '@/lib/arvoreProjetos';
 import Select from '@/components/ui/Select';
 import Modal from '@/components/common/Modal';
@@ -204,8 +205,11 @@ export default function SidebarProjectTree() {
     const { id, name } = confirmDelete;
     try {
       setDeleting(true);
-      const { error } = await supabase.from('projects').delete().eq('id', id);
+      // As diárias do projeto caem junto (cascade): guarda os eventos delas para tirar do Google Calendar.
+      const eventos = await eventosDasDiariasDoProjeto(id);
+      const { data: apagado, error } = await supabase.from('projects').delete().eq('id', id).select('id');
       if (error) throw error;
+      if (apagado?.length) tirarEventosDoCalendario(eventos, toast);
 
       // Remove da árvore local; some o cliente que ficar sem projetos ativos
       setTodos(prev => prev.filter(p => p.id !== id));
