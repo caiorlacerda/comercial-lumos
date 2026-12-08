@@ -5,7 +5,7 @@ import { EsqueletoPagina } from '@/components/ui/Esqueleto';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CalendarDays, Clapperboard, ClipboardList, Layers,
-  List, LayoutGrid, Loader2, Search, Send, Video,
+  List, LayoutGrid, Loader2, Plus, Search, Send, Video,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { supabase } from '@/lib/supabase';
@@ -13,7 +13,7 @@ import { useAuth } from '@/hooks/useAuth';
 import Select from '@/components/ui/Select';
 import CalendarioEventos, { BarraDoCalendario } from '@/components/agenda/CalendarioEventos';
 import { useDiasFechados } from '@/components/agenda/useDiasFechados';
-import DiariaModal from '@/components/producao/DiariaModal';
+import DiariaModal, { type DiariaDados } from '@/components/producao/DiariaModal';
 import { textoDoHorario } from '@/lib/horarioDiaria';
 import { TipoPilula } from '@/components/producao/TipoDeTarefa';
 import ProgressoDoChecklist from '@/components/producao/ProgressoDoChecklist';
@@ -67,6 +67,8 @@ export default function Agenda() {
   const { profile, isAdmin, can } = useAuth();
   // Diária aberta no painel (o mesmo das Diárias do projeto). Os outros itens continuam levando à página deles.
   const [diariaAberta, setDiariaAberta] = useState<{ id: string; projectId: string } | null>(null);
+  // Diária nova criada daqui (botão ou clique num dia): o painel pede o projeto no topo.
+  const [novaDiaria, setNovaDiaria] = useState<{ inicial: DiariaDados } | null>(null);
   const [loading, setLoading] = useState(() => !lerCache('agenda'));
   useBarraDeCarregamento(loading);
   const [itens, setItens] = useState<Item[]>(() => lerCache<{ itens: Item[] }>('agenda')?.itens ?? []);
@@ -266,6 +268,8 @@ export default function Agenda() {
 
   if (loading) return <EsqueletoPagina />;
 
+  // Mesma regra do painel da diária dentro do projeto (a RLS do banco continua valendo).
+  const podeCriarDiaria = isAdmin || can('ordem_do_dia');
   const hoje = hojeIso();
   const diasVisiveis = diasDaJanela(cursor, gran);
 
@@ -295,6 +299,13 @@ export default function Agenda() {
             </button>
           ))}
         </div>
+
+        {podeCriarDiaria && (
+          <button type="button" onClick={() => setNovaDiaria({ inicial: {} })}
+            className="btn-primary h-9 px-4 text-xs font-black flex items-center gap-1.5 flex-shrink-0">
+            <Plus className="w-3.5 h-3.5" /> Nova diária
+          </button>
+        )}
       </div>
 
       {/* Filtros: tipos + projeto + responsável + busca */}
@@ -348,6 +359,7 @@ export default function Agenda() {
           diaFechado={diaFechado}
           onEscolherDia={d => { setCursor(d); mudarGran('dia'); }}
           onAbrir={e => { const i = porId.get(e.id); if (i) abrirItem(i); }}
+          onNovoNoDia={podeCriarDiaria ? (dia, hora) => setNovaDiaria({ inicial: { data: dia, ...(hora ? { hora_inicio: hora } : {}) } }) : undefined}
         />
       )}
 
@@ -448,6 +460,18 @@ export default function Agenda() {
       <p className="text-[10.5px] text-lumos-text-secondary flex items-center gap-1.5">
         <Layers className="w-3 h-3" /> A agenda se alimenta sozinha: diárias e ordens do dia dos projetos, prazos e entregas das tarefas. Clicar numa diária abre os dados e a equipe aqui mesmo; os outros itens levam direto pra eles.
       </p>
+
+      {novaDiaria && (
+        <DiariaModal
+          projectId={null}
+          escolherProjeto
+          diariaId={null}
+          inicial={novaDiaria.inicial}
+          canManage={podeCriarDiaria}
+          onClose={() => setNovaDiaria(null)}
+          onMudou={() => { void load(); }}
+        />
+      )}
 
       {diariaAberta && (
         <DiariaModal
