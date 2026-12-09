@@ -169,3 +169,87 @@ export function montarMensagemDaDiaria(d: DadosDaMensagem): string {
   }
   return linhas.join('\n');
 }
+
+// ── dados de credenciamento do time (para mandar ao cliente) ──────────
+
+/** Select embutido da escala SALVA com os dados de credenciamento. Só colunas de credenciamento (nunca PIX, endereço, nascimento, emergência). */
+export const SELECT_DADOS_DO_TIME =
+  'id, funcao, user:app_users!user_id(id, full_name, email, phone, team_members(cpf, rg, whatsapp, email)), freela:fornecedores(id, nome, cnpj, telefone, email)';
+
+/** Uma pessoa já resolvida: só os campos que podem ir para o cliente. */
+export interface PessoaDoTime {
+  nome: string;
+  funcao?: string | null;
+  fornecedor?: boolean;
+  cpf?: string | null;
+  rg?: string | null;
+  cnpj?: string | null;
+  telefone?: string | null;
+  email?: string | null;
+}
+
+export interface DadosDoTime {
+  nome: string;
+  projeto?: string | null;
+  data?: string | null;          // AAAA-MM-DD
+  horaInicio?: string | null;
+  horaFim?: string | null;
+  local?: string | null;
+  endereco?: string | null;
+  equipe: PessoaDoTime[];
+}
+
+const limpo = (v?: string | null) => (v ?? '').trim();
+
+/** Linha da escala (SELECT_DADOS_DO_TIME) -> pessoa. Lê só os campos de credenciamento; o resto da linha é ignorado. */
+export function pessoaDoTimeDaEscala(m: {
+  funcao?: string | null;
+  user?: { full_name?: string | null; email?: string | null; phone?: string | null;
+           team_members?: { cpf?: string | null; rg?: string | null; whatsapp?: string | null; email?: string | null }[] | { cpf?: string | null; rg?: string | null; whatsapp?: string | null; email?: string | null } | null } | null;
+  freela?: { nome?: string | null; cnpj?: string | null; telefone?: string | null; email?: string | null } | null;
+}): PessoaDoTime {
+  const funcao = limpo(m.funcao);
+  if (m.freela) {
+    return { nome: limpo(m.freela.nome), funcao, fornecedor: true, cnpj: m.freela.cnpj, telefone: m.freela.telefone, email: m.freela.email };
+  }
+  const u = m.user;
+  const tm = Array.isArray(u?.team_members) ? u?.team_members[0] : u?.team_members;
+  return {
+    nome: limpo(u?.full_name), funcao,
+    cpf: tm?.cpf, rg: tm?.rg,
+    telefone: limpo(tm?.whatsapp) || limpo(u?.phone),
+    email: limpo(tm?.email) || limpo(u?.email),
+  };
+}
+
+/** Texto puro para colar no WhatsApp ou e-mail do cliente. Campo vazio é omitido. */
+export function montarDadosDoTime(d: DadosDoTime): string {
+  const data = d.data
+    ? new Date(d.data + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+    : 'a definir';
+  const ini = limpo(d.horaInicio).slice(0, 5);
+  const fim = limpo(d.horaFim).slice(0, 5);
+  const horario = !ini ? 'a definir' : !fim ? `a partir das ${ini}` : `${ini} às ${fim}${fim < ini ? ' (dia seguinte)' : ''}`;
+  const local = limpo(d.local);
+  const endereco = limpo(d.endereco);
+  const projeto = limpo(d.projeto);
+
+  const linhas = [
+    `*Equipe – ${limpo(d.nome) || 'Diária'}${projeto ? ` · ${projeto}` : ''}*`,
+    `Data: ${data}`,
+    `Horário: ${horario}`,
+    `Local: ${local || 'a definir'}${local && endereco && chaveDoNome(endereco) !== chaveDoNome(local) ? `, ${endereco}` : ''}`,
+    '',
+  ];
+  d.equipe.forEach((p, i) => {
+    const partes = [`${limpo(p.nome) || 'Sem nome'}${p.fornecedor ? ' (fornecedor)' : ''}`];
+    const campo = (rotulo: string, valor?: string | null) => { if (limpo(valor)) partes.push(`${rotulo}${limpo(valor)}`); };
+    if (limpo(p.funcao)) partes.push(limpo(p.funcao));
+    if (p.fornecedor) campo('CNPJ ', p.cnpj);
+    else { campo('CPF ', p.cpf); campo('RG ', p.rg); }
+    campo('Tel. ', p.telefone);
+    campo('', p.email);
+    linhas.push(`${i + 1}. ${partes.join(' – ')}`);
+  });
+  return linhas.join('\n').trimEnd();
+}

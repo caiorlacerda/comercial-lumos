@@ -169,3 +169,77 @@ test('data nova: o aviso conta quem estava confirmado para a data antiga', () =>
   assert.equal(avisoDeConfirmadosNaDataAntiga(1), 'A data mudou e 1 pessoa estava confirmada para a data antiga.');
   assert.equal(avisoDeConfirmadosNaDataAntiga(3), 'A data mudou e 3 pessoas estavam confirmadas para a data antiga.');
 });
+
+// ── dados do time (credenciamento) ────────────────────────────────────
+import { montarDadosDoTime, pessoaDoTimeDaEscala, SELECT_DADOS_DO_TIME } from '../../src/lib/regrasDaEscala.ts';
+
+const baseTime = { nome: 'Diária 1', projeto: 'Campanha X', data: '2026-11-27', horaInicio: '08:00:00', horaFim: '18:00:00', local: 'Estúdio Central', endereco: 'Rua A, 10, São Paulo' };
+
+test('dados do time: cabeçalho, data, horário, local e uma linha numerada por pessoa', () => {
+  const msg = montarDadosDoTime({
+    ...baseTime,
+    equipe: [
+      { nome: 'Ana Souza', funcao: 'Direção', cpf: '111.222.333-44', rg: '12.345.678-9', telefone: '(11) 99999-0000', email: 'ana@x.com' },
+      { nome: 'Bruno Lima', funcao: 'Câmera', fornecedor: true, cnpj: '12.345.678/0001-90', cpf: 'NAO', rg: 'NAO', telefone: '(11) 98888-0000', email: 'bruno@y.com' },
+    ],
+  });
+  assert.equal(msg, [
+    '*Equipe – Diária 1 · Campanha X*',
+    'Data: sexta-feira, 27 de novembro de 2026',
+    'Horário: 08:00 às 18:00',
+    'Local: Estúdio Central, Rua A, 10, São Paulo',
+    '',
+    '1. Ana Souza – Direção – CPF 111.222.333-44 – RG 12.345.678-9 – Tel. (11) 99999-0000 – ana@x.com',
+    '2. Bruno Lima (fornecedor) – Câmera – CNPJ 12.345.678/0001-90 – Tel. (11) 98888-0000 – bruno@y.com',
+  ].join('\n'));
+});
+
+test('dados do time: campo vazio é omitido, sem traço no lugar', () => {
+  const msg = montarDadosDoTime({ nome: 'D', equipe: [
+    { nome: 'Ana', funcao: '  ', cpf: '', rg: null, telefone: '   ', email: 'a@x.com' },
+    { nome: 'Caio', funcao: 'Som' },
+    { nome: 'Forn', fornecedor: true, cnpj: null, telefone: '1' },
+  ] });
+  const linhas = msg.split('\n');
+  assert.equal(linhas[linhas.length - 3], '1. Ana – a@x.com');
+  assert.equal(linhas[linhas.length - 2], '2. Caio – Som');
+  assert.equal(linhas[linhas.length - 1], '3. Forn (fornecedor) – Tel. 1');
+  assert.doesNotMatch(msg, /—/);
+  assert.doesNotMatch(msg, /null|undefined/);
+});
+
+test('dados do time: sem projeto, sem local e sem hora ficam "a definir"; endereço igual ao local não repete', () => {
+  const vazio = montarDadosDoTime({ nome: 'D', equipe: [] });
+  assert.equal(vazio, '*Equipe – D*\nData: a definir\nHorário: a definir\nLocal: a definir');
+  assert.match(montarDadosDoTime({ nome: 'D', horaInicio: '20:00', horaFim: '04:00', equipe: [] }), /20:00 às 04:00 \(dia seguinte\)/);
+  assert.match(montarDadosDoTime({ nome: 'D', local: 'Praia', endereco: 'praia', equipe: [] }), /Local: Praia$/);
+});
+
+test('dados do time: pessoa da casa usa team_members e cai no app_users quando falta', () => {
+  const comTime = pessoaDoTimeDaEscala({ funcao: 'Direção', user: { full_name: 'Ana', email: 'login@x.com', phone: '111', team_members: [{ cpf: '1', rg: '2', whatsapp: '999', email: 'tm@x.com' }] } });
+  assert.deepEqual(comTime, { nome: 'Ana', funcao: 'Direção', cpf: '1', rg: '2', telefone: '999', email: 'tm@x.com' });
+  const semTime = pessoaDoTimeDaEscala({ funcao: null, user: { full_name: 'Bia', email: 'bia@x.com', phone: '222', team_members: [] } });
+  assert.deepEqual(semTime, { nome: 'Bia', funcao: '', cpf: undefined, rg: undefined, telefone: '222', email: 'bia@x.com' });
+  const parcial = pessoaDoTimeDaEscala({ user: { full_name: 'Cris', email: 'c@x.com', phone: '333', team_members: { cpf: '9', rg: null, whatsapp: '', email: '' } } });
+  assert.equal(parcial.telefone, '333');
+  assert.equal(parcial.email, 'c@x.com');
+  assert.equal(parcial.cpf, '9');
+});
+
+test('dados do time: fornecedor vira "(fornecedor)" com CNPJ, telefone e e-mail dele', () => {
+  const f = pessoaDoTimeDaEscala({ funcao: 'Drone', freela: { nome: 'Forn LTDA', cnpj: '12', telefone: '34', email: 'f@x.com' } });
+  assert.deepEqual(f, { nome: 'Forn LTDA', funcao: 'Drone', fornecedor: true, cnpj: '12', telefone: '34', email: 'f@x.com' });
+});
+
+test('dados do time: PIX, endereço, nascimento, emergência e valores nunca saem, mesmo que venham na linha', () => {
+  const linha = {
+    funcao: 'Direção',
+    user: { full_name: 'Ana', email: 'a@x.com', phone: '1',
+      team_members: [{ cpf: '1', rg: '2', whatsapp: '3', email: 'e@x.com', pix_key: 'CHAVE-PIX-SECRETA', address: 'RUA-SECRETA', birth_date: '1990-01-01', emergency_contact: 'EMERGENCIA-SECRETA' }] },
+    payment_info: 'PIX-DA-DIARIA', valor: 'R$ 9999', cache: 1234,
+  };
+  const forn = { funcao: 'X', freela: { nome: 'F', cnpj: '1', telefone: '2', email: 'f@x.com', pix: 'PIX-FORN', payment_info: 'PIX-FORN', endereco: 'RUA-FORN' } };
+  const msg = montarDadosDoTime({ ...baseTime, equipe: [pessoaDoTimeDaEscala(linha), pessoaDoTimeDaEscala(forn)] });
+  assert.doesNotMatch(msg, /SECRET|PIX|9999|1234|1990|RUA-FORN/);
+  assert.doesNotMatch(SELECT_DADOS_DO_TIME, /pix|payment|address|birth|emergency|valor|cache/i);
+});
