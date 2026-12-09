@@ -64,6 +64,8 @@ const PERM_OPTIONS = [
   // (todo mundo via) e foi para o Financeiro, onde só o admin entrava.
   { key: 'notas_fornecedores', label: 'Notas fiscais dos fornecedores (Financeiro › Notas)' },
   { key: 'cronograma_editar', label: 'Editar o Cronograma da equipe' },
+  // Vídeos aprovados que viram portfólio da Lumos (links públicos). Pessoa a pessoa, como as demais.
+  { key: 'portfolio', label: 'Portfólio (ver e promover vídeos)' },
 ];
 
 // Campos de RH (tabela team_members)
