@@ -3,10 +3,10 @@ import { ArrowRight, Check, Trash2 } from 'lucide-react';
 import { clsx } from 'clsx';
 import ActionMenu from '@/components/ui/ActionMenu';
 import { EtiquetaPrioridade, EtiquetaTipo } from '@/components/home/pendencias/comum';
-import { COLUNAS, NOME, dataCurta, rotuloDoPrazo, urgencia, type Pendencia, type Responsavel } from '@/lib/sociosTodos';
+import { COLUNAS, NOME, dataCurta, rotuloDoPrazo, urgencia, type PendenciaBase, type Responsavel } from '@/lib/sociosTodos';
 
 /** Texto e etiquetas do cartão (usado no quadro e no cartão que "voa" durante o arraste). */
-export function CorpoDoCartao({ p, hoje }: { p: Pendencia; hoje: string }) {
+export function CorpoDoCartao({ p, hoje }: { p: PendenciaBase; hoje: string }) {
   const feito = !!p.concluido_em;
   const urgente = urgencia(p, hoje);
   return (
@@ -31,8 +31,9 @@ export function CorpoDoCartao({ p, hoje }: { p: Pendencia; hoje: string }) {
 }
 
 export default function CartaoPendencia({ p, hoje, arrastavel, onAbrir, onConcluir, onMover, onExcluir }: {
-  p: Pendencia; hoje: string; arrastavel: boolean;
-  onAbrir: () => void; onConcluir: () => void; onMover: (destino: Responsavel) => void; onExcluir: () => void;
+  /** `responsavel` só existe no quadro dos sócios; na lista pessoal não há "Mover para…" (passe `onMover` só no quadro). */
+  p: PendenciaBase & { responsavel?: Responsavel }; hoje: string; arrastavel: boolean;
+  onAbrir: () => void; onConcluir: () => void; onMover?: (destino: Responsavel) => void; onExcluir: () => void;
 }) {
   const feito = !!p.concluido_em;
   const pode = arrastavel && !feito;
@@ -84,7 +85,7 @@ export default function CartaoPendencia({ p, hoje, arrastavel, onAbrir, onConclu
         <ActionMenu
           label="Mais ações"
           items={[
-            ...(feito ? [] : COLUNAS.filter(c => c !== p.responsavel).map(c => ({
+            ...(feito || !onMover ? [] : COLUNAS.filter(c => c !== p.responsavel).map(c => ({
               label: `Mover para ${NOME[c]}`,
               icon: <ArrowRight />,
               onClick: () => onMover(c),

@@ -1,8 +1,9 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
+import { contarPessoaisAbertas, usePendenciasPessoais } from '@/hooks/usePendenciasPessoais';
 import {
-  camposAlterados, camposAoMover, contarAbertas, cortesDaLimpeza, vencidasParaApagar,
+  camposAlterados, camposAoMover, contarAbertas, cortesDaLimpeza, pendenciasDaHome, vencidasParaApagar,
   type Apelido, type CamposEditaveis, type Pendencia, type Responsavel,
 } from '@/lib/sociosTodos';
 
@@ -184,8 +185,15 @@ export function useSociosTodos() {
   return { ...meu, adicionar, concluir, mover, editar, excluir, recarregar: recarregarPendencias };
 }
 
-/** Número de pendências abertas para o menu. 0 para quem não tem acesso (nada é desenhado). */
+/**
+ * Número de pendências abertas para o menu (badge de "Início"). Sócios: as abertas do quadro dos sócios.
+ * Os demais membros ativos: as abertas da lista pessoal. 0 enquanto a checagem de acesso não termina.
+ */
 export function usePendenciasAbertas(): number {
   const { acesso, itens } = useSociosTodos();
-  return acesso === 'sim' && itens ? contarAbertas(itens) : 0;
+  const { profile } = useAuth();
+  const qual = pendenciasDaHome(acesso, profile?.status);
+  const pessoais = usePendenciasPessoais(qual === 'pessoais');
+  if (qual === 'socios') return itens ? contarAbertas(itens) : 0;
+  return qual === 'pessoais' ? contarPessoaisAbertas(pessoais.itens) : 0;
 }

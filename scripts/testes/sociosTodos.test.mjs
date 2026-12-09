@@ -5,6 +5,7 @@ import {
   COLUNAS, SEM_FILTRO, hojeLocal, urgencia, visivel, quadro, passaNosFiltros, contarAbertas,
   rotuloDoPrazo, dataCurta, camposAoMover, camposAlterados,
   diaEmSaoPaulo, inicioDoDiaEmSaoPaulo, arquivo, vencidasParaApagar, cortesDaLimpeza, DIAS_ATE_APAGAR,
+  hojeEmSaoPaulo, listaPessoal, camposAlteradosPessoais, semTabelaDePendenciasPessoais, pendenciasDaHome,
 } from '../../src/lib/sociosTodos.ts';
 
 // 03/12/2026, 15h no fuso de quem usa
@@ -186,4 +187,75 @@ test('rótulo do prazo: "Atrasado" quando passou', () => {
   assert.equal(rotuloDoPrazo('2027-02-01', HOJE), '01/02/2027');
   assert.equal(rotuloDoPrazo('2026-11-28', HOJE), 'Atrasado · 28/11');
   assert.equal(dataCurta('2026-11-28', HOJE), '28/11');
+});
+
+// ── Minhas pendências (lista pessoal) ─────────────────────────────────
+// Item pessoal: sem responsável nem "pego por".
+let np = 0;
+const pp = (extra) => ({
+  id: extra.id || `pp${++np}`, titulo: extra.id || 'x', tipo: 'fazer', prioridade: 'media', prazo: null,
+  concluido_em: null, created_at: spISO('2026-12-01T10:00:00'), dono_id: 'eu', updated_at: spISO('2026-12-01T10:00:00'), ...extra,
+});
+
+test('pessoal: abertas primeiro (atrasadas, prioridade, prazo), concluídas de hoje no fim, as de ontem fora', () => {
+  const itens = [
+    pp({ id: 'feita_hoje', concluido_em: spISO('2026-12-03T09:00:00') }),
+    pp({ id: 'feita_ontem', concluido_em: spISO('2026-12-02T09:00:00') }),
+    pp({ id: 'baixa', prioridade: 'baixa' }),
+    pp({ id: 'alta', prioridade: 'alta' }),
+    pp({ id: 'atrasada_baixa', prioridade: 'baixa', prazo: '2026-12-01' }),
+  ];
+  assert.deepEqual(ids(listaPessoal(itens, SEM_FILTRO, AGORA_SP)), ['atrasada_baixa', 'alta', 'baixa', 'feita_hoje']);
+});
+
+test('pessoal: "hoje" é o de São Paulo, não o do aparelho (22h em SP já é o dia seguinte no UTC)', () => {
+  const noite = SP('2026-12-03T22:30:00');                    // 01:30Z do dia 4
+  assert.equal(hojeEmSaoPaulo(noite), '2026-12-03');
+  const itens = [pp({ id: 'vence_hoje', prazo: '2026-12-03' }), pp({ id: 'venceu_ontem', prazo: '2026-12-02' })];
+  assert.deepEqual(ids(listaPessoal(itens, filtro({ soAtrasados: true }), noite)), ['venceu_ontem']);   // vence_hoje não é atrasada
+  assert.equal(urgencia(itens[0], hojeEmSaoPaulo(noite)), 'hoje');
+});
+
+test('pessoal: filtros de prioridade, tipo e só atrasados valem como no quadro dos sócios', () => {
+  const itens = [
+    pp({ id: 'a', prioridade: 'alta', tipo: 'discutir' }), pp({ id: 'b', prioridade: 'baixa', prazo: '2026-12-01' }), pp({ id: 'c', tipo: 'tirar_da_frente' }),
+  ];
+  assert.deepEqual(ids(listaPessoal(itens, filtro({ prioridades: ['alta'] }), AGORA_SP)), ['a']);
+  assert.deepEqual(ids(listaPessoal(itens, filtro({ tipo: 'tirar_da_frente' }), AGORA_SP)), ['c']);
+  assert.deepEqual(ids(listaPessoal(itens, filtro({ soAtrasados: true }), AGORA_SP)), ['b']);
+});
+
+test('pessoal: Arquivo e limpeza dos 14 dias funcionam em item sem responsável; aberta nunca é apagada', () => {
+  const itens = [
+    pp({ id: 'aberta_velha', created_at: spISO('2026-01-01T10:00:00') }),
+    pp({ id: 'arq_ok', concluido_em: spISO('2026-12-02T10:00:00'), created_at: spISO('2026-11-25T10:00:00') }),
+    pp({ id: 'arq_vencida', concluido_em: spISO('2026-12-02T10:00:00'), created_at: spISO('2026-11-10T10:00:00') }),
+    pp({ id: 'hoje_velha', concluido_em: spISO('2026-12-03T10:00:00'), created_at: spISO('2026-10-01T10:00:00') }),
+  ];
+  assert.deepEqual(ids(arquivo(itens, AGORA_SP)), ['arq_ok']);
+  assert.deepEqual(ids(vencidasParaApagar(itens, AGORA_SP)), ['arq_vencida']);
+});
+
+test('pessoal: salvar a edição grava só o que mudou (e nada, se nada mudou)', () => {
+  const original = pp({ id: 'x', titulo: 'Velho', prioridade: 'media', tipo: 'fazer', prazo: null });
+  assert.deepEqual(camposAlteradosPessoais(original, { titulo: ' Novo ', prioridade: 'media', tipo: 'fazer', prazo: null }), { titulo: 'Novo' });
+  assert.deepEqual(camposAlteradosPessoais(original, { titulo: 'Velho', prioridade: 'alta', tipo: 'discutir', prazo: '2026-12-10' }), { prioridade: 'alta', tipo: 'discutir', prazo: '2026-12-10' });
+  assert.deepEqual(camposAlteradosPessoais(original, { titulo: 'Velho', prioridade: 'media', tipo: 'fazer', prazo: null }), {});
+  assert.deepEqual(camposAlteradosPessoais(original, { titulo: '   ', prioridade: 'media', tipo: 'fazer', prazo: null }), {});
+});
+
+test('pessoal: reconhece que a tabela ainda não existe no banco (e não confunde com outros erros)', () => {
+  assert.equal(semTabelaDePendenciasPessoais({ code: '42P01', message: 'relation "public.pendencias_pessoais" does not exist' }), true);
+  assert.equal(semTabelaDePendenciasPessoais({ code: 'PGRST205', message: "Could not find the table 'public.pendencias_pessoais' in the schema cache" }), true);
+  assert.equal(semTabelaDePendenciasPessoais({ code: '42501', message: 'permission denied for table pendencias_pessoais' }), false);
+  assert.equal(semTabelaDePendenciasPessoais({ message: 'Failed to fetch' }), false);
+  assert.equal(semTabelaDePendenciasPessoais(null), false);
+});
+
+test('Home: sócio vê só o quadro dos sócios; os demais ativos veem a lista pessoal; sem flicker enquanto verifica', () => {
+  assert.equal(pendenciasDaHome('sim', 'ativo'), 'socios');
+  assert.equal(pendenciasDaHome('nao', 'ativo'), 'pessoais');
+  assert.equal(pendenciasDaHome('verificando', 'ativo'), null);     // ainda não sabe se é sócio: nenhum dos dois
+  assert.equal(pendenciasDaHome('nao', 'inativo'), null);
+  assert.equal(pendenciasDaHome('nao', undefined), null);
 });

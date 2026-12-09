@@ -25,7 +25,7 @@ import Confetti from '@/components/common/Confetti';
 import UserAvatar from '@/components/common/UserAvatar';
 import OnboardingGate from '@/components/common/OnboardingGate';
 import WelcomeTour from '@/components/common/WelcomeTour';
-import PendenciasSocios from '@/components/home/PendenciasSocios';
+import PendenciasDaHome from '@/components/home/PendenciasDaHome';
 import SecaoAguardando from '@/components/home/SecaoAguardando';
 import { separarPendentes } from '@/lib/pendentesDaTarefa';
 
@@ -363,8 +363,8 @@ export default function Home() {
         </div>
       </div>
 
-      {/* Quadro dos sócios, logo abaixo do cabeçalho; para os outros não desenha nada. */}
-      <PendenciasSocios />
+      {/* Pendências, logo abaixo do cabeçalho: quadro dos sócios (Caio e Vini) ou "Minhas pendências" (os demais membros). */}
+      <PendenciasDaHome />
 
       {/* Resumo do Dia Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

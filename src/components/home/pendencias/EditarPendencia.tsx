@@ -4,16 +4,17 @@ import Modal from '@/components/common/Modal';
 import Select from '@/components/ui/Select';
 import DatePicker from '@/components/ui/DatePicker';
 import { OPCOES_PRIORIDADE, OPCOES_RESPONSAVEL, OPCOES_TIPO } from '@/components/home/pendencias/comum';
-import { NOME, type Apelido, type CamposEditaveis, type Pendencia, type Prioridade, type Responsavel, type TipoPendencia } from '@/lib/sociosTodos';
+import { NOME, type Apelido, type CamposEditaveis, type PendenciaBase, type Prioridade, type Responsavel, type TipoPendencia } from '@/lib/sociosTodos';
 
 const ROTULO = 'mb-1 block text-[10px] font-black uppercase tracking-wider text-lumos-text-secondary';
 
 export default function EditarPendencia({ item, pegoPor, onSalvar, onExcluir, onFechar }: {
-  item: Pendencia; pegoPor?: Apelido;
+  /** Sem `responsavel` (lista pessoal) a janela não mostra o campo Responsável. */
+  item: PendenciaBase & { responsavel?: Responsavel }; pegoPor?: Apelido;
   onSalvar: (campos: CamposEditaveis) => Promise<void>; onExcluir: () => void; onFechar: () => void;
 }) {
   const [titulo, setTitulo] = useState(item.titulo);
-  const [responsavel, setResponsavel] = useState<Responsavel>(item.responsavel);
+  const [responsavel, setResponsavel] = useState<Responsavel>(item.responsavel ?? 'ambos');
   const [prioridade, setPrioridade] = useState<Prioridade>(item.prioridade);
   const [tipo, setTipo] = useState<TipoPendencia>(item.tipo);
   const [prazo, setPrazo] = useState<string | null>(item.prazo);
@@ -57,10 +58,12 @@ export default function EditarPendencia({ item, pegoPor, onSalvar, onExcluir, on
           />
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <div className="min-w-0">
-            <span className={ROTULO}>Responsável</span>
-            <Select ariaLabel="Responsável" value={responsavel} onChange={v => setResponsavel(v as Responsavel)} options={OPCOES_RESPONSAVEL} className="input-lumos h-10 !min-w-0 text-xs" />
-          </div>
+          {item.responsavel && (
+            <div className="min-w-0">
+              <span className={ROTULO}>Responsável</span>
+              <Select ariaLabel="Responsável" value={responsavel} onChange={v => setResponsavel(v as Responsavel)} options={OPCOES_RESPONSAVEL} className="input-lumos h-10 !min-w-0 text-xs" />
+            </div>
+          )}
           <div className="min-w-0">
             <span className={ROTULO}>Prioridade</span>
             <Select ariaLabel="Prioridade" value={prioridade} onChange={v => setPrioridade(v as Prioridade)} options={OPCOES_PRIORIDADE} className="input-lumos h-10 !min-w-0 text-xs" />
