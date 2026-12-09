@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MessageSquare, Play, Link2, Unlink, Loader2, Upload, MoreVertical, Trash2 } from 'lucide-react';
+import { MessageSquare, Play, Link2, Unlink, Loader2, Upload, MoreVertical, Trash2, Star } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useConfirm } from '@/components/ui/useConfirm';
 import { supabase } from '@/lib/supabase';
@@ -8,6 +8,7 @@ import { useToast } from '@/context/ToastContext';
 import Select from '@/components/ui/Select';
 import InternalReviewModal from './InternalReviewModal';
 import VideoThumb from './VideoThumb';
+import { portfolioDasVersoes } from '@/lib/portfolioDados';
 import { type ReviewStatus, STATUS_UI, taskStatusToVideo } from '@/lib/reviewStatus';
 import { moverEtapa, mensagemDaEtapa, sincronizarTarefa, atualizacaoDeEtapa, garantirLinkDoCliente } from '@/lib/reviewTransition';
 
@@ -96,6 +97,9 @@ export default function TaskVideoReview({ projectId, task, canManage }: Props) {
   // Mesma régua do painel de Entregas: o editor sobe o vídeo, mas quem dá o
   // aval interno é admin, produção ou quem recebeu 'revisao_interna'.
   const podeAvalInterno = isAdmin || can('revisao_interna');
+  // Selo "Portfólio": só para quem tem a permissão 'portfolio'.
+  const podePortfolio = can('portfolio');
+  const [grupoNoPortfolio, setGrupoNoPortfolio] = useState<Set<string>>(new Set());
   const inputRef = useRef<HTMLInputElement>(null);
 
   const agrupar = useCallback((vs: Version[]) => {
@@ -125,6 +129,12 @@ export default function TaskVideoReview({ projectId, task, canManage }: Props) {
     const meus = gs.filter(g => g.current.task_id === task.id);
     if (!meus.length) return;
     const ids = meus.flatMap(g => g.versions.map(v => v.id));
+    if (podePortfolio) {
+      void portfolioDasVersoes(ids).then(rows => {
+        const noPf = new Set(rows.map(r => r.video_version_id));
+        setGrupoNoPortfolio(new Set(meus.filter(g => g.versions.some(v => noPf.has(v.id))).map(g => g.id)));
+      });
+    }
     supabase.from('review_comments').select('video_version_id').in('video_version_id', ids)
       .then(({ data: cs }) => {
         const map: Record<string, number> = {};
@@ -144,7 +154,7 @@ export default function TaskVideoReview({ projectId, task, canManage }: Props) {
     (ts || []).forEach((t: any) => { novo[t.id] = t.thumb_url ?? null; });
     Object.entries(novo).forEach(([id, url]) => cacheThumb.set(id, url));
     setThumbs(prev => ({ ...prev, ...novo }));
-  }, [task.id]);
+  }, [task.id, podePortfolio]);
 
   const load = useCallback(async (forcar = false) => {
     const c = cacheVersoes.get(projectId);
@@ -369,6 +379,11 @@ export default function TaskVideoReview({ projectId, task, canManage }: Props) {
               <div className="flex items-center gap-1.5">
                 <span className="text-[11px] font-mono font-black text-lumos-text-secondary">v{String(g.current.versao).padStart(2, '0')}</span>
                 <span className="text-xs font-bold text-lumos-text-primary truncate">{g.current.file_name}</span>
+                {podePortfolio && grupoNoPortfolio.has(g.id) && (
+                  <span title="Este vídeo está no portfólio" className="inline-flex flex-shrink-0 items-center gap-1 text-[9px] font-black uppercase tracking-wider bg-lumos-yellow/90 text-black px-1.5 py-0.5 rounded-full">
+                    <Star className="w-2.5 h-2.5" fill="currentColor" /> Portfólio
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-1.5 mt-1">
                 {canManage && podeAvalInterno ? (

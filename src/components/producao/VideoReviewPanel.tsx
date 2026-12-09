@@ -2,12 +2,15 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { EsqueletoItens } from '@/components/ui/Esqueleto';
 import { haQuanto, textoEnvio } from '@/lib/dataEnvio';
 import { createPortal } from 'react-dom';
-import { Ban, Lock, Film, ExternalLink, Check, AlertTriangle, RotateCcw, CircleCheckBig, Clock, Link2, Copy, Droplet, DownloadCloud, MessageSquare, FolderUp, RefreshCw, ChevronDown, Pencil, Layers, Scissors, Upload, Play, Trash2, Search, MoreHorizontal, Send, UserCheck, LayoutGrid, List, Loader2, Folder, FolderPlus, FolderInput, ChevronRight } from 'lucide-react';
+import { Ban, Lock, Film, ExternalLink, Check, AlertTriangle, RotateCcw, CircleCheckBig, Clock, Link2, Copy, Droplet, DownloadCloud, MessageSquare, FolderUp, RefreshCw, ChevronDown, Pencil, Layers, Scissors, Upload, Play, Trash2, Search, MoreHorizontal, Send, UserCheck, LayoutGrid, List, Loader2, Folder, FolderPlus, FolderInput, ChevronRight, Star } from 'lucide-react';
 import { clsx } from 'clsx';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
 import InternalReviewModal from './InternalReviewModal';
+import PromoverPortfolioModal, { type AlvoDoPortfolio } from '@/components/portfolio/PromoverPortfolioModal';
+import { portfolioDasVersoes, removerDoPortfolio, type PortfolioRow } from '@/lib/portfolioDados';
+import { urlDoVideo } from '@/lib/portfolio';
 import { useConfirm, usePrompt } from '@/components/ui/useConfirm';
 import { usePastasDeEntregas } from '@/hooks/usePastasDeEntregas';
 import { ARRASTE_DE_ENTREGA, agruparPorMes, nomeDePasta, separarPorPasta, type PastaDeEntregas } from '@/lib/pastasDeEntregas';
@@ -79,6 +82,10 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
   // (é assim que o atendimento entra, sem precisar de papel novo). O editor
   // sobe o vídeo, mas não aprova o próprio trabalho.
   const podeAvalInterno = isAdmin || can('revisao_interna');
+  // Portfólio: ver o selo e promover vídeo aprovado. Pessoa a pessoa (permissão 'portfolio'); o banco confere de novo.
+  const podePortfolio = can('portfolio');
+  const [portfolioPorGrupo, setPortfolioPorGrupo] = useState<Record<string, PortfolioRow>>({});
+  const [alvoPortfolio, setAlvoPortfolio] = useState<AlvoDoPortfolio | null>(null);
 
   const [versions, setVersions] = useState<VideoVersion[]>([]);
   const [linksByGroup, setLinksByGroup] = useState<Record<string, { id: string; token: string; watermark: boolean; allow_download: boolean }>>({});
@@ -191,6 +198,17 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
       const vs = ((data as unknown) as VideoVersion[]) || [];
       setVersions(vs);
       const versionIds = vs.map(v => v.id);
+      // Quais entregas já estão no portfólio (uma linha por versão promovida; o selo vale para o grupo todo).
+      if (podePortfolio) {
+        portfolioDasVersoes(versionIds).then(rows => {
+          const porGrupo: Record<string, PortfolioRow> = {};
+          for (const r of rows) {
+            const v = vs.find(x => x.id === r.video_version_id);
+            if (v) porGrupo[v.group_id || v.id] = r;
+          }
+          setPortfolioPorGrupo(porGrupo);
+        });
+      }
       const groupIds = [...new Set(vs.map(v => v.group_id).filter(Boolean))] as string[];
       const [linkRes, cmtRes] = await Promise.all([
         groupIds.length ? supabase.from('review_links').select('*').in('group_id', groupIds).eq('active', true) : Promise.resolve({ data: [] as any[] }),
@@ -204,7 +222,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
       setCounts(cmap);
     }
     setLoading(false);
-  }, [projectId]);
+  }, [projectId, podePortfolio]);
 
   const publicUrl = (tk: string) => `${window.location.origin}/revisao/${tk}`;
 
@@ -221,6 +239,25 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
     toast.success('Link de revisão gerado e copiado ✓');
   };
   const copyLink = async (tk: string) => { await navigator.clipboard.writeText(publicUrl(tk)).catch(() => {}); toast.success('Link copiado ✓'); };
+
+  // ── Portfólio ──
+  const noPortfolio = (g: Group): PortfolioRow | null => (podePortfolio ? portfolioPorGrupo[g.id] || null : null);
+  const copiarLinkPortfolio = async (r: PortfolioRow) => {
+    await navigator.clipboard.writeText(urlDoVideo(window.location.origin, r.slug)).catch(() => {});
+    toast.success('Link do portfólio copiado ✓');
+  };
+  const removerPortfolio = async (g: Group) => {
+    const r = noPortfolio(g); if (!r) return;
+    const ok = await confirm({
+      title: 'Remover do portfólio?',
+      message: `“${r.titulo}” sai do portfólio e o link público deixa de funcionar. O vídeo e a revisão não são afetados.`,
+      confirmLabel: 'Remover', danger: true,
+    });
+    if (!ok) return;
+    if (!await removerDoPortfolio(r.id)) { toast.error('Não foi possível remover do portfólio.'); return; }
+    setPortfolioPorGrupo(prev => { const n = { ...prev }; delete n[g.id]; return n; });
+    toast.success('Removido do portfólio ✓');
+  };
   const toggleLinkFlag = async (groupId: string, field: 'watermark' | 'allow_download') => {
     const link = linksByGroup[groupId]; if (!link) return;
     const next = !link[field];
@@ -952,7 +989,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
           </button>
         ) : null}
 
-        {canManage && (
+        {(canManage || podePortfolio) && (
           <div className="flex-shrink-0">
             <button type="button"
               onClick={e => {
@@ -975,6 +1012,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
               <div className="fixed inset-0 z-[300]" onClick={() => setMenuFor(null)} />
               <div ref={fitMenu} style={{ position: 'fixed', top: menuPos.top, right: menuPos.right }}
                 className="z-[301] w-60 bg-lumos-surface border border-lumos-border rounded-lumos shadow-2xl py-1 max-h-[70vh] overflow-y-auto custom-scrollbar">
+                {canManage && (<>
                 {/* Transições */}
                 {v.status === 'EM_REVISAO_INTERNA' && podeAvalInterno && (<>
                   <MenuItem icon={Send} label="Aprovado internamente: enviar ao cliente" onClick={() => transition(v, 'EM_REVISAO_CLIENTE')} />
@@ -1014,6 +1052,20 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
                 )}
                 <div className="h-px bg-lumos-border my-1" />
                 <MenuItem icon={Trash2} label="Excluir vídeo" danger onClick={() => { setMenuFor(null); setSelected(new Set([g.id])); setConfirmingDelete(true); }} />
+                </>)}
+
+                {/* Portfólio: só vídeo APROVADO entra, e entra pela versão aprovada (a atual do grupo). */}
+                {podePortfolio && (noPortfolio(g) ? (<>
+                  {canManage && <div className="h-px bg-lumos-border my-1" />}
+                  <MenuItem icon={Pencil} label="Editar no portfólio" onClick={() => { setMenuFor(null); setAlvoPortfolio({ modo: 'editar', item: noPortfolio(g)! }); }} />
+                  <MenuItem icon={Copy} label="Copiar link do portfólio" onClick={() => { setMenuFor(null); copiarLinkPortfolio(noPortfolio(g)!); }} />
+                  <MenuItem icon={Ban} label="Remover do portfólio" danger onClick={() => { setMenuFor(null); removerPortfolio(g); }} />
+                </>) : v.status === 'APROVADO' ? (<>
+                  {canManage && <div className="h-px bg-lumos-border my-1" />}
+                  <MenuItem icon={Star} label="Promover para portfólio" onClick={() => { setMenuFor(null); setAlvoPortfolio({ modo: 'novo', video_version_id: v.id, group_id: v.group_id, project_id: v.project_id, file_name: v.file_name }); }} />
+                </>) : (!canManage && (
+                  <p className="px-3 py-2 text-[11px] text-lumos-text-secondary">Só vídeos aprovados entram no portfólio.</p>
+                )))}
               </div>
             </>, document.body)}
 
@@ -1083,6 +1135,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
           </span>
           <span className="absolute top-2 left-2 flex items-center gap-1">
             <span className="text-[9px] font-black bg-black/60 text-white px-2 py-0.5 rounded-full tracking-wider">{vLabel(v.versao)}</span>
+            {noPortfolio(g) && <SeloPortfolio />}
             {g.count > 1 && (
               <span onClick={e => { e.stopPropagation(); toggleGroupOpen(g.id); }}
                 className="text-[9px] font-black bg-black/60 text-white px-1.5 py-0.5 rounded-full cursor-pointer hover:bg-black/80" title="Ver versões">
@@ -1212,6 +1265,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
             <p className="text-[12.5px] font-bold text-lumos-text-primary truncate" title={v.file_name}>{v.file_name}</p>
           )}
           <p className="text-[10px] text-lumos-text-secondary truncate">{meta || '—'}</p>
+          {noPortfolio(g) && <span className="mt-0.5 inline-flex"><SeloPortfolio /></span>}
         </div>
 
         {/* Versão + comentários */}
@@ -1660,6 +1714,11 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
     </div>
 
     {dialogoConfirmar}
+    <PromoverPortfolioModal alvo={alvoPortfolio} onClose={() => setAlvoPortfolio(null)}
+      onSalvo={(row) => {
+        const v = versions.find(x => x.id === row.video_version_id);
+        if (v) setPortfolioPorGrupo(prev => ({ ...prev, [v.group_id || v.id]: row }));
+      }} />
     {dialogoPerguntar}
     {reviewModal && (
       <InternalReviewModal
@@ -1680,6 +1739,15 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
       />
     )}
     </>
+  );
+}
+
+// Selo discreto: só aparece para quem tem a permissão 'portfolio' (quem chama já filtra).
+function SeloPortfolio() {
+  return (
+    <span title="Este vídeo está no portfólio" className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider bg-lumos-yellow/90 text-black px-1.5 py-0.5 rounded-full">
+      <Star className="w-2.5 h-2.5" fill="currentColor" /> Portfólio
+    </span>
   );
 }
 

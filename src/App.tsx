@@ -79,6 +79,8 @@ const FornecedorEditor = lazy(() => import('@/pages/FornecedorEditor'));
 const CadastroFornecedorPublico = lazy(() => import('@/pages/CadastroFornecedorPublico'));
 const DefinirSenha = lazy(() => import('@/pages/DefinirSenha'));
 const RevisaoPublica = lazy(() => import('@/pages/RevisaoPublica'));
+const PortfolioPublico = lazy(() => import('@/pages/PortfolioPublico'));
+const Portfolio = lazy(() => import('@/pages/Portfolio'));
 const NotaFiscalPublica = lazy(() => import('@/pages/NotaFiscalPublica'));
 const PortalCliente = lazy(() => import('@/pages/PortalCliente'));
 
@@ -453,6 +455,9 @@ function AppContent() {
           <Route path="/definir-senha" element={<DefinirSenha />} />
           <Route path="/redefinir-senha" element={<DefinirSenha />} />
           <Route path="/revisao/:token" element={<RevisaoPublica />} />
+          {/* Portfólio: links públicos de um vídeo e de uma seleção (sem login, só dados limpos). */}
+          <Route path="/portfolio/selecao/:slug" element={<PortfolioPublico tipo="selecao" />} />
+          <Route path="/portfolio/:slug" element={<PortfolioPublico tipo="video" />} />
           <Route path="/nota/:token" element={<NotaFiscalPublica />} />
           <Route path="/portal/:token" element={<PortalCliente />} />
           <Route
@@ -739,6 +744,7 @@ function AppContent() {
             <Route path="/producao/cronograma-prazos" element={<PermissionGuard permission="cronograma_edicao"><CronogramaPrazos /></PermissionGuard>} />
             <Route path="/producao/agenda" element={<AgendaGuard />} />
             <Route path="/producao/revisao-de-videos" element={<RevisaoDeVideosGuard />} />
+            <Route path="/producao/portfolio" element={<PermissionGuard permission="portfolio"><Portfolio /></PermissionGuard>} />
             {/* Gerenciador de Projetos agora vive DENTRO do layout: as pills de
                 views ficam visíveis também na página do projeto. */}
             <Route path="/producao/projetos" element={<PermissionGuard permission="ordem_do_dia"><Projetos /></PermissionGuard>} />

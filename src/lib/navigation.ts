@@ -2,7 +2,7 @@ import {
   Users, BookOpen, LayoutDashboard, Settings, FileText, FileStack,
   BarChart3, PieChart, ArrowUpCircle, ArrowDownCircle, Receipt,
   Briefcase, ClipboardList, TrendingUp, Landmark,
-  CalendarDays, CalendarRange, Truck, Users2, KeyRound, Radio, Megaphone, Newspaper, Package, Bot, Film
+  CalendarDays, CalendarRange, Truck, Users2, KeyRound, Radio, Megaphone, Newspaper, Package, Bot, Film, Star
 } from 'lucide-react';
 import type { SectionType } from '@/context/LayoutContext';
 
@@ -59,6 +59,7 @@ export const NAV_SECTIONS: Section[] = [
       { icon: CalendarRange, label: 'Cronograma', path: '/producao/cronograma-edicao', permission: 'cronograma_edicao' },
       // Todos os vídeos de todos os projetos num lugar só (o que precisa de revisão, de ajuste, aprovado...).
       { icon: Film, label: 'Revisão de vídeos', path: '/producao/revisao-de-videos' },
+      { icon: Star, label: 'Portfólio', path: '/producao/portfolio', permission: 'portfolio' },
       { icon: Truck, label: 'Fornecedores', path: '/producao/fornecedores', permission: 'fornecedores' },
       { icon: Package, label: 'Equipamentos', path: '/producao/equipamentos', permission: 'equipamentos' },
       { icon: KeyRound, label: 'Acessos & Senhas', path: '/producao/acessos', permission: 'acessos' },
