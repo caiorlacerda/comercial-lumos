@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   COLUNAS, SEM_FILTRO, hojeLocal, urgencia, visivel, quadro, passaNosFiltros, contarAbertas,
   rotuloDoPrazo, dataCurta, camposAoMover, camposAlterados,
+  diaEmSaoPaulo, inicioDoDiaEmSaoPaulo, arquivo, vencidasParaApagar, cortesDaLimpeza, DIAS_ATE_APAGAR,
 } from '../../src/lib/sociosTodos.ts';
 
 // 03/12/2026, 15h no fuso de quem usa
@@ -57,17 +58,73 @@ test('ordem na coluna: atrasados, depois prioridade, depois prazo, sem prazo por
   ]);
 });
 
-test('concluídos vão para o fim da coluna, o mais recente primeiro, e somem depois de 7 dias', () => {
+// Os testes de dia usam instantes absolutos, em horário de São Paulo (UTC-3), para valer em qualquer máquina.
+const SP = (txt) => new Date(`${txt}-03:00`);
+const AGORA_SP = SP('2026-12-03T15:00:00');
+const spISO = (txt) => SP(txt).toISOString();
+
+test('concluídos vão para o fim da coluna, o mais recente primeiro; os de hoje ficam, os de ontem vão para o Arquivo', () => {
   const itens = [
-    p({ id: 'feito_antigo', prioridade: 'alta', concluido_em: diasAtras(3) }),
+    p({ id: 'feito_cedo', prioridade: 'alta', concluido_em: spISO('2026-12-03T08:00:00') }),
     p({ id: 'aberto_baixa', prioridade: 'baixa' }),
-    p({ id: 'feito_recente', concluido_em: diasAtras(1) }),
-    p({ id: 'feito_ha_8_dias', concluido_em: diasAtras(8) }),
+    p({ id: 'feito_agora', concluido_em: spISO('2026-12-03T14:59:00') }),
+    p({ id: 'feito_ontem', concluido_em: spISO('2026-12-02T18:00:00') }),
   ];
-  assert.deepEqual(ids(quadro(itens, SEM_FILTRO, AGORA).ambos), ['aberto_baixa', 'feito_recente', 'feito_antigo']);
-  assert.equal(visivel(p({ concluido_em: diasAtras(6.9) }), AGORA), true);
-  assert.equal(visivel(p({ concluido_em: diasAtras(7.1) }), AGORA), false);
-  assert.equal(visivel(p({ created_at: diasAtras(400) }), AGORA), true);
+  assert.deepEqual(ids(quadro(itens, SEM_FILTRO, AGORA_SP).ambos), ['aberto_baixa', 'feito_agora', 'feito_cedo']);
+  assert.equal(visivel(p({ created_at: diasAtras(400) }), AGORA_SP), true);   // aberta fica para sempre
+});
+
+test('o dia vira às 00:00 de São Paulo: 23:59 ainda é hoje, 00:00 já arquivou', () => {
+  const feito = p({ id: 'f', concluido_em: spISO('2026-12-03T09:00:00') });
+  assert.equal(visivel(feito, SP('2026-12-03T23:59:59')), true);
+  assert.equal(visivel(feito, SP('2026-12-04T00:00:00')), false);
+  assert.deepEqual(ids(arquivo([feito], SP('2026-12-03T23:59:59'))), []);
+  assert.deepEqual(ids(arquivo([feito], SP('2026-12-04T00:00:00'))), ['f']);
+});
+
+test('o dia é o de São Paulo, não o do UTC nem o do aparelho', () => {
+  // 22h em SP já é 01h do dia seguinte no UTC
+  assert.equal(diaEmSaoPaulo(spISO('2026-12-03T22:00:00')), '2026-12-03');
+  assert.equal(diaEmSaoPaulo('2026-12-04T02:59:59Z'), '2026-12-03');
+  assert.equal(diaEmSaoPaulo('2026-12-04T03:00:00Z'), '2026-12-04');
+  assert.equal(inicioDoDiaEmSaoPaulo(SP('2026-12-03T15:00:00')).toISOString(), '2026-12-03T03:00:00.000Z');
+  // concluída às 22h de SP (01h UTC do dia 4) ainda é "hoje" às 23h de SP
+  const f = p({ concluido_em: '2026-12-04T01:00:00Z' });
+  assert.equal(visivel(f, SP('2026-12-03T23:30:00')), true);
+});
+
+test('Arquivo: só concluídas de dias anteriores, a mais recente primeiro; abertas e as de hoje não entram', () => {
+  const itens = [
+    p({ id: 'aberta', created_at: spISO('2026-11-30T10:00:00') }),
+    p({ id: 'hoje', concluido_em: spISO('2026-12-03T10:00:00'), created_at: spISO('2026-12-01T10:00:00') }),
+    p({ id: 'ontem', concluido_em: spISO('2026-12-02T10:00:00'), created_at: spISO('2026-12-01T10:00:00') }),
+    p({ id: 'anteontem', concluido_em: spISO('2026-12-01T10:00:00'), created_at: spISO('2026-11-28T10:00:00') }),
+  ];
+  assert.deepEqual(ids(arquivo(itens, AGORA_SP)), ['ontem', 'anteontem']);
+});
+
+test('apagar de vez: concluída/arquivada com 14 dias ou mais desde a CRIAÇÃO; aberta nunca', () => {
+  assert.equal(DIAS_ATE_APAGAR, 14);
+  const itens = [
+    p({ id: 'aberta_velha', created_at: spISO('2026-01-01T10:00:00') }),                                                     // aberta: nunca
+    p({ id: 'arq_13d', concluido_em: spISO('2026-12-02T10:00:00'), created_at: spISO('2026-11-20T16:00:00') }),            // 12,9 dias: fica
+    p({ id: 'arq_14d', concluido_em: spISO('2026-12-02T10:00:00'), created_at: spISO('2026-11-19T15:00:00') }),            // 14 dias exatos: sai
+    p({ id: 'arq_velha', concluido_em: spISO('2026-12-01T10:00:00'), created_at: spISO('2026-10-01T10:00:00') }),          // sai
+    p({ id: 'hoje_velha', concluido_em: spISO('2026-12-03T10:00:00'), created_at: spISO('2026-10-01T10:00:00') }),         // concluída hoje: fica riscada até virar o dia
+  ];
+  assert.deepEqual(ids(vencidasParaApagar(itens, AGORA_SP)).sort(), ['arq_14d', 'arq_velha']);
+  // a vencida não aparece no Arquivo, mesmo antes de o banco apagar
+  assert.deepEqual(ids(arquivo(itens, AGORA_SP)), ['arq_13d']);
+  // concluída hoje com mais de 14 dias: some do quadro?  não: fica; no dia seguinte entra na limpeza
+  assert.deepEqual(ids(quadro(itens, SEM_FILTRO, AGORA_SP).ambos), ['aberta_velha', 'hoje_velha']);
+  assert.deepEqual(ids(vencidasParaApagar(itens, SP('2026-12-04T00:00:00'))).sort(), ['arq_14d', 'arq_velha', 'hoje_velha']);
+});
+
+test('cortes que o banco confere de novo: criadas há 14 dias e concluídas antes de hoje', () => {
+  assert.deepEqual(cortesDaLimpeza(AGORA_SP), {
+    criadasAntesDe: '2026-11-19T18:00:00.000Z',
+    concluidasAntesDe: '2026-12-03T03:00:00.000Z',
+  });
 });
 
 test('filtro de prioridade aceita várias; nenhuma marcada mostra todas', () => {
@@ -84,7 +141,7 @@ test('filtro de tipo e "só atrasados", sozinhos e juntos', () => {
     p({ id: 'pauta', tipo: 'discutir' }),
     p({ id: 'tirar_atrasado', tipo: 'tirar_da_frente', prazo: '2026-12-02' }),
     p({ id: 'tirar_hoje', tipo: 'tirar_da_frente', prazo: HOJE }),
-    p({ id: 'feito_vencido', prazo: '2026-11-01', concluido_em: diasAtras(1) }),
+    p({ id: 'feito_vencido', prazo: '2026-11-01', concluido_em: AGORA.toISOString() }),   // concluído hoje: continua no quadro
   ];
   const f = (extra) => ids(quadro(itens, filtro(extra), AGORA).ambos);
   assert.deepEqual(f({ tipo: 'discutir' }), ['pauta']);

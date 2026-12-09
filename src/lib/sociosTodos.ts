@@ -41,9 +41,10 @@ export interface Filtros {
 }
 export const SEM_FILTRO: Filtros = { prioridades: [], tipo: 'todos', soAtrasados: false };
 
-/** Por quanto tempo um item concluído continua na tela, riscado. No banco ele fica para sempre. */
-const DIAS_RISCADO = 7;
 const UM_DIA = 86_400_000;
+/** Concluída/arquivada: apagada de vez 14 dias depois de CRIADA. Aberta nunca é apagada. */
+export const DIAS_ATE_APAGAR = 14;
+const FUSO = 'America/Sao_Paulo';
 
 const doisDigitos = (n: number) => String(n).padStart(2, '0');
 
@@ -51,16 +52,49 @@ export function hojeLocal(agora: Date = new Date()): string {
   return `${agora.getFullYear()}-${doisDigitos(agora.getMonth() + 1)}-${doisDigitos(agora.getDate())}`;
 }
 
+const formatoDoDia = new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' });
+
+/** O dia (AAAA-MM-DD) em que um instante cai no horário de São Paulo, qualquer que seja o fuso de quem olha. */
+export const diaEmSaoPaulo = (instante: Date | string): string => formatoDoDia.format(new Date(instante));
+
+/** O instante em que o dia de São Paulo de `agora` começou (o Brasil não tem horário de verão desde 2019: UTC-3 fixo). */
+export const inicioDoDiaEmSaoPaulo = (agora: Date): Date => new Date(`${diaEmSaoPaulo(agora)}T00:00:00-03:00`);
+
 export function urgencia(p: Pick<Pendencia, 'prazo' | 'concluido_em'>, hoje: string): 'atrasado' | 'hoje' | null {
   if (p.concluido_em || !p.prazo) return null;
   if (p.prazo < hoje) return 'atrasado';
   return p.prazo === hoje ? 'hoje' : null;
 }
 
+/** No quadro: tudo que está aberto e o que foi concluído HOJE (dia de São Paulo), riscado. Depois das 23:59 vai para o Arquivo. */
 export function visivel(p: Pendencia, agora: Date): boolean {
   if (!p.concluido_em) return true;
-  return agora.getTime() - new Date(p.concluido_em).getTime() < DIAS_RISCADO * UM_DIA;
+  return diaEmSaoPaulo(p.concluido_em) === diaEmSaoPaulo(agora);
 }
+
+/** Já passou do prazo de vida (14 dias desde a criação)? Só vale para concluída. */
+const passouDoPrazoDeVida = (p: Pick<Pendencia, 'created_at'>, agora: Date) =>
+  agora.getTime() - new Date(p.created_at).getTime() >= DIAS_ATE_APAGAR * UM_DIA;
+
+/** Concluída em um dia anterior ao de hoje: saiu do quadro e mora no Arquivo. */
+const estaArquivada = (p: Pendencia, agora: Date) => !!p.concluido_em && diaEmSaoPaulo(p.concluido_em) < diaEmSaoPaulo(agora);
+
+/** O que o Arquivo mostra: concluídas de dias anteriores que ainda não venceram, a concluída mais recente primeiro. */
+export function arquivo(itens: Pendencia[], agora: Date = new Date()): Pendencia[] {
+  return itens
+    .filter(p => estaArquivada(p, agora) && !passouDoPrazoDeVida(p, agora))
+    .sort((a, b) => (b.concluido_em || '').localeCompare(a.concluido_em || '') || a.id.localeCompare(b.id));
+}
+
+/** Arquivadas que já passaram dos 14 dias desde a criação: podem (e devem) ser apagadas. Nunca inclui item aberto nem concluído hoje. */
+export const vencidasParaApagar = (itens: Pendencia[], agora: Date = new Date()): Pendencia[] =>
+  itens.filter(p => estaArquivada(p, agora) && passouDoPrazoDeVida(p, agora));
+
+/** Os cortes que a apagada manda ao banco, para ele conferir de novo (um item reaberto nesse meio-tempo não é apagado). */
+export const cortesDaLimpeza = (agora: Date = new Date()) => ({
+  criadasAntesDe: new Date(agora.getTime() - DIAS_ATE_APAGAR * UM_DIA).toISOString(),
+  concluidasAntesDe: inicioDoDiaEmSaoPaulo(agora).toISOString(),
+});
 
 export function passaNosFiltros(p: Pick<Pendencia, 'prioridade' | 'tipo' | 'prazo' | 'concluido_em'>, f: Filtros, hoje: string): boolean {
   if (f.prioridades.length && !f.prioridades.includes(p.prioridade)) return false;
