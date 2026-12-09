@@ -174,7 +174,7 @@ export function montarMensagemDaDiaria(d: DadosDaMensagem): string {
 
 /** Select embutido da escala SALVA com os dados de credenciamento. Só colunas de credenciamento (nunca PIX, endereço, nascimento, emergência). */
 export const SELECT_DADOS_DO_TIME =
-  'id, funcao, user:app_users!user_id(id, full_name, email, phone, team_members(cpf, rg, whatsapp, email)), freela:fornecedores(id, nome, cnpj, telefone, email)';
+  'id, funcao, user:app_users!user_id(id, full_name, email, phone, job_title, team_members(cpf, rg, whatsapp, email, role_title)), freela:fornecedores(id, nome, cnpj, telefone, email)';
 
 /** Uma pessoa já resolvida: só os campos que podem ir para o cliente. */
 export interface PessoaDoTime {
@@ -201,25 +201,56 @@ export interface DadosDoTime {
 
 const limpo = (v?: string | null) => (v ?? '').trim();
 
-/** Linha da escala (SELECT_DADOS_DO_TIME) -> pessoa. Lê só os campos de credenciamento; o resto da linha é ignorado. */
+type LinhaDoTime = { cpf?: string | null; rg?: string | null; whatsapp?: string | null; email?: string | null; role_title?: string | null };
+
+/** Função de cada pessoa no projeto (project_members), por 'user:id' | 'freela:id'. Linha sem função não entra. */
+export function funcaoNoProjetoPorPessoa(linhas: { user_id?: string | null; freela_id?: string | null; funcao?: string | null }[]): Map<string, string> {
+  const mapa = new Map<string, string>();
+  for (const l of linhas) {
+    const f = limpo(l.funcao);
+    const chave = l.user_id ? `user:${l.user_id}` : l.freela_id ? `freela:${l.freela_id}` : '';
+    if (f && chave && !mapa.has(chave)) mapa.set(chave, f);
+  }
+  return mapa;
+}
+
+/**
+ * Linha da escala (SELECT_DADOS_DO_TIME) -> pessoa. Lê só os campos de credenciamento; o resto da linha é ignorado.
+ * Função: a da diária; se vazia, a da pessoa no projeto; se vazia, o cargo (só gente da casa: team_members.role_title, depois
+ * app_users.job_title). Fornecedor sem função na diária nem no projeto fica sem.
+ */
 export function pessoaDoTimeDaEscala(m: {
   funcao?: string | null;
-  user?: { full_name?: string | null; email?: string | null; phone?: string | null;
-           team_members?: { cpf?: string | null; rg?: string | null; whatsapp?: string | null; email?: string | null }[] | { cpf?: string | null; rg?: string | null; whatsapp?: string | null; email?: string | null } | null } | null;
-  freela?: { nome?: string | null; cnpj?: string | null; telefone?: string | null; email?: string | null } | null;
-}): PessoaDoTime {
-  const funcao = limpo(m.funcao);
+  user?: { id?: string | null; full_name?: string | null; email?: string | null; phone?: string | null; job_title?: string | null;
+           team_members?: LinhaDoTime[] | LinhaDoTime | null } | null;
+  freela?: { id?: string | null; nome?: string | null; cnpj?: string | null; telefone?: string | null; email?: string | null } | null;
+}, funcoesNoProjeto?: Map<string, string>): PessoaDoTime {
   if (m.freela) {
+    const funcao = limpo(m.funcao) || (m.freela.id ? funcoesNoProjeto?.get(`freela:${m.freela.id}`) : '') || '';
     return { nome: limpo(m.freela.nome), funcao, fornecedor: true, cnpj: m.freela.cnpj, telefone: m.freela.telefone, email: m.freela.email };
   }
   const u = m.user;
   const tm = Array.isArray(u?.team_members) ? u?.team_members[0] : u?.team_members;
+  const funcao = limpo(m.funcao) || (u?.id ? funcoesNoProjeto?.get(`user:${u.id}`) : '') || limpo(tm?.role_title) || limpo(u?.job_title);
   return {
     nome: limpo(u?.full_name), funcao,
     cpf: tm?.cpf, rg: tm?.rg,
     telefone: limpo(tm?.whatsapp) || limpo(u?.phone),
     email: limpo(tm?.email) || limpo(u?.email),
   };
+}
+
+/** Compara textos sem acento, caixa nem pontuação (para saber se um já contém o outro). */
+const soLetrasENumeros = (s: string) => chaveDoNome(s).replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** Local sem repetir: se um texto já contém o outro, usa só o maior; senão "nome – endereço". */
+export function localSemRepetir(local?: string | null, endereco?: string | null): string {
+  const l = limpo(local), e = limpo(endereco);
+  if (!l || !e) return l || e;
+  const kl = soLetrasENumeros(l), ke = soLetrasENumeros(e);
+  if (!ke || kl.includes(ke)) return l;
+  if (!kl || ke.includes(kl)) return e;
+  return `${l} – ${e}`;
 }
 
 /** Texto puro para colar no WhatsApp ou e-mail do cliente. Campo vazio é omitido. */
@@ -230,15 +261,17 @@ export function montarDadosDoTime(d: DadosDoTime): string {
   const ini = limpo(d.horaInicio).slice(0, 5);
   const fim = limpo(d.horaFim).slice(0, 5);
   const horario = !ini ? 'a definir' : !fim ? `a partir das ${ini}` : `${ini} às ${fim}${fim < ini ? ' (dia seguinte)' : ''}`;
-  const local = limpo(d.local);
-  const endereco = limpo(d.endereco);
+  const local = localSemRepetir(d.local, d.endereco);
+  const nome = limpo(d.nome) || 'Diária';
   const projeto = limpo(d.projeto);
+  // Diária com o mesmo nome do projeto: o título mostra uma vez só.
+  const titulo = projeto && chaveDoNome(projeto) !== chaveDoNome(nome) ? `${nome} · ${projeto}` : nome;
 
   const linhas = [
-    `*Equipe – ${limpo(d.nome) || 'Diária'}${projeto ? ` · ${projeto}` : ''}*`,
+    `*Equipe – ${titulo}*`,
     `Data: ${data}`,
     `Horário: ${horario}`,
-    `Local: ${local || 'a definir'}${local && endereco && chaveDoNome(endereco) !== chaveDoNome(local) ? `, ${endereco}` : ''}`,
+    `Local: ${local || 'a definir'}`,
     '',
   ];
   d.equipe.forEach((p, i) => {

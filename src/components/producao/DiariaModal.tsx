@@ -13,7 +13,7 @@ import { previsaoParaDiaria, type PrevisaoDia } from '@/lib/weather';
 import { duracaoDaDiaria, horarioInvalido, textoDoHorario } from '@/lib/horarioDiaria';
 import { consultaDeClima, type Local } from '@/lib/locais';
 import { DATA_MAXIMA, DATA_MINIMA, anoDaDiariaInvalido, avisoDoAno } from '@/lib/dataDaDiaria';
-import { SELECT_DADOS_DO_TIME, linkDoMapa, montarDadosDoTime, montarMensagemDaDiaria, mostraConfirmacao, pessoaDoTimeDaEscala, resumoDeConfirmacao, camposDaConfirmacao, avisoDeConfirmadosNaDataAntiga } from '@/lib/regrasDaEscala';
+import { SELECT_DADOS_DO_TIME, linkDoMapa, funcaoNoProjetoPorPessoa, montarDadosDoTime, montarMensagemDaDiaria, mostraConfirmacao, pessoaDoTimeDaEscala, resumoDeConfirmacao, camposDaConfirmacao, avisoDeConfirmadosNaDataAntiga } from '@/lib/regrasDaEscala';
 import { levarDiariaAoCalendario } from '@/lib/calendarioDaDiaria';
 import { excluirDiaria } from '@/lib/excluirDiaria';
 import SeletorDeProjetoDaDiaria from '@/components/producao/SeletorDeProjetoDaDiaria';
@@ -203,9 +203,14 @@ export default function DiariaModal({ projectId: projetoDeFora, diariaId, inicia
     if (!id || !salvo || !podeCopiarDadosDoTime || copiandoDados) return;
     setCopiandoDados(true);
     try {
-      const { data, error } = await supabase.from('diaria_members').select(SELECT_DADOS_DO_TIME).eq('diaria_id', id);
-      if (error) { toast.error(`Não consegui buscar os dados do time: ${error.message}`); return; }
-      const pessoas = ((data as any[]) || []).map(m => pessoaDoTimeDaEscala(m))
+      const [escala, doProjeto] = await Promise.all([
+        supabase.from('diaria_members').select(SELECT_DADOS_DO_TIME).eq('diaria_id', id),
+        // Função de quem está sem função na diária: a da pessoa no projeto. Se esta busca falhar, segue sem ela.
+        projectId ? supabase.from('project_members').select('user_id, freela_id, funcao').eq('project_id', projectId) : Promise.resolve({ data: [] as any[] }),
+      ]);
+      if (escala.error) { toast.error(`Não consegui buscar os dados do time: ${escala.error.message}`); return; }
+      const funcoesNoProjeto = funcaoNoProjetoPorPessoa(((doProjeto.data as any[]) || []));
+      const pessoas = ((escala.data as any[]) || []).map(m => pessoaDoTimeDaEscala(m, funcoesNoProjeto))
         .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
       if (pessoas.length === 0) { toast.error('Não há ninguém escalado nesta diária.'); return; }
       const endereco = salvo.local_id && local?.id === salvo.local_id ? local.endereco : null;
