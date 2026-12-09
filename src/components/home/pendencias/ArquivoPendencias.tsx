@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { Archive, ChevronDown } from 'lucide-react';
 import { clsx } from 'clsx';
 import { EtiquetaPrioridade, EtiquetaTipo } from '@/components/home/pendencias/comum';
-import { NOME, diaEmSaoPaulo, type Pendencia } from '@/lib/sociosTodos';
+import { NOME, diaEmSaoPaulo, type PendenciaBase, type Responsavel } from '@/lib/sociosTodos';
 
 const dataBR = (iso: string) => diaEmSaoPaulo(iso).split('-').reverse().join('/');
 
 /** Arquivo: as concluídas de dias anteriores, só para ver. Some de vez 14 dias depois de criada. */
-export default function ArquivoPendencias({ itens }: { itens: Pendencia[] }) {
+export default function ArquivoPendencias({ itens }: { itens: (PendenciaBase & { responsavel?: Responsavel })[] }) {
   const [aberto, setAberto] = useState(false);
   return (
     <div className="rounded-lumos border border-lumos-border/60">
@@ -35,7 +35,7 @@ export default function ArquivoPendencias({ itens }: { itens: Pendencia[] }) {
                       <EtiquetaPrioridade prioridade={p.prioridade} />
                       <EtiquetaTipo tipo={p.tipo} />
                       <span className="text-[10px] uppercase tracking-wider text-lumos-text-secondary">
-                        {NOME[p.responsavel]} · concluída em {dataBR(p.concluido_em!)}
+                        {p.responsavel ? `${NOME[p.responsavel]} · ` : ''}concluída em {dataBR(p.concluido_em!)}
                       </span>
                     </span>
                   </li>

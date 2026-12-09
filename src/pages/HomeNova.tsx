@@ -15,7 +15,7 @@ import { useAdminHome } from '@/components/home/useAdminHome';
 import { useHomeLayout } from '@/components/home/useHomeLayout';
 import type { BlocoHome } from '@/components/home/catalogo';
 import PersonalizarHome from '@/components/home/PersonalizarHome';
-import PendenciasSocios from '@/components/home/PendenciasSocios';
+import PendenciasDaHome from '@/components/home/PendenciasDaHome';
 
 interface Birthday { id: string; app_user_id: string | null; full_name: string; photo_url: string | null; }
 
@@ -148,8 +148,8 @@ export default function Home() {
         </div>
       </div>
 
-      {/* Quadro dos sócios, logo abaixo do cabeçalho; para os outros não desenha nada. */}
-      <PendenciasSocios />
+      {/* Pendências, logo abaixo do cabeçalho: quadro dos sócios (Caio e Vini) ou "Minhas pendências" (os demais membros). */}
+      <PendenciasDaHome />
 
       {/* Blocos do papel (ordem e visibilidade vêm do layout da pessoa) */}
       {faixas.map((faixa, i) => {

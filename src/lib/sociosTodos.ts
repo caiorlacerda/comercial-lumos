@@ -26,6 +26,12 @@ export interface Pendencia {
 
 export type CamposEditaveis = Pick<Pendencia, 'titulo' | 'responsavel' | 'prioridade' | 'tipo' | 'prazo'>;
 
+/** O que toda pendência tem, dos sócios ou pessoal: as regras de dia, Arquivo, filtro e ordem só olham isto. */
+export type PendenciaBase = Pick<Pendencia, 'id' | 'titulo' | 'tipo' | 'prioridade' | 'prazo' | 'concluido_em' | 'created_at'>;
+/** "Minhas pendências": lista de uma pessoa só (sem responsável nem "pego por"). */
+export type CamposPessoais = Pick<Pendencia, 'titulo' | 'prioridade' | 'tipo' | 'prazo'>;
+export interface PendenciaPessoal extends PendenciaBase { dono_id: string; updated_at: string }
+
 /** As colunas do quadro, na ordem em que aparecem. */
 export const COLUNAS: Responsavel[] = ['caio', 'vini', 'ambos'];
 export const PRIORIDADES: Prioridade[] = ['alta', 'media', 'baixa'];
@@ -67,27 +73,27 @@ export function urgencia(p: Pick<Pendencia, 'prazo' | 'concluido_em'>, hoje: str
 }
 
 /** No quadro: tudo que está aberto e o que foi concluído HOJE (dia de São Paulo), riscado. Depois das 23:59 vai para o Arquivo. */
-export function visivel(p: Pendencia, agora: Date): boolean {
+export function visivel(p: Pick<PendenciaBase, 'concluido_em'>, agora: Date): boolean {
   if (!p.concluido_em) return true;
   return diaEmSaoPaulo(p.concluido_em) === diaEmSaoPaulo(agora);
 }
 
 /** Já passou do prazo de vida (14 dias desde a criação)? Só vale para concluída. */
-const passouDoPrazoDeVida = (p: Pick<Pendencia, 'created_at'>, agora: Date) =>
+const passouDoPrazoDeVida = (p: Pick<PendenciaBase, 'created_at'>, agora: Date) =>
   agora.getTime() - new Date(p.created_at).getTime() >= DIAS_ATE_APAGAR * UM_DIA;
 
 /** Concluída em um dia anterior ao de hoje: saiu do quadro e mora no Arquivo. */
-const estaArquivada = (p: Pendencia, agora: Date) => !!p.concluido_em && diaEmSaoPaulo(p.concluido_em) < diaEmSaoPaulo(agora);
+const estaArquivada = (p: Pick<PendenciaBase, 'concluido_em'>, agora: Date) => !!p.concluido_em && diaEmSaoPaulo(p.concluido_em) < diaEmSaoPaulo(agora);
 
 /** O que o Arquivo mostra: concluídas de dias anteriores que ainda não venceram, a concluída mais recente primeiro. */
-export function arquivo(itens: Pendencia[], agora: Date = new Date()): Pendencia[] {
+export function arquivo<T extends Pick<PendenciaBase, 'id' | 'concluido_em' | 'created_at'>>(itens: T[], agora: Date = new Date()): T[] {
   return itens
     .filter(p => estaArquivada(p, agora) && !passouDoPrazoDeVida(p, agora))
     .sort((a, b) => (b.concluido_em || '').localeCompare(a.concluido_em || '') || a.id.localeCompare(b.id));
 }
 
 /** Arquivadas que já passaram dos 14 dias desde a criação: podem (e devem) ser apagadas. Nunca inclui item aberto nem concluído hoje. */
-export const vencidasParaApagar = (itens: Pendencia[], agora: Date = new Date()): Pendencia[] =>
+export const vencidasParaApagar = <T extends Pick<PendenciaBase, 'id' | 'concluido_em' | 'created_at'>>(itens: T[], agora: Date = new Date()): T[] =>
   itens.filter(p => estaArquivada(p, agora) && passouDoPrazoDeVida(p, agora));
 
 /** Os cortes que a apagada manda ao banco, para ele conferir de novo (um item reaberto nesse meio-tempo não é apagado). */
@@ -106,10 +112,10 @@ export function passaNosFiltros(p: Pick<Pendencia, 'prioridade' | 'tipo' | 'praz
  * Abertas primeiro: atrasadas, depois por prioridade, depois por prazo (sem prazo por último) e, no
  * empate, na ordem em que entraram. Concluídas no fim, a mais recente primeiro.
  */
-function comparar(a: Pendencia, b: Pendencia, hoje: string): number {
+function comparar(a: PendenciaBase, b: PendenciaBase, hoje: string): number {
   if (!a.concluido_em !== !b.concluido_em) return a.concluido_em ? 1 : -1;
   if (a.concluido_em && b.concluido_em) return b.concluido_em.localeCompare(a.concluido_em);
-  const atrasada = (p: Pendencia) => (urgencia(p, hoje) === 'atrasado' ? 0 : 1);
+  const atrasada = (p: PendenciaBase) => (urgencia(p, hoje) === 'atrasado' ? 0 : 1);
   return atrasada(a) - atrasada(b)
     || PRIORIDADES.indexOf(a.prioridade) - PRIORIDADES.indexOf(b.prioridade)
     || (a.prazo || '9999-99-99').localeCompare(b.prazo || '9999-99-99')
@@ -126,7 +132,7 @@ export function quadro(itens: Pendencia[], filtros: Filtros, agora: Date = new D
   return { caio: coluna('caio'), vini: coluna('vini'), ambos: coluna('ambos') };
 }
 
-export const contarAbertas = (itens: Pendencia[]) => itens.filter(p => !p.concluido_em).length;
+export const contarAbertas = (itens: Pick<PendenciaBase, 'concluido_em'>[]) => itens.filter(p => !p.concluido_em).length;
 
 /**
  * Levar um item para outra coluna troca o responsável. Para a própria coluna, fica registrado quem
@@ -158,4 +164,42 @@ export function rotuloDoPrazo(prazo: string, hoje: string): string {
   const [a, m, d] = hoje.split('-').map(Number);
   if (prazo === hojeLocal(new Date(a, m - 1, d + 1))) return 'Amanhã';
   return prazo < hoje ? `Atrasado · ${dataCurta(prazo, hoje)}` : dataCurta(prazo, hoje);
+}
+
+// ── Minhas pendências (lista pessoal, uma pessoa só) ──────────────────
+
+/** O dia de hoje no horário de São Paulo (AAAA-MM-DD): usado para "atrasado", "hoje" e "amanhã" na lista pessoal. */
+export const hojeEmSaoPaulo = (agora: Date = new Date()): string => diaEmSaoPaulo(agora);
+
+/** Lista pessoal na tela: abertas e concluídas de hoje, já filtradas e na mesma ordem do quadro dos sócios. */
+export function listaPessoal<T extends PendenciaBase>(itens: T[], filtros: Filtros, agora: Date = new Date()): T[] {
+  const hoje = hojeEmSaoPaulo(agora);
+  return itens
+    .filter(p => visivel(p, agora) && passaNosFiltros(p, filtros, hoje))
+    .sort((a, b) => comparar(a, b, hoje));
+}
+
+/** O que gravar ao salvar a edição da lista pessoal: só o que a pessoa mudou. */
+export function camposAlteradosPessoais(original: PendenciaBase, novo: CamposPessoais): Partial<PendenciaBase> {
+  const mudou: Partial<PendenciaBase> = {};
+  const titulo = novo.titulo.trim();
+  if (titulo && titulo !== original.titulo) mudou.titulo = titulo;
+  if (novo.prioridade !== original.prioridade) mudou.prioridade = novo.prioridade;
+  if (novo.tipo !== original.tipo) mudou.tipo = novo.tipo;
+  if (novo.prazo !== original.prazo) mudou.prazo = novo.prazo;
+  return mudou;
+}
+
+/** A tabela ainda não existe no banco (migration não aplicada)? Aí a lista pessoal simplesmente não aparece. */
+export const semTabelaDePendenciasPessoais = (erro: { message?: string | null; code?: string | null } | null | undefined) =>
+  !!erro && (erro.code === '42P01' || erro.code === 'PGRST205' || /pendencias_pessoais/.test(String(erro.message || '')) && /does not exist|could not find|schema cache/i.test(String(erro.message || '')));
+
+/**
+ * O que a Home (e o número do menu) mostra: sócio (acesso === 'sim') só o quadro dos sócios; membro interno ativo que
+ * NÃO é sócio (acesso === 'nao') a lista pessoal; enquanto a checagem de acesso não termina, nada (sem piscar a lista errada).
+ */
+export function pendenciasDaHome(acesso: 'verificando' | 'nao' | 'sim', statusDoUsuario: string | null | undefined): 'socios' | 'pessoais' | null {
+  if (acesso === 'sim') return 'socios';
+  if (acesso === 'nao' && statusDoUsuario === 'ativo') return 'pessoais';
+  return null;
 }

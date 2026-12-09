@@ -1,13 +1,16 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Plus } from 'lucide-react';
 import Select from '@/components/ui/Select';
 import DatePicker from '@/components/ui/DatePicker';
 import { OPCOES_PRIORIDADE, OPCOES_TIPO } from '@/components/home/pendencias/comum';
 import { NOME, type CamposEditaveis, type Prioridade, type Responsavel, type TipoPendencia } from '@/lib/sociosTodos';
 
-/** "+ Adicionar" do topo da coluna: abre uma linha de texto; o item já nasce com o responsável da coluna. */
+/**
+ * "+ Adicionar" do topo da coluna: abre uma linha de texto; o item já nasce com o responsável da coluna.
+ * Na lista pessoal não há responsável: não passe `responsavel` (o campo vai vazio e quem recebe o ignora).
+ */
 export default function AdicionarPendencia({ responsavel, aberto, onAbrir, onFechar, onAdicionar }: {
-  responsavel: Responsavel; aberto: boolean; onAbrir: () => void; onFechar: () => void;
+  responsavel?: Responsavel; aberto: boolean; onAbrir: () => void; onFechar: () => void;
   onAdicionar: (nova: CamposEditaveis) => Promise<boolean>;
 }) {
   if (!aberto) {
@@ -15,7 +18,7 @@ export default function AdicionarPendencia({ responsavel, aberto, onAbrir, onFec
       <button
         type="button"
         onClick={onAbrir}
-        aria-label={`Adicionar em ${NOME[responsavel]}`}
+        aria-label={responsavel ? `Adicionar em ${NOME[responsavel]}` : 'Adicionar pendência'}
         className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lumos border border-dashed border-lumos-border text-xs font-bold text-lumos-text-secondary transition-colors hover:border-lumos-yellow hover:text-lumos-text-primary"
       >
         <Plus className="w-3.5 h-3.5" /> Adicionar
@@ -26,7 +29,7 @@ export default function AdicionarPendencia({ responsavel, aberto, onAbrir, onFec
 }
 
 function Formulario({ responsavel, onFechar, onAdicionar }: {
-  responsavel: Responsavel; onFechar: () => void; onAdicionar: (nova: CamposEditaveis) => Promise<boolean>;
+  responsavel?: Responsavel; onFechar: () => void; onAdicionar: (nova: CamposEditaveis) => Promise<boolean>;
 }) {
   const [titulo, setTitulo] = useState('');
   const [prioridade, setPrioridade] = useState<Prioridade>('media');
@@ -34,20 +37,23 @@ function Formulario({ responsavel, onFechar, onAdicionar }: {
   const [prazo, setPrazo] = useState<string | null>(null);
 
   const [enviando, setEnviando] = useState(false);
+  const travado = useRef(false);   // o estado só muda na próxima renderização: a trava vale já
 
   // Depois de adicionar, o formulário fecha sozinho. Se o banco recusar, ele fica aberto com o que foi digitado.
   const enviar = async (e: FormEvent) => {
     e.preventDefault();
-    const nova: CamposEditaveis = { titulo: titulo.trim(), responsavel, prioridade, tipo, prazo };
-    if (!nova.titulo || enviando) return;
+    const nova = { titulo: titulo.trim(), responsavel, prioridade, tipo, prazo } as CamposEditaveis;   // sem responsável na lista pessoal
+    if (!nova.titulo || travado.current) return;
+    travado.current = true;
     setEnviando(true);
     const ok = await onAdicionar(nova);
     if (ok) { onFechar(); return; }
+    travado.current = false;
     setEnviando(false);
   };
 
   return (
-    <form onSubmit={enviar} aria-label={`Nova pendência em ${NOME[responsavel]}`} className="space-y-1.5 rounded-lumos border border-lumos-yellow/60 p-2">
+    <form onSubmit={enviar} aria-label={responsavel ? `Nova pendência em ${NOME[responsavel]}` : 'Nova pendência'} className="space-y-1.5 rounded-lumos border border-lumos-yellow/60 p-2">
       <input
         autoFocus
         value={titulo}
