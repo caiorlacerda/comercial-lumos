@@ -169,3 +169,123 @@ test('data nova: o aviso conta quem estava confirmado para a data antiga', () =>
   assert.equal(avisoDeConfirmadosNaDataAntiga(1), 'A data mudou e 1 pessoa estava confirmada para a data antiga.');
   assert.equal(avisoDeConfirmadosNaDataAntiga(3), 'A data mudou e 3 pessoas estavam confirmadas para a data antiga.');
 });
+
+// ── dados do time (credenciamento) ────────────────────────────────────
+import { montarDadosDoTime, pessoaDoTimeDaEscala, SELECT_DADOS_DO_TIME, localSemRepetir, funcaoNoProjetoPorPessoa } from '../../src/lib/regrasDaEscala.ts';
+
+const baseTime = { nome: 'Diária 1', projeto: 'Campanha X', data: '2026-11-27', horaInicio: '08:00:00', horaFim: '18:00:00', local: 'Estúdio Central', endereco: 'Rua A, 10, São Paulo' };
+
+test('dados do time: cabeçalho, data, horário, local e uma linha numerada por pessoa', () => {
+  const msg = montarDadosDoTime({
+    ...baseTime,
+    equipe: [
+      { nome: 'Ana Souza', funcao: 'Direção', cpf: '111.222.333-44', rg: '12.345.678-9', telefone: '(11) 99999-0000', email: 'ana@x.com' },
+      { nome: 'Bruno Lima', funcao: 'Câmera', fornecedor: true, cnpj: '12.345.678/0001-90', cpf: 'NAO', rg: 'NAO', telefone: '(11) 98888-0000', email: 'bruno@y.com' },
+    ],
+  });
+  assert.equal(msg, [
+    '*Equipe – Diária 1 · Campanha X*',
+    'Data: sexta-feira, 27 de novembro de 2026',
+    'Horário: 08:00 às 18:00',
+    'Local: Estúdio Central – Rua A, 10, São Paulo',
+    '',
+    '1. Ana Souza – Direção – CPF 111.222.333-44 – RG 12.345.678-9 – Tel. (11) 99999-0000 – ana@x.com',
+    '2. Bruno Lima (fornecedor) – Câmera – CNPJ 12.345.678/0001-90 – Tel. (11) 98888-0000 – bruno@y.com',
+  ].join('\n'));
+});
+
+test('dados do time: campo vazio é omitido, sem traço no lugar', () => {
+  const msg = montarDadosDoTime({ nome: 'D', equipe: [
+    { nome: 'Ana', funcao: '  ', cpf: '', rg: null, telefone: '   ', email: 'a@x.com' },
+    { nome: 'Caio', funcao: 'Som' },
+    { nome: 'Forn', fornecedor: true, cnpj: null, telefone: '1' },
+  ] });
+  const linhas = msg.split('\n');
+  assert.equal(linhas[linhas.length - 3], '1. Ana – a@x.com');
+  assert.equal(linhas[linhas.length - 2], '2. Caio – Som');
+  assert.equal(linhas[linhas.length - 1], '3. Forn (fornecedor) – Tel. 1');
+  assert.doesNotMatch(msg, /—/);
+  assert.doesNotMatch(msg, /null|undefined/);
+});
+
+test('dados do time: sem projeto, sem local e sem hora ficam "a definir"; endereço igual ao local não repete', () => {
+  const vazio = montarDadosDoTime({ nome: 'D', equipe: [] });
+  assert.equal(vazio, '*Equipe – D*\nData: a definir\nHorário: a definir\nLocal: a definir');
+  assert.match(montarDadosDoTime({ nome: 'D', horaInicio: '20:00', horaFim: '04:00', equipe: [] }), /20:00 às 04:00 \(dia seguinte\)/);
+  assert.match(montarDadosDoTime({ nome: 'D', local: 'Praia', endereco: 'praia', equipe: [] }), /Local: Praia$/);
+});
+
+test('dados do time: pessoa da casa usa team_members e cai no app_users quando falta', () => {
+  const comTime = pessoaDoTimeDaEscala({ funcao: 'Direção', user: { full_name: 'Ana', email: 'login@x.com', phone: '111', team_members: [{ cpf: '1', rg: '2', whatsapp: '999', email: 'tm@x.com' }] } });
+  assert.deepEqual(comTime, { nome: 'Ana', funcao: 'Direção', cpf: '1', rg: '2', telefone: '999', email: 'tm@x.com' });
+  const semTime = pessoaDoTimeDaEscala({ funcao: null, user: { full_name: 'Bia', email: 'bia@x.com', phone: '222', team_members: [] } });
+  assert.deepEqual(semTime, { nome: 'Bia', funcao: '', cpf: undefined, rg: undefined, telefone: '222', email: 'bia@x.com' });
+  const parcial = pessoaDoTimeDaEscala({ user: { full_name: 'Cris', email: 'c@x.com', phone: '333', team_members: { cpf: '9', rg: null, whatsapp: '', email: '' } } });
+  assert.equal(parcial.telefone, '333');
+  assert.equal(parcial.email, 'c@x.com');
+  assert.equal(parcial.cpf, '9');
+});
+
+test('dados do time: fornecedor vira "(fornecedor)" com CNPJ, telefone e e-mail dele', () => {
+  const f = pessoaDoTimeDaEscala({ funcao: 'Drone', freela: { nome: 'Forn LTDA', cnpj: '12', telefone: '34', email: 'f@x.com' } });
+  assert.deepEqual(f, { nome: 'Forn LTDA', funcao: 'Drone', fornecedor: true, cnpj: '12', telefone: '34', email: 'f@x.com' });
+});
+
+test('dados do time: PIX, endereço, nascimento, emergência e valores nunca saem, mesmo que venham na linha', () => {
+  const linha = {
+    funcao: 'Direção',
+    user: { full_name: 'Ana', email: 'a@x.com', phone: '1',
+      team_members: [{ cpf: '1', rg: '2', whatsapp: '3', email: 'e@x.com', pix_key: 'CHAVE-PIX-SECRETA', address: 'RUA-SECRETA', birth_date: '1990-01-01', emergency_contact: 'EMERGENCIA-SECRETA' }] },
+    payment_info: 'PIX-DA-DIARIA', valor: 'R$ 9999', cache: 1234,
+  };
+  const forn = { funcao: 'X', freela: { nome: 'F', cnpj: '1', telefone: '2', email: 'f@x.com', pix: 'PIX-FORN', payment_info: 'PIX-FORN', endereco: 'RUA-FORN' } };
+  const msg = montarDadosDoTime({ ...baseTime, equipe: [pessoaDoTimeDaEscala(linha), pessoaDoTimeDaEscala(forn)] });
+  assert.doesNotMatch(msg, /SECRET|PIX|9999|1234|1990|RUA-FORN/);
+  assert.doesNotMatch(SELECT_DADOS_DO_TIME, /pix|payment|address|birth|emergency|valor|cache/i);
+});
+
+test('dados do time: local não repete o endereço (um já contém o outro, ou os dois iguais)', () => {
+  const end = 'R. João Brícola, 24 - Centro Histórico, São Paulo - SP, 01014-900';
+  // o nome do local já traz o endereço (caso real do Farol Santander)
+  assert.equal(localSemRepetir(`Farol Santander, ${end}`, end), `Farol Santander, ${end}`);
+  // o endereço é que contém o nome
+  assert.equal(localSemRepetir('Farol Santander', `Farol Santander, ${end}`), `Farol Santander, ${end}`);
+  // diferença só de acento, caixa e pontuação
+  assert.equal(localSemRepetir('Rua A, 10', 'rua a - 10'), 'Rua A, 10');
+  // distintos: "nome – endereço"
+  assert.equal(localSemRepetir('Estúdio Central', 'Rua A, 10'), 'Estúdio Central – Rua A, 10');
+  // só um dos dois
+  assert.equal(localSemRepetir('Praia', null), 'Praia');
+  assert.equal(localSemRepetir('', 'Rua B'), 'Rua B');
+  assert.equal(localSemRepetir(' ', ' '), '');
+  const end2 = 'R. João Brícola, 24 - Centro, 01014-900';
+  const msg = montarDadosDoTime({ nome: 'D', local: `Farol Santander, ${end2}`, endereco: end2, equipe: [] });
+  assert.equal(msg.match(/João Brícola/g).length, 1);
+});
+
+test('dados do time: título mostra uma vez só quando a diária tem o nome do projeto', () => {
+  assert.match(montarDadosDoTime({ nome: 'PB Conecta', projeto: 'PB Conecta', equipe: [] }), /^\*Equipe – PB Conecta\*\n/);
+  assert.match(montarDadosDoTime({ nome: '  pb   conecta ', projeto: 'PB CONECTA', equipe: [] }), /^\*Equipe – pb   conecta\*\n|^\*Equipe – pb conecta\*\n/);
+  assert.match(montarDadosDoTime({ nome: 'Diária 1', projeto: 'PB Conecta', equipe: [] }), /^\*Equipe – Diária 1 · PB Conecta\*\n/);
+});
+
+test('dados do time: função cai para a do projeto e depois para o cargo; fornecedor sem função fica sem', () => {
+  const doProjeto = funcaoNoProjetoPorPessoa([
+    { user_id: 'u1', funcao: 'Diretor de fotografia' }, { user_id: 'u2', funcao: '  ' }, { freela_id: 'f1', funcao: 'Drone' }, { user_id: 'u1', funcao: 'Outra' },
+  ]);
+  assert.equal(doProjeto.get('user:u1'), 'Diretor de fotografia');
+  assert.equal(doProjeto.has('user:u2'), false);
+  const tm = (role_title) => [{ cpf: '1', role_title }];
+  // 1) função da diária ganha de tudo
+  assert.equal(pessoaDoTimeDaEscala({ funcao: 'Câmera', user: { id: 'u1', full_name: 'A', job_title: 'Cargo', team_members: tm('Cargo TM') } }, doProjeto).funcao, 'Câmera');
+  // 2) sem função na diária: a do projeto
+  assert.equal(pessoaDoTimeDaEscala({ funcao: '', user: { id: 'u1', full_name: 'A', job_title: 'Cargo', team_members: tm('Cargo TM') } }, doProjeto).funcao, 'Diretor de fotografia');
+  // 3) sem projeto: role_title do team_members, depois job_title do app_users
+  assert.equal(pessoaDoTimeDaEscala({ funcao: null, user: { id: 'u2', full_name: 'B', job_title: 'Cargo', team_members: tm('Cargo TM') } }, doProjeto).funcao, 'Cargo TM');
+  assert.equal(pessoaDoTimeDaEscala({ funcao: null, user: { id: 'u2', full_name: 'B', job_title: 'Cargo', team_members: tm(' ') } }, doProjeto).funcao, 'Cargo');
+  assert.equal(pessoaDoTimeDaEscala({ funcao: null, user: { id: 'u3', full_name: 'C', team_members: [] } }).funcao, '');
+  // fornecedor: diária, depois projeto; nunca cargo
+  assert.equal(pessoaDoTimeDaEscala({ funcao: null, freela: { id: 'f1', nome: 'F' } }, doProjeto).funcao, 'Drone');
+  assert.equal(pessoaDoTimeDaEscala({ funcao: null, freela: { id: 'f2', nome: 'G' } }, doProjeto).funcao, '');
+  assert.equal(montarDadosDoTime({ nome: 'D', equipe: [pessoaDoTimeDaEscala({ funcao: null, freela: { id: 'f2', nome: 'G', telefone: '9' } }, doProjeto)] }).split('\n').pop(), '1. G (fornecedor) – Tel. 9');
+});

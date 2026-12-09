@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { CheckCircle, XCircle, AlertTriangle, Info, X } from 'lucide-react';
 import { useVisualNovo } from '@/lib/visualNovo';
 
@@ -73,23 +74,27 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="fixed z-[200] flex flex-col gap-2 items-center pointer-events-none bottom-20 left-1/2 -translate-x-1/2 w-full max-w-sm px-4 lg:top-6 lg:bottom-auto lg:left-1/2 lg:-translate-x-1/2">
-        {toasts.map(toast => (
-          <div
-            key={toast.id}
-            className={`flex items-center gap-3 px-4 py-3 rounded-lumos shadow-2xl text-sm font-semibold w-full pointer-events-auto animate-in fade-in slide-in-from-bottom-4 lg:slide-in-from-top-4 duration-300 ${visualNovo ? STYLES_NOVO[toast.type] : STYLES[toast.type]}`}
-          >
-            {visualNovo ? <span className={`flex-shrink-0 ${ICON_COR_NOVO[toast.type]}`}>{ICONS[toast.type]}</span> : ICONS[toast.type]}
-            <span className="flex-1">{toast.message}</span>
-            <button
-              onClick={() => remove(toast.id)}
-              className="opacity-70 hover:opacity-100 transition-opacity ml-1"
+      {/* Portal direto no <body>: nenhum pai com transform/filter/z-index segura o aviso atrás do fundo escuro das janelas. */}
+      {createPortal(
+        <div className="fixed z-[10000] flex flex-col gap-2 items-center pointer-events-none bottom-20 left-1/2 -translate-x-1/2 w-full max-w-sm px-4 lg:top-6 lg:bottom-auto lg:left-1/2 lg:-translate-x-1/2">
+          {toasts.map(toast => (
+            <div
+              key={toast.id}
+              className={`flex items-center gap-3 px-4 py-3 rounded-lumos shadow-2xl text-sm font-semibold w-full pointer-events-auto animate-in fade-in slide-in-from-bottom-4 lg:slide-in-from-top-4 duration-300 ${visualNovo ? STYLES_NOVO[toast.type] : STYLES[toast.type]}`}
             >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        ))}
-      </div>
+              {visualNovo ? <span className={`flex-shrink-0 ${ICON_COR_NOVO[toast.type]}`}>{ICONS[toast.type]}</span> : ICONS[toast.type]}
+              <span className="flex-1">{toast.message}</span>
+              <button
+                onClick={() => remove(toast.id)}
+                className="opacity-70 hover:opacity-100 transition-opacity ml-1"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>,
+        document.body,
+      )}
     </ToastContext.Provider>
   );
 }

@@ -13,7 +13,7 @@ import { previsaoParaDiaria, type PrevisaoDia } from '@/lib/weather';
 import { duracaoDaDiaria, horarioInvalido, textoDoHorario } from '@/lib/horarioDiaria';
 import { consultaDeClima, type Local } from '@/lib/locais';
 import { DATA_MAXIMA, DATA_MINIMA, anoDaDiariaInvalido, avisoDoAno } from '@/lib/dataDaDiaria';
-import { linkDoMapa, montarMensagemDaDiaria, mostraConfirmacao, resumoDeConfirmacao, camposDaConfirmacao, avisoDeConfirmadosNaDataAntiga } from '@/lib/regrasDaEscala';
+import { SELECT_DADOS_DO_TIME, linkDoMapa, funcaoNoProjetoPorPessoa, montarDadosDoTime, montarMensagemDaDiaria, mostraConfirmacao, pessoaDoTimeDaEscala, resumoDeConfirmacao, camposDaConfirmacao, avisoDeConfirmadosNaDataAntiga } from '@/lib/regrasDaEscala';
 import { levarDiariaAoCalendario } from '@/lib/calendarioDaDiaria';
 import { excluirDiaria } from '@/lib/excluirDiaria';
 import SeletorDeProjetoDaDiaria from '@/components/producao/SeletorDeProjetoDaDiaria';
@@ -75,7 +75,9 @@ const ROTULO = 'text-[10px] font-black text-lumos-text-secondary uppercase track
 const ATALHO = 'inline-flex items-center gap-1.5 h-8 px-3 rounded-lumos border border-lumos-border text-[11px] font-bold text-lumos-text-primary hover:border-lumos-yellow/60 transition-colors';
 
 export default function DiariaModal({ projectId: projetoDeFora, diariaId, inicial, canManage, mostrarProjeto, escolherProjeto, onClose, onMudou }: Props) {
-  const { profile } = useAuth();
+  const { profile, isAdmin, can } = useAuth();
+  const podeCopiarDadosDoTime = isAdmin || can('equipe_dados');
+  const [copiandoDados, setCopiandoDados] = useState(false);
   const toast = useToast();
   const navigate = useNavigate();
   // O projeto vem de fora (aba do projeto) ou é escolhido aqui (diária nova aberta pela Agenda).
@@ -192,6 +194,42 @@ export default function DiariaModal({ projectId: projetoDeFora, diariaId, inicia
       toast.success(sujo ? 'Mensagem copiada com os dados salvos. As alterações ainda não salvas ficaram de fora.' : 'Mensagem copiada. É só colar no WhatsApp ✓');
     } catch {
       toast.error('Não consegui copiar a mensagem neste navegador.');
+    }
+  };
+
+  // ── dados de credenciamento do time, para mandar ao cliente (só quem vê os dados da equipe) ──
+  // Busca a escala SALVA (a equipe é salva na hora) com o select embutido; nada de PIX, endereço ou valores.
+  const copiarDadosDoTime = async () => {
+    if (!id || !salvo || !podeCopiarDadosDoTime || copiandoDados) return;
+    setCopiandoDados(true);
+    try {
+      const [escala, doProjeto] = await Promise.all([
+        supabase.from('diaria_members').select(SELECT_DADOS_DO_TIME).eq('diaria_id', id),
+        // Função de quem está sem função na diária: a da pessoa no projeto. Se esta busca falhar, segue sem ela.
+        projectId ? supabase.from('project_members').select('user_id, freela_id, funcao').eq('project_id', projectId) : Promise.resolve({ data: [] as any[] }),
+      ]);
+      if (escala.error) { toast.error(`Não consegui buscar os dados do time: ${escala.error.message}`); return; }
+      const funcoesNoProjeto = funcaoNoProjetoPorPessoa(((doProjeto.data as any[]) || []));
+      const pessoas = ((escala.data as any[]) || []).map(m => pessoaDoTimeDaEscala(m, funcoesNoProjeto))
+        .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+      if (pessoas.length === 0) { toast.error('Não há ninguém escalado nesta diária.'); return; }
+      const endereco = salvo.local_id && local?.id === salvo.local_id ? local.endereco : null;
+      const texto = montarDadosDoTime({
+        nome: salvo.nome || 'Diária', projeto: projeto.nome, data: salvo.data,
+        horaInicio: salvo.hora_inicio, horaFim: salvo.hora_fim, local: salvo.local, endereco,
+        equipe: pessoas,
+      });
+      try {
+        await navigator.clipboard.writeText(texto);
+      } catch {
+        toast.error('Não consegui copiar neste navegador. Libere o acesso à área de transferência e tente de novo.');
+        return;
+      }
+      toast.success('Dados do time copiados ✓');
+    } catch (e: any) {
+      toast.error(`Não consegui copiar os dados do time: ${e?.message || 'erro inesperado'}`);
+    } finally {
+      setCopiandoDados(false);
     }
   };
 
@@ -512,14 +550,22 @@ export default function DiariaModal({ projectId: projetoDeFora, diariaId, inicia
             {/* ── Equipe ── */}
             {/* No celular, numa diária que já existe, a equipe vem primeiro (é o que mais se consulta). */}
             <div className={clsx('min-w-0 rounded-lumos border border-lumos-border p-3 space-y-2', id && 'max-md:order-first')}>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-x-3 gap-y-1 flex-wrap">
                 <p className={clsx(ROTULO, 'flex items-center gap-1.5')}><Users2 className="w-3.5 h-3.5" /> Equipe da diária{total > 0 && ` · ${total}`}</p>
-                {canManage && !escalaIndisponivel && (
-                  <button type="button" onClick={() => setAdicionando(a => !a)}
-                    className="ml-auto inline-flex items-center gap-1 text-[11px] font-black text-lumos-yellow hover:underline">
-                    {adicionando ? <><X className="w-3 h-3" /> Fechar busca</> : <><UserPlus className="w-3 h-3" /> Adicionar</>}
-                  </button>
-                )}
+                <div className="ml-auto flex items-center gap-3">
+                  {id && total > 0 && podeCopiarDadosDoTime && (
+                    <button type="button" onClick={copiarDadosDoTime} disabled={copiandoDados}
+                      className="inline-flex items-center gap-1 text-[11px] font-black text-lumos-yellow hover:underline disabled:opacity-60">
+                      {copiandoDados ? <Loader2 className="w-3 h-3 animate-spin" /> : <Copy className="w-3 h-3" />} Copiar dados do time
+                    </button>
+                  )}
+                  {canManage && !escalaIndisponivel && (
+                    <button type="button" onClick={() => setAdicionando(a => !a)}
+                      className="inline-flex items-center gap-1 text-[11px] font-black text-lumos-yellow hover:underline">
+                      {adicionando ? <><X className="w-3 h-3" /> Fechar busca</> : <><UserPlus className="w-3 h-3" /> Adicionar</>}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {comConfirmacao && total > 0 && (
