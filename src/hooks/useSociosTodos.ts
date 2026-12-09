@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import {
-  camposAlterados, camposAoMover, contarAbertas,
+  camposAlterados, camposAoMover, contarAbertas, cortesDaLimpeza, vencidasParaApagar,
   type Apelido, type CamposEditaveis, type Pendencia, type Responsavel,
 } from '@/lib/sociosTodos';
 
@@ -49,6 +49,28 @@ async function ler(dono: string): Promise<void> {
   if (itens.error) { definir({ acesso: 'sim', eu: minha.apelido, socios, falhou: true }); return; }
   if (v !== versao) { await ler(dono); return; }
   definir({ acesso: 'sim', eu: minha.apelido, socios, itens: (itens.data || []) as Pendencia[], falhou: false });
+  void apagarVencidas(dono);
+}
+
+/**
+ * Concluída de dia anterior (Arquivo) com mais de 14 dias desde a CRIAÇÃO é apagada de vez. Roda quando um dos
+ * sócios abre o quadro, sem job no banco. O banco confere os cortes de novo: item aberto (ou reaberto no meio
+ * tempo) e item concluído hoje nunca entram.
+ */
+async function apagarVencidas(dono: string) {
+  const agora = new Date();
+  const ids = vencidasParaApagar(estado.itens || [], agora).map(p => p.id);
+  if (!ids.length) return;
+  const { criadasAntesDe, concluidasAntesDe } = cortesDaLimpeza(agora);
+  const { data, error } = await supabase.from('socios_todos').delete()
+    .in('id', ids)
+    .not('concluido_em', 'is', null)
+    .lt('concluido_em', concluidasAntesDe)
+    .lt('created_at', criadasAntesDe)
+    .select('id');
+  if (error || estado.dono !== dono) return;
+  const apagados = new Set((data || []).map(r => (r as { id: string }).id));
+  if (apagados.size) definir({ itens: (estado.itens || []).filter(p => !apagados.has(p.id)) });
 }
 
 function recarregarPendencias(): Promise<void> {

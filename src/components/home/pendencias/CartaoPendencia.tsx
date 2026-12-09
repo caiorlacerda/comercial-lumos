@@ -1,5 +1,5 @@
 import { useDraggable } from '@dnd-kit/core';
-import { ArrowRight, Check } from 'lucide-react';
+import { ArrowRight, Check, Trash2 } from 'lucide-react';
 import { clsx } from 'clsx';
 import ActionMenu from '@/components/ui/ActionMenu';
 import { EtiquetaPrioridade, EtiquetaTipo } from '@/components/home/pendencias/comum';
@@ -30,9 +30,9 @@ export function CorpoDoCartao({ p, hoje }: { p: Pendencia; hoje: string }) {
   );
 }
 
-export default function CartaoPendencia({ p, hoje, arrastavel, onAbrir, onConcluir, onMover }: {
+export default function CartaoPendencia({ p, hoje, arrastavel, onAbrir, onConcluir, onMover, onExcluir }: {
   p: Pendencia; hoje: string; arrastavel: boolean;
-  onAbrir: () => void; onConcluir: () => void; onMover: (destino: Responsavel) => void;
+  onAbrir: () => void; onConcluir: () => void; onMover: (destino: Responsavel) => void; onExcluir: () => void;
 }) {
   const feito = !!p.concluido_em;
   const pode = arrastavel && !feito;
@@ -80,18 +80,19 @@ export default function CartaoPendencia({ p, hoje, arrastavel, onAbrir, onConclu
         <CorpoDoCartao p={p} hoje={hoje} />
       </button>
 
-      {!feito && (
-        <div className="flex-shrink-0">
-          <ActionMenu
-            label="Mover para…"
-            items={COLUNAS.filter(c => c !== p.responsavel).map(c => ({
+      <div className="flex-shrink-0">
+        <ActionMenu
+          label="Mais ações"
+          items={[
+            ...(feito ? [] : COLUNAS.filter(c => c !== p.responsavel).map(c => ({
               label: `Mover para ${NOME[c]}`,
               icon: <ArrowRight />,
               onClick: () => onMover(c),
-            }))}
-          />
-        </div>
-      )}
+            }))),
+            { label: 'Excluir', icon: <Trash2 />, danger: true, onClick: onExcluir },
+          ]}
+        />
+      </div>
     </li>
   );
 }

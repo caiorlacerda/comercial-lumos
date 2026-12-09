@@ -33,15 +33,17 @@ function Formulario({ responsavel, onFechar, onAdicionar }: {
   const [tipo, setTipo] = useState<TipoPendencia>('fazer');
   const [prazo, setPrazo] = useState<string | null>(null);
 
+  const [enviando, setEnviando] = useState(false);
+
+  // Depois de adicionar, o formulário fecha sozinho. Se o banco recusar, ele fica aberto com o que foi digitado.
   const enviar = async (e: FormEvent) => {
     e.preventDefault();
     const nova: CamposEditaveis = { titulo: titulo.trim(), responsavel, prioridade, tipo, prazo };
-    if (!nova.titulo) return;
-    // Limpa na hora, para dar para emendar o próximo; se o banco recusar, o que foi digitado volta.
-    setTitulo(''); setPrioridade('media'); setTipo('fazer'); setPrazo(null);
-    if (await onAdicionar(nova)) return;
-    setTitulo(atual => atual || nova.titulo);
-    setPrioridade(nova.prioridade); setTipo(nova.tipo); setPrazo(nova.prazo);
+    if (!nova.titulo || enviando) return;
+    setEnviando(true);
+    const ok = await onAdicionar(nova);
+    if (ok) { onFechar(); return; }
+    setEnviando(false);
   };
 
   return (
@@ -69,7 +71,7 @@ function Formulario({ responsavel, onFechar, onAdicionar }: {
       </div>
       <div className="flex justify-end gap-1.5">
         <button type="button" onClick={onFechar} className="btn-secondary h-8 !px-3 !py-0 text-xs">Fechar</button>
-        <button type="submit" disabled={!titulo.trim()} className="btn-primary h-8 !px-3 !py-0 text-xs">Adicionar</button>
+        <button type="submit" disabled={!titulo.trim() || enviando} className="btn-primary h-8 !px-3 !py-0 text-xs">Adicionar</button>
       </div>
     </form>
   );

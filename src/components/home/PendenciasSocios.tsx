@@ -11,11 +11,12 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { recarregarSeAntiga, useSociosTodos } from '@/hooks/useSociosTodos';
 import AdicionarPendencia from '@/components/home/pendencias/AdicionarPendencia';
 import CartaoPendencia, { CorpoDoCartao } from '@/components/home/pendencias/CartaoPendencia';
+import ArquivoPendencias from '@/components/home/pendencias/ArquivoPendencias';
 import ColunaPendencias from '@/components/home/pendencias/ColunaPendencias';
 import EditarPendencia from '@/components/home/pendencias/EditarPendencia';
 import { COR_PRIORIDADE, TIPOS } from '@/components/home/pendencias/comum';
 import {
-  COLUNAS, NOME, PRIORIDADES, ROTULO_PRIORIDADE, ROTULO_TIPO, SEM_FILTRO,
+  COLUNAS, NOME, PRIORIDADES, arquivo as arquivadas, ROTULO_PRIORIDADE, ROTULO_TIPO, SEM_FILTRO,
   contarAbertas, hojeLocal, passaNosFiltros, quadro,
   type Apelido, type CamposEditaveis, type Filtros, type Pendencia, type Prioridade, type Responsavel,
 } from '@/lib/sociosTodos';
@@ -202,6 +203,7 @@ function Quadro({ lista, eu }: { lista: Lista; eu: Apelido }) {
                         onAbrir={() => setEditando(p)}
                         onConcluir={() => void avisarSeFalhar(lista.concluir(p.id, !p.concluido_em))}
                         onMover={destino => void avisarSeFalhar(lista.mover(p.id, destino))}
+                        onExcluir={() => void excluir(p)}
                       />
                     ))}
                   </ColunaPendencias>
@@ -221,6 +223,7 @@ function Quadro({ lista, eu }: { lista: Lista; eu: Apelido }) {
                 document.body,
               )}
             </DndContext>
+            <ArquivoPendencias itens={arquivadas(lista.itens || [])} />
           </>
         )}
       </BlocoCartao>
