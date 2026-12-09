@@ -171,7 +171,7 @@ test('data nova: o aviso conta quem estava confirmado para a data antiga', () =>
 });
 
 // ── dados do time (credenciamento) ────────────────────────────────────
-import { montarDadosDoTime, pessoaDoTimeDaEscala, SELECT_DADOS_DO_TIME, localSemRepetir, funcaoNoProjetoPorPessoa } from '../../src/lib/regrasDaEscala.ts';
+import { montarDadosDoTime, pessoaDoTimeDaEscala, SELECT_DADOS_DO_TIME, localSemRepetir, funcaoNoProjetoPorPessoa, PRESETS_DE_DADOS_DO_TIME } from '../../src/lib/regrasDaEscala.ts';
 
 const baseTime = { nome: 'Diária 1', projeto: 'Campanha X', data: '2026-11-27', horaInicio: '08:00:00', horaFim: '18:00:00', local: 'Estúdio Central', endereco: 'Rua A, 10, São Paulo' };
 
@@ -288,4 +288,53 @@ test('dados do time: função cai para a do projeto e depois para o cargo; forne
   assert.equal(pessoaDoTimeDaEscala({ funcao: null, freela: { id: 'f1', nome: 'F' } }, doProjeto).funcao, 'Drone');
   assert.equal(pessoaDoTimeDaEscala({ funcao: null, freela: { id: 'f2', nome: 'G' } }, doProjeto).funcao, '');
   assert.equal(montarDadosDoTime({ nome: 'D', equipe: [pessoaDoTimeDaEscala({ funcao: null, freela: { id: 'f2', nome: 'G', telefone: '9' } }, doProjeto)] }).split('\n').pop(), '1. G (fornecedor) – Tel. 9');
+});
+
+// ── presets do menu "Copiar dados do time" ────────────────────────────
+const timePreset = {
+  nome: 'Diária 1', projeto: 'Campanha X', data: '2026-11-27', horaInicio: '08:00', horaFim: '18:00', local: 'Estúdio', endereco: null,
+  equipe: [
+    { nome: 'Ana Souza', funcao: 'Direção', cpf: '111', rg: '222', telefone: '9999', email: 'ana@x.com' },
+    { nome: 'Bruno', funcao: 'Câmera', cpf: '333', rg: '', telefone: '', email: '' },
+    { nome: 'Forn LTDA', funcao: 'Drone', fornecedor: true, cnpj: '55', cpf: 'NAO', rg: 'NAO', telefone: '8888', email: 'f@x.com' },
+    { nome: 'Sem Nada' },
+  ],
+};
+const cabecalho = '*Equipe – Diária 1 · Campanha X*\nData: sexta-feira, 27 de novembro de 2026\nHorário: 08:00 às 18:00\nLocal: Estúdio\n';
+const pessoasDe = (preset) => montarDadosDoTime(timePreset, preset).split('\n').slice(5);
+
+test('preset completo é o padrão e não muda o formato atual', () => {
+  assert.equal(montarDadosDoTime(timePreset), montarDadosDoTime(timePreset, 'completo'));
+  assert.deepEqual(pessoasDe(undefined), [
+    '1. Ana Souza – Direção – CPF 111 – RG 222 – Tel. 9999 – ana@x.com',
+    '2. Bruno – Câmera – CPF 333',
+    '3. Forn LTDA (fornecedor) – Drone – CNPJ 55 – Tel. 8888 – f@x.com',
+    '4. Sem Nada',
+  ]);
+});
+
+test('Nome + CPF: só nome e CPF (sem função, telefone nem e-mail)', () => {
+  assert.deepEqual(pessoasDe('nome_cpf'), ['1. Ana Souza – CPF 111', '2. Bruno – CPF 333', '3. Forn LTDA (fornecedor) – CNPJ 55', '4. Sem Nada']);
+});
+
+test('Nome + E-mail + CPF: nessa ordem, vazio pulado', () => {
+  assert.deepEqual(pessoasDe('nome_email_cpf'), ['1. Ana Souza – ana@x.com – CPF 111', '2. Bruno – CPF 333', '3. Forn LTDA (fornecedor) – f@x.com – CNPJ 55', '4. Sem Nada']);
+});
+
+test('Nome + E-mail + CPF + RG: RG só para quem tem; fornecedor sem RG', () => {
+  assert.deepEqual(pessoasDe('nome_email_cpf_rg'), ['1. Ana Souza – ana@x.com – CPF 111 – RG 222', '2. Bruno – CPF 333', '3. Forn LTDA (fornecedor) – f@x.com – CNPJ 55', '4. Sem Nada']);
+});
+
+test('Nome + CPF + RG: fornecedor com CNPJ e sem RG', () => {
+  assert.deepEqual(pessoasDe('nome_cpf_rg'), ['1. Ana Souza – CPF 111 – RG 222', '2. Bruno – CPF 333', '3. Forn LTDA (fornecedor) – CNPJ 55', '4. Sem Nada']);
+});
+
+test('presets parciais mantêm o cabeçalho e a numeração, e nunca imprimem campo em branco', () => {
+  for (const { id } of PRESETS_DE_DADOS_DO_TIME) {
+    const msg = montarDadosDoTime(timePreset, id);
+    assert.ok(msg.startsWith(cabecalho + '\n'), id);
+    assert.doesNotMatch(msg, /undefined|null|—| – $| –  –|CPF $|RG $|CNPJ $/m, id);
+    if (id !== 'completo') assert.doesNotMatch(msg, /Direção|Câmera|Drone|9999|8888/, id);
+  }
+  assert.deepEqual(PRESETS_DE_DADOS_DO_TIME.map(p => p.label), ['Completo', 'Nome + CPF', 'Nome + E-mail + CPF', 'Nome + E-mail + CPF + RG', 'Nome + CPF + RG']);
 });

@@ -253,8 +253,22 @@ export function localSemRepetir(local?: string | null, endereco?: string | null)
   return `${l} – ${e}`;
 }
 
-/** Texto puro para colar no WhatsApp ou e-mail do cliente. Campo vazio é omitido. */
-export function montarDadosDoTime(d: DadosDoTime): string {
+export type CampoDoTime = 'funcao' | 'cpf' | 'rg' | 'telefone' | 'email';
+
+/** O que cada opção do menu "Copiar dados do time" leva por pessoa, na ordem em que aparece. O nome vai sempre primeiro. */
+export const PRESETS_DE_DADOS_DO_TIME = [
+  { id: 'completo', label: 'Completo', campos: ['funcao', 'cpf', 'rg', 'telefone', 'email'] },
+  { id: 'nome_cpf', label: 'Nome + CPF', campos: ['cpf'] },
+  { id: 'nome_email_cpf', label: 'Nome + E-mail + CPF', campos: ['email', 'cpf'] },
+  { id: 'nome_email_cpf_rg', label: 'Nome + E-mail + CPF + RG', campos: ['email', 'cpf', 'rg'] },
+  { id: 'nome_cpf_rg', label: 'Nome + CPF + RG', campos: ['cpf', 'rg'] },
+] as const satisfies readonly { id: string; label: string; campos: readonly CampoDoTime[] }[];
+
+export type PresetDeDadosDoTime = typeof PRESETS_DE_DADOS_DO_TIME[number]['id'];
+
+/** Texto puro para colar no WhatsApp ou e-mail do cliente. Campo vazio é omitido. `preset` escolhe os campos por pessoa (padrão: completo). */
+export function montarDadosDoTime(d: DadosDoTime, preset: PresetDeDadosDoTime = 'completo'): string {
+  const campos: readonly CampoDoTime[] = (PRESETS_DE_DADOS_DO_TIME.find(x => x.id === preset) ?? PRESETS_DE_DADOS_DO_TIME[0]).campos;
   const data = d.data
     ? new Date(d.data + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
     : 'a definir';
@@ -277,11 +291,13 @@ export function montarDadosDoTime(d: DadosDoTime): string {
   d.equipe.forEach((p, i) => {
     const partes = [`${limpo(p.nome) || 'Sem nome'}${p.fornecedor ? ' (fornecedor)' : ''}`];
     const campo = (rotulo: string, valor?: string | null) => { if (limpo(valor)) partes.push(`${rotulo}${limpo(valor)}`); };
-    if (limpo(p.funcao)) partes.push(limpo(p.funcao));
-    if (p.fornecedor) campo('CNPJ ', p.cnpj);
-    else { campo('CPF ', p.cpf); campo('RG ', p.rg); }
-    campo('Tel. ', p.telefone);
-    campo('', p.email);
+    for (const c of campos) {
+      if (c === 'funcao') campo('', p.funcao);
+      else if (c === 'cpf') { if (p.fornecedor) campo('CNPJ ', p.cnpj); else campo('CPF ', p.cpf); }   // fornecedor: CNPJ no lugar do CPF
+      else if (c === 'rg') { if (!p.fornecedor) campo('RG ', p.rg); }                                   // RG não se aplica a fornecedor
+      else if (c === 'telefone') campo('Tel. ', p.telefone);
+      else campo('', p.email);
+    }
     linhas.push(`${i + 1}. ${partes.join(' – ')}`);
   });
   return linhas.join('\n').trimEnd();

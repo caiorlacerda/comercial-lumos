@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CalendarCheck, Clapperboard, CloudRain, Copy, ExternalLink, FolderOpen, Loader2, MapPin, MessageCircle, Trash2, UserPlus, Users2, X } from 'lucide-react';
+import { CalendarCheck, Clapperboard, CloudRain, ChevronDown, Copy, ExternalLink, FolderOpen, Loader2, MapPin, MessageCircle, Trash2, UserPlus, Users2, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { supabase } from '@/lib/supabase';
 import { hojeLocalISO } from '@/lib/dataSemHora';
@@ -13,7 +13,7 @@ import { previsaoParaDiaria, type PrevisaoDia } from '@/lib/weather';
 import { duracaoDaDiaria, horarioInvalido, textoDoHorario } from '@/lib/horarioDiaria';
 import { consultaDeClima, type Local } from '@/lib/locais';
 import { DATA_MAXIMA, DATA_MINIMA, anoDaDiariaInvalido, avisoDoAno } from '@/lib/dataDaDiaria';
-import { SELECT_DADOS_DO_TIME, linkDoMapa, funcaoNoProjetoPorPessoa, montarDadosDoTime, montarMensagemDaDiaria, mostraConfirmacao, pessoaDoTimeDaEscala, resumoDeConfirmacao, camposDaConfirmacao, avisoDeConfirmadosNaDataAntiga } from '@/lib/regrasDaEscala';
+import { PRESETS_DE_DADOS_DO_TIME, SELECT_DADOS_DO_TIME, linkDoMapa, funcaoNoProjetoPorPessoa, montarDadosDoTime, montarMensagemDaDiaria, type PresetDeDadosDoTime, mostraConfirmacao, pessoaDoTimeDaEscala, resumoDeConfirmacao, camposDaConfirmacao, avisoDeConfirmadosNaDataAntiga } from '@/lib/regrasDaEscala';
 import { levarDiariaAoCalendario } from '@/lib/calendarioDaDiaria';
 import { excluirDiaria } from '@/lib/excluirDiaria';
 import SeletorDeProjetoDaDiaria from '@/components/producao/SeletorDeProjetoDaDiaria';
@@ -78,6 +78,17 @@ export default function DiariaModal({ projectId: projetoDeFora, diariaId, inicia
   const { profile, isAdmin, can } = useAuth();
   const podeCopiarDadosDoTime = isAdmin || can('equipe_dados');
   const [copiandoDados, setCopiandoDados] = useState(false);
+  const [menuDeDados, setMenuDeDados] = useState(false);
+  const menuDeDadosRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menuDeDados) return;
+    const fora = (e: MouseEvent | TouchEvent) => { if (!menuDeDadosRef.current?.contains(e.target as Node)) setMenuDeDados(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setMenuDeDados(false); } };
+    document.addEventListener('mousedown', fora);
+    document.addEventListener('touchstart', fora);
+    document.addEventListener('keydown', esc, true);
+    return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('touchstart', fora); document.removeEventListener('keydown', esc, true); };
+  }, [menuDeDados]);
   const toast = useToast();
   const navigate = useNavigate();
   // O projeto vem de fora (aba do projeto) ou é escolhido aqui (diária nova aberta pela Agenda).
@@ -199,7 +210,8 @@ export default function DiariaModal({ projectId: projetoDeFora, diariaId, inicia
 
   // ── dados de credenciamento do time, para mandar ao cliente (só quem vê os dados da equipe) ──
   // Busca a escala SALVA (a equipe é salva na hora) com o select embutido; nada de PIX, endereço ou valores.
-  const copiarDadosDoTime = async () => {
+  const copiarDadosDoTime = async (preset: PresetDeDadosDoTime = 'completo') => {
+    setMenuDeDados(false);
     if (!id || !salvo || !podeCopiarDadosDoTime || copiandoDados) return;
     setCopiandoDados(true);
     try {
@@ -218,7 +230,7 @@ export default function DiariaModal({ projectId: projetoDeFora, diariaId, inicia
         nome: salvo.nome || 'Diária', projeto: projeto.nome, data: salvo.data,
         horaInicio: salvo.hora_inicio, horaFim: salvo.hora_fim, local: salvo.local, endereco,
         equipe: pessoas,
-      });
+      }, preset);
       try {
         await navigator.clipboard.writeText(texto);
       } catch {
@@ -554,10 +566,23 @@ export default function DiariaModal({ projectId: projetoDeFora, diariaId, inicia
                 <p className={clsx(ROTULO, 'flex items-center gap-1.5')}><Users2 className="w-3.5 h-3.5" /> Equipe da diária{total > 0 && ` · ${total}`}</p>
                 <div className="ml-auto flex items-center gap-3">
                   {id && total > 0 && podeCopiarDadosDoTime && (
-                    <button type="button" onClick={copiarDadosDoTime} disabled={copiandoDados}
-                      className="inline-flex items-center gap-1 text-[11px] font-black text-lumos-yellow hover:underline disabled:opacity-60">
-                      {copiandoDados ? <Loader2 className="w-3 h-3 animate-spin" /> : <Copy className="w-3 h-3" />} Copiar dados do time
-                    </button>
+<div ref={menuDeDadosRef} className="relative">
+                      <button type="button" onClick={() => setMenuDeDados(a => !a)} disabled={copiandoDados} aria-haspopup="menu" aria-expanded={menuDeDados}
+                        className="inline-flex items-center gap-1 text-[11px] font-black text-lumos-yellow hover:underline disabled:opacity-60">
+                        {copiandoDados ? <Loader2 className="w-3 h-3 animate-spin" /> : <Copy className="w-3 h-3" />} Copiar dados do time
+                        <ChevronDown className={clsx('w-3 h-3 transition-transform', menuDeDados && 'rotate-180')} />
+                      </button>
+                      {menuDeDados && (
+                        <div role="menu" className="absolute right-0 top-full mt-1 z-30 min-w-[13rem] rounded-lumos border border-lumos-border bg-lumos-surface shadow-2xl py-1">
+                          {PRESETS_DE_DADOS_DO_TIME.map(o => (
+                            <button key={o.id} type="button" role="menuitem" onClick={() => copiarDadosDoTime(o.id)}
+                              className="block w-full text-left px-3 py-2 text-[12px] font-bold text-lumos-text-primary hover:bg-lumos-text-secondary/10">
+                              {o.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   )}
                   {canManage && !escalaIndisponivel && (
                     <button type="button" onClick={() => setAdicionando(a => !a)}
