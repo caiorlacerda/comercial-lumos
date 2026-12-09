@@ -151,3 +151,12 @@ export function moverItem<T>(lista: T[], de: number, para: number): T[] {
 
 /** O slug de uma URL do app (`/portfolio/abc` ou `/portfolio/selecao/abc`), para a página pública. */
 export const slugValido = (s: string | undefined | null) => !!s && /^[a-z0-9]{4,40}$/i.test(s);
+
+/**
+ * Dos vídeos marcados, quais podem ir para o portfólio: só os APROVADOS que ainda não estão lá.
+ * O resto é "ignorado" (a tela avisa quantos). `jaNoPortfolio` recebe a versão e o grupo do vídeo.
+ */
+export function separarElegiveis<T extends { status: string }>(marcados: T[], jaNoPortfolio: (v: T) => boolean): { elegiveis: T[]; ignorados: number } {
+  const elegiveis = marcados.filter((v) => v.status === 'APROVADO' && !jaNoPortfolio(v));
+  return { elegiveis, ignorados: marcados.length - elegiveis.length };
+}

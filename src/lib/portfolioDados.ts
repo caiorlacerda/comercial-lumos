@@ -18,6 +18,18 @@ export const COLUNAS_PORTFOLIO = 'id, video_version_id, group_id, project_id, ti
 
 export interface DadosDoPortfolio { titulo: string; descricao: string | null; tags: string[]; mostrar_cliente: boolean }
 
+/** Tudo o que já está no portfólio, só os ids (leve): versões e grupos. Sem acesso à tabela, vem vazio. */
+export async function idsNoPortfolio(): Promise<{ versoes: Set<string>; grupos: Set<string> }> {
+  const { data, error } = await supabase.from('portfolio_videos').select('video_version_id, group_id');
+  const versoes = new Set<string>(); const grupos = new Set<string>();
+  if (error) return { versoes, grupos };
+  for (const r of (data as { video_version_id: string; group_id: string | null }[]) || []) {
+    versoes.add(r.video_version_id);
+    if (r.group_id) grupos.add(r.group_id);
+  }
+  return { versoes, grupos };
+}
+
 /** Quais destas versões já estão no portfólio. Quem não tem a permissão recebe lista vazia (a RLS nega). */
 export async function portfolioDasVersoes(versionIds: string[]): Promise<PortfolioRow[]> {
   if (!versionIds.length) return [];

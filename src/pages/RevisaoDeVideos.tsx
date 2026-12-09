@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { gravarCache, lerCache } from '@/lib/cacheDeTela';
 import { useBarraDeCarregamento } from '@/lib/progressoDeCarregamento';
 import { EsqueletoPagina } from '@/components/ui/Esqueleto';
-import { CheckCircle2, Clock, Film, LayoutGrid, List, Loader2, MessageSquare, PenLine, Search, Timer } from 'lucide-react';
+import { CheckCircle2, Clock, Film, LayoutGrid, List, Loader2, MessageSquare, PenLine, Search, Star, Timer } from 'lucide-react';
 import { clsx } from 'clsx';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
@@ -20,6 +20,11 @@ import { chaveMes } from '@/lib/filtroMes';
 import Modal from '@/components/common/Modal';
 import VideoThumb from '@/components/producao/VideoThumb';
 import VideoReviewPanel from '@/components/producao/VideoReviewPanel';
+import SeloPortfolio from '@/components/portfolio/SeloPortfolio';
+import PromoverPortfolioModal, { type AlvoDoPortfolio } from '@/components/portfolio/PromoverPortfolioModal';
+import PromoverEmLoteModal, { type VideoParaPromover } from '@/components/portfolio/PromoverEmLoteModal';
+import { idsNoPortfolio } from '@/lib/portfolioDados';
+import { separarElegiveis } from '@/lib/portfolio';
 
 /**
  * REVISÃO DE VÍDEOS — todos os vídeos que passam pela Lumos, de todos os projetos, num lugar só.
@@ -119,6 +124,12 @@ export default function RevisaoDeVideos() {
   const podeMover = isAdmin || can('ordem_do_dia');
   // Mandar ao cliente é o aval interno: mesma régua do menu de cada vídeo.
   const podeAvalInterno = isAdmin || can('revisao_interna');
+  // Portfólio: selo na lista e promover vídeos aprovados em lote. Pessoa a pessoa; o banco confere de novo.
+  const podePortfolio = can('portfolio');
+  // Selecionar vídeos vale para quem move etapa OU promove para o portfólio (cada ação tem a própria régua).
+  const podeSelecionar = podeMover || podePortfolio;
+  const [noPortfolio, setNoPortfolio] = useState<{ versoes: Set<string>; grupos: Set<string> }>({ versoes: new Set(), grupos: new Set() });
+  const [promovendo, setPromovendo] = useState<{ unico: AlvoDoPortfolio | null; lote: VideoParaPromover[] | null; ignorados: number }>({ unico: null, lote: null, ignorados: 0 });
   const [rows, setRows] = useState<VV[]>(() => lerCache<{ rows: VV[] }>('revisao-videos')?.rows ?? []);
   const [abertosPorVersao, setAbertosPorVersao] = useState<Record<string, number>>(() => lerCache<{ abertos: Record<string, number> }>('revisao-videos')?.abertos ?? {});
   const [loading, setLoading] = useState(() => !lerCache('revisao-videos'));
@@ -170,6 +181,9 @@ export default function RevisaoDeVideos() {
     setLoading(false);
   }, []);
   useEffect(() => { carregar(); }, [carregar]);
+  const carregarPortfolio = useCallback(() => { if (podePortfolio) void idsNoPortfolio().then(setNoPortfolio); }, [podePortfolio]);
+  useEffect(() => { carregarPortfolio(); }, [carregarPortfolio]);
+  const jaNoPortfolio = useCallback((v: Video) => noPortfolio.versoes.has(v.atual.id) || noPortfolio.grupos.has(v.atual.group_id), [noPortfolio]);
   useRealtimeRefetch(['video_versions', 'review_comments'], () => carregar(true));
 
   // Um vídeo = um grupo de versões; vale a versão mais nova.
@@ -233,6 +247,15 @@ export default function RevisaoDeVideos() {
   // mudaria vídeos escondidos. E só vale o que está na lista de agora.
   useEffect(() => { setSelecionados(new Set()); }, [rapida, statusSel, projetoFiltro, clienteFiltro, editorFiltro, mes, busca, comEncerrados]);
   const marcados = useMemo(() => lista.filter(v => selecionados.has(v.atual.group_id)), [lista, selecionados]);
+  const { elegiveis, ignorados } = useMemo(
+    () => separarElegiveis(marcados.map(v => ({ v, status: v.atual.status })), x => jaNoPortfolio(x.v)),
+    [marcados, jaNoPortfolio]);
+  const promoverMarcados = () => {
+    const dados: VideoParaPromover[] = elegiveis.map(({ v }) => ({
+      video_version_id: v.atual.id, group_id: v.atual.group_id, project_id: v.atual.project_id, file_name: v.atual.file_name }));
+    if (dados.length === 1) setPromovendo({ unico: { modo: 'novo', ...dados[0] }, lote: null, ignorados });
+    else if (dados.length > 1) setPromovendo({ unico: null, lote: dados, ignorados });
+  };
   const alternar = (id: string) => setSelecionados(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const moverMarcados = async (proximo: Status) => {
@@ -334,6 +357,7 @@ export default function RevisaoDeVideos() {
     <span className="inline-flex items-center gap-1.5 flex-wrap">
       {v.parado && <span className="inline-flex items-center gap-1 text-[10px] font-black text-amber-500"><Timer className="w-3 h-3" />parado {quando(v.dias)}</span>}
       {v.abertos > 0 && <span className="inline-flex items-center gap-1 text-[10px] font-black text-lumos-text-secondary"><MessageSquare className="w-3 h-3" />{v.abertos} em aberto</span>}
+      {podePortfolio && jaNoPortfolio(v) && <SeloPortfolio />}
     </span>
   );
 
@@ -456,7 +480,7 @@ export default function RevisaoDeVideos() {
         <>
           <div className="flex items-center gap-3 flex-wrap min-h-[32px]">
             <p className="text-[11px] text-lumos-text-secondary">{lista.length} {lista.length === 1 ? 'vídeo' : 'vídeos'}</p>
-            {podeMover && (
+            {podeSelecionar && (
               <label className="flex items-center gap-1.5 text-[11px] font-bold text-lumos-text-secondary hover:text-lumos-text-primary cursor-pointer">
                 <input type="checkbox" className="accent-lumos-yellow cursor-pointer"
                   checked={marcados.length > 0 && marcados.length === lista.length}
@@ -464,12 +488,12 @@ export default function RevisaoDeVideos() {
                 Selecionar {temFiltro ? 'filtrados' : 'todos'}
               </label>
             )}
-            {podeMover && marcados.length > 0 && (
+            {podeSelecionar && marcados.length > 0 && (
               <>
                 <span className="text-[11px] font-black text-lumos-text-primary bg-lumos-yellow/20 rounded-full px-2.5 py-1">
                   {pl(marcados.length, 'selecionado', 'selecionados')}
                 </span>
-                <div className="w-44 flex-shrink-0">
+                {podeMover && (<div className="w-44 flex-shrink-0">
                   <Select value="" onChange={v => void moverMarcados(v as Status)} placeholder={movendo ? 'Movendo…' : 'Mover etapa'} ariaLabel="Mover etapa dos vídeos selecionados"
                     menuClassName="min-w-[200px]" disabled={movendo}
                     className="w-full h-8 px-2.5 rounded-lumos border border-lumos-border bg-lumos-surface text-[11px] font-bold text-lumos-text-primary hover:border-lumos-yellow/50"
@@ -480,7 +504,14 @@ export default function RevisaoDeVideos() {
                       { value: 'ALTERACOES_CLIENTE', label: 'Cliente pediu ajustes' },
                       { value: 'ALTERACOES_INTERNAS', label: 'Alteração interna' },
                     ]} />
-                </div>
+                </div>)}
+                {podePortfolio && elegiveis.length > 0 && (
+                  <button type="button" onClick={promoverMarcados}
+                    title={ignorados > 0 ? `${ignorados} dos selecionados serão ignorados (não aprovados ou já no portfólio)` : undefined}
+                    className="h-8 px-3 rounded-lumos border border-lumos-yellow/50 bg-lumos-yellow/15 text-[11px] font-black text-lumos-yellow hover:bg-lumos-yellow/25 inline-flex items-center gap-1.5">
+                    <Star className="w-3.5 h-3.5" /> Promover para portfólio ({elegiveis.length})
+                  </button>
+                )}
                 <button type="button" onClick={() => setSelecionados(new Set())} className="text-[11px] font-bold text-lumos-yellow hover:underline">Limpar seleção</button>
               </>
             )}
@@ -489,7 +520,7 @@ export default function RevisaoDeVideos() {
             {visiveis.map(v => (
               <div key={v.atual.group_id}
                 className={clsx('flex items-center transition-colors', selecionados.has(v.atual.group_id) ? 'bg-lumos-yellow/[0.06]' : 'hover:bg-lumos-text-primary/5')}>
-                {podeMover && (
+                {podeSelecionar && (
                   <label className="pl-3 pr-1 self-stretch flex items-center cursor-pointer" title="Selecionar este vídeo">
                     <input type="checkbox" className="accent-lumos-yellow cursor-pointer" checked={selecionados.has(v.atual.group_id)}
                       onChange={() => alternar(v.atual.group_id)} aria-label={`Selecionar ${v.nome}`} />
@@ -552,6 +583,12 @@ export default function RevisaoDeVideos() {
       )}
 
       {dialogoConfirmar}
+      <PromoverPortfolioModal alvo={promovendo.unico}
+        onClose={() => setPromovendo(p => ({ ...p, unico: null }))}
+        onSalvo={() => { setSelecionados(new Set()); carregarPortfolio(); }} />
+      <PromoverEmLoteModal videos={promovendo.lote} ignorados={promovendo.ignorados}
+        onClose={() => setPromovendo(p => ({ ...p, lote: null }))}
+        onConcluido={(_n, todos) => { carregarPortfolio(); if (todos) setSelecionados(new Set()); }} />
 
       {aberto && (
         <Modal isOpen onClose={() => setAberto(null)} title={aberto.atual.project!.name} maxWidth="max-w-6xl" padding="p-4" portal

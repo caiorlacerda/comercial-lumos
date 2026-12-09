@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   gerarSlug, tituloDoArquivo, adicionarTag, removerTag, normalizarTag, formatarDuracao,
-  filtrarPortfolio, opcoesDeFiltro, moverItem, urlDoVideo, urlDaSelecao, slugValido, MAX_TAGS,
+  filtrarPortfolio, opcoesDeFiltro, moverItem, separarElegiveis, urlDoVideo, urlDaSelecao, slugValido, MAX_TAGS,
 } from '../../src/lib/portfolio.ts';
 
 test('gerarSlug: tamanho certo, só caracteres do alfabeto, e não repete', () => {
@@ -98,4 +98,15 @@ test('urls e slug', () => {
   assert.ok(!slugValido('a/b'));
   assert.ok(!slugValido(''));
   assert.ok(!slugValido(undefined));
+});
+
+test('separarElegiveis: só aprovado que ainda não está no portfólio', () => {
+  const v = [
+    { id: 'a', status: 'APROVADO' }, { id: 'b', status: 'EM_REVISAO_CLIENTE' },
+    { id: 'c', status: 'APROVADO' }, { id: 'd', status: 'ALTERACOES_INTERNAS' },
+  ];
+  const r = separarElegiveis(v, (x) => x.id === 'c');
+  assert.deepEqual(r.elegiveis.map((x) => x.id), ['a']);
+  assert.equal(r.ignorados, 3);
+  assert.deepEqual(separarElegiveis([], () => false), { elegiveis: [], ignorados: 0 });
 });
