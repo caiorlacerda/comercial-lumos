@@ -8,6 +8,7 @@
 // POST { action: 'delete', event_id }  → remove o evento
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { exigirEquipeInterna } from '../_shared/equipeInterna.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -47,11 +48,13 @@ async function accessToken(db: ReturnType<typeof createClient>): Promise<string>
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+  const db = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '')
+  const quem = await exigirEquipeInterna(req, db, CORS)
+  if (quem instanceof Response) return quem
   if (req.method !== 'POST') return json({ error: 'use POST' }, 405)
 
   try {
     const body = await req.json()
-    const db = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '')
     const calendarId = Deno.env.get('GOOGLE_CALENDAR_ID') ?? ''
     if (!calendarId) return json({ error: 'GOOGLE_CALENDAR_ID ausente' }, 500)
     const token = await accessToken(db)

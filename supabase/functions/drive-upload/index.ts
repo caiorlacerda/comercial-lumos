@@ -11,6 +11,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import { ERRO_PASTA_LIXEIRA, resolverPastaRevisao } from './pasta.mjs'
+import { exigirEquipeInterna } from '../_shared/equipeInterna.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -66,6 +67,8 @@ async function pastaViva(id: string, token: string): Promise<boolean> {
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+  const quem = await exigirEquipeInterna(req, db, CORS)
+  if (quem instanceof Response) return quem
   if (req.method !== 'POST') return json({ error: 'use POST' }, 405)
 
   const url = new URL(req.url)

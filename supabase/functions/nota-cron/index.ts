@@ -4,11 +4,12 @@
 //  · pg_cron diário (body vazio): envia o e-mail de toda cobrança 'agendada'
 //    cujo enviar_em já chegou (serviço + 28 dias).
 //  · Pelo app (body { id }): botão "Enviar agora" numa cobrança específica,
-//    só pra usuário logado.
+//    só pra equipe interna.
 //
 // Precisa do secret RESEND_API_KEY (Edge Functions → Secrets no dashboard).
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { exigirEquipeInterna } from '../_shared/equipeInterna.ts';
 
 const APP_URL = 'https://app.produtoralumos.com.br';
 const FROM = 'Produtora Lumos <nao-responda@mail.produtoralumos.com.br>';
@@ -100,17 +101,10 @@ Deno.serve(async (req) => {
   let body: { id?: string } = {};
   try { body = await req.json(); } catch { /* cron manda body vazio */ }
 
-  // "Enviar agora" exige usuário logado (o cron usa a anon key e não manda id).
+  // "Enviar agora" é só da equipe interna (o cron usa a anon key e não manda id).
   if (body.id) {
-    try {
-      const jwt = (req.headers.get('Authorization') || '').replace('Bearer ', '');
-      const payload = JSON.parse(atob(jwt.split('.')[1]));
-      if (payload.role !== 'authenticated') throw new Error('não autenticado');
-    } catch {
-      return new Response(JSON.stringify({ ok: false, error: 'só usuário logado pode enviar agora' }), {
-        status: 401, headers: { ...cors, 'Content-Type': 'application/json' },
-      });
-    }
+    const quem = await exigirEquipeInterna(req, admin, cors);
+    if (quem instanceof Response) return quem;
   }
 
   const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());

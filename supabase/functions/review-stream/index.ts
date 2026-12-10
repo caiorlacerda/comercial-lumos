@@ -1,7 +1,9 @@
 // Streaming do vídeo de revisão para o player público (proxy do Drive).
 // Valida o token do link → resolve o drive_file_id → transmite os bytes do
 // Drive com Range (seek), sem expor o Drive nem exigir login.
-// Deploy: --no-verify-jwt (é público, protegido pelo token do link).
+// O portal do freela não tem token: pede um endereço assinado por POST, com o
+// próprio login ({ action: 'freela_assinar' }), e o banco decide se pode.
+// Deploy: --no-verify-jwt (é público; cada caminho confere o próprio acesso).
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
@@ -125,8 +127,73 @@ async function assinatura(versionId: string, exp: string): Promise<string> {
   return [...new Uint8Array(mac)].map(b => b.toString(16).padStart(2, '0')).join('')
 }
 
+// --- Freela: endereço assinado para tocar ou baixar ------------------------
+// Quem decide é o banco: a RPC freela_get_review, chamada COM O LOGIN DA PESSOA,
+// só responde para um freela ativo com acesso válido a este vídeo. A assinatura
+// de download é outra (termina em ".dl"): a de tocar não baixa, e vice-versa.
+const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
+const VALE_TOCAR_MS = 6 * 60 * 60_000
+const VALE_BAIXAR_MS = 10 * 60_000
+const CORS_FREELA = {
+  ...CORS,
+  'Access-Control-Allow-Headers': 'range, authorization, apikey, content-type, x-client-info',
+  'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
+}
+
+async function assinarParaFreela(req: Request): Promise<Response> {
+  const responder = (corpo: unknown, status = 200) =>
+    new Response(JSON.stringify(corpo), { status, headers: { ...CORS_FREELA, 'Content-Type': 'application/json' } })
+
+  const authorization = req.headers.get('authorization') ?? ''
+  if (!authorization) return responder({ error: 'nao_autenticado' }, 401)
+
+  let corpo: any = {}
+  try { corpo = (await req.json()) ?? {} } catch (_) { /* corpo inválido */ }
+  if (corpo.action !== 'freela_assinar' || typeof corpo.version_id !== 'string') return responder({ error: 'pedido inválido' }, 400)
+  if (!PULL_SECRET) return responder({ error: 'assinatura desabilitada' }, 503)
+
+  const comoUsuario = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authorization } } })
+  const { data, error } = await comoUsuario.rpc('freela_get_review', { p_version_id: corpo.version_id })
+  if (error || !data?.video?.id) return responder({ error: 'sem_acesso' }, 403)
+  const baixar = corpo.download === true
+  if (baixar && data.pode_baixar !== true) return responder({ error: 'sem_permissao' }, 403)
+
+  const id = data.video.id as string
+  const exp = String(Date.now() + (baixar ? VALE_BAIXAR_MS : VALE_TOCAR_MS))
+  const sig = await assinatura(id, baixar ? `${exp}.dl` : exp)
+  return responder({ url: `${SUPABASE_URL}/functions/v1/review-stream?v=${id}&exp=${exp}&sig=${sig}${baixar ? '&dl=1' : ''}` })
+}
+
+// Entrega o arquivo ORIGINAL como anexo, para quem recebeu a assinatura de download.
+async function baixarAssinado(req: Request, vId: string, exp: string, sig: string): Promise<Response> {
+  if (!PULL_SECRET) return new Response('pull desabilitado', { status: 503, headers: CORS })
+  if (Number(exp) < Date.now()) return new Response('link expirado', { status: 403, headers: CORS })
+  if (sig !== await assinatura(vId, `${exp}.dl`)) return new Response('assinatura inválida', { status: 403, headers: CORS })
+
+  const { data: v } = await db.from('video_versions')
+    .select('drive_file_id, mime_type, file_name').eq('id', vId).maybeSingle()
+  if (!v?.drive_file_id) return new Response('not found', { status: 404, headers: CORS })
+  const gt = await googleToken()
+  const range = req.headers.get('range')
+  const r = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${v.drive_file_id}?alt=media&supportsAllDrives=true`,
+    { headers: { Authorization: `Bearer ${gt}`, ...(range ? { Range: range } : {}) } },
+  )
+  const h = new Headers(CORS)
+  h.set('Content-Type', v.mime_type || r.headers.get('content-type') || 'video/mp4')
+  h.set('Accept-Ranges', 'bytes')
+  const cr = r.headers.get('content-range'); if (cr) h.set('Content-Range', cr)
+  const cl = r.headers.get('content-length'); if (cl) h.set('Content-Length', cl)
+  // Mesmo cuidado do download por link: nome de fallback em ASCII e o real em filename*.
+  const nome = (v.file_name || 'video').replace(/[\r\n]/g, '_')
+  const ascii = nome.replace(/["\\]/g, '_').replace(/[^\x20-\x7E]/g, '_')
+  h.set('Content-Disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(nome)}`)
+  return new Response(r.body, { status: r.status, headers: h })
+}
+
 serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS_FREELA })
+  if (req.method === 'POST') return await assinarParaFreela(req)
 
   const url = new URL(req.url)
 
@@ -134,6 +201,10 @@ serve(async (req) => {
   const vId = url.searchParams.get('v')
   const exp = url.searchParams.get('exp')
   const sig = url.searchParams.get('sig')
+  // exp é sempre um número. Sem isso, a assinatura de download (v.exp.dl) passaria
+  // no caminho de tocar com exp="<numero>.dl", e nunca expiraria.
+  if (vId && exp && sig && !/^\d+$/.test(exp)) return new Response('assinatura inválida', { status: 403, headers: CORS })
+  if (vId && exp && sig && url.searchParams.get('dl') === '1') return await baixarAssinado(req, vId, exp, sig)
   if (vId && exp && sig) {
     if (!PULL_SECRET) return new Response('pull desabilitado', { status: 503, headers: CORS })
     if (Number(exp) < Date.now()) return new Response('link expirado', { status: 403, headers: CORS })
