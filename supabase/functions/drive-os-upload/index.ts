@@ -76,12 +76,12 @@ serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'use POST' }, 405)
 
   try {
-    // Só equipe ativa: confere o login e o cadastro em app_users.
+    // Só equipe interna ativa: confere o login e o cadastro em app_users.
     const jwt = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
     const { data: auth } = await db.auth.getUser(jwt)
     if (!auth?.user) return json({ error: 'sem login' }, 401)
-    const { data: me } = await db.from('app_users').select('status').eq('auth_user_id', auth.user.id).maybeSingle()
-    if (!me || me.status !== 'ativo') return json({ error: 'sem permissão' }, 403)
+    const { data: me } = await db.from('app_users').select('status, role').eq('auth_user_id', auth.user.id).maybeSingle()
+    if (!me || me.status !== 'ativo' || me.role === 'freela') return json({ error: 'sem permissão' }, 403)
 
     const url = new URL(req.url)
     const projectId = url.searchParams.get('project_id') ?? ''

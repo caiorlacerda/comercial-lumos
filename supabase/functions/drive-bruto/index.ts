@@ -118,7 +118,8 @@ serve(async (req) => {
     const { data: auth } = await db.auth.getUser(jwt)
     if (!auth?.user) return json({ error: 'sem login' }, 401)
     const { data: eu } = await db.from('app_users').select('id, status, role, custom_permissions').eq('auth_user_id', auth.user.id).maybeSingle()
-    if (!eu || eu.status !== 'ativo' || !podeGerir(eu)) return json({ error: 'sem permissão' }, 403)
+    // Freela nunca gere brutos, mesmo que alguém tenha marcado uma permissão avulsa no perfil.
+    if (!eu || eu.status !== 'ativo' || eu.role === 'freela' || !podeGerir(eu)) return json({ error: 'sem permissão' }, 403)
 
     let diariaId = ''
     try { diariaId = String((await req.json())?.diaria_id ?? '') } catch (_) { /* corpo inválido */ }

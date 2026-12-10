@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
+import { PAPEIS_QUE_CONVIDAM_FREELA } from '../_shared/papeis.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -32,7 +33,8 @@ async function findAuthUserByEmail(admin: any, email: string) {
 // link expirou. O recovery (resetPasswordForEmail) não chega em conta ainda não
 // confirmada, por isso aqui a gente reinvita de verdade: apaga a conta de auth
 // pendente e chama inviteUserByEmail de novo (que envia o e-mail). O perfil em
-// app_users é preservado (auth_user_id não tem FK/cascade) e só re-vinculado.
+// app_users é preservado: soltamos o auth_user_id ANTES de apagar a conta,
+// porque a coluna tem ON DELETE CASCADE e levaria o perfil junto.
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   try {
@@ -41,14 +43,14 @@ serve(async (req) => {
     const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
     const adminClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY)
 
-    // 1. Autoriza: só admin ativo.
+    // 1. Autoriza: admin ativo; produção também, quando o alvo é um freela (checado no passo 2).
     const authHeader = req.headers.get('Authorization') ?? ''
     if (!authHeader) return json({ error: 'Não autenticado.' }, 401)
     const callerClient = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } })
     const { data: { user: caller } } = await callerClient.auth.getUser()
     if (!caller) return json({ error: 'Sessão inválida.' }, 401)
     const { data: callerProfile } = await adminClient.from('app_users').select('id, role, status').eq('auth_user_id', caller.id).single()
-    if (!callerProfile || callerProfile.role !== 'admin' || callerProfile.status !== 'ativo') {
+    if (!callerProfile || callerProfile.status !== 'ativo' || !PAPEIS_QUE_CONVIDAM_FREELA.includes(callerProfile.role)) {
       return json({ error: 'Apenas administradores podem reenviar convites.' }, 403)
     }
 
@@ -58,6 +60,9 @@ serve(async (req) => {
     const { data: profile, error: pErr } = await adminClient
       .from('app_users').select('id, email, full_name, role, job_title, auth_user_id').eq('id', id).single()
     if (pErr || !profile) return json({ error: 'Usuário não encontrado.' }, 404)
+    if (callerProfile.role !== 'admin' && profile.role !== 'freela') {
+      return json({ error: 'Apenas administradores podem reenviar convites.' }, 403)
+    }
 
     // 3. Estado atual pela conta de auth do e-mail (fonte da verdade — o
     //    auth_user_id guardado pode estar defasado por reconvites anteriores).
@@ -66,7 +71,10 @@ serve(async (req) => {
       return json({ error: 'Este usuário já ativou o acesso — não precisa reenviar.', already: true }, 400)
     }
     // Apaga qualquer conta de auth pendente do e-mail (a achada e a apontada pelo
-    // perfil, se diferentes) pra liberar um convite novo. O perfil é preservado.
+    // perfil, se diferentes) pra liberar um convite novo. Antes, solta o vínculo:
+    // sem isso o cascade apagaria o perfil (e os acessos do freela).
+    const { error: soltarErr } = await adminClient.from('app_users').update({ auth_user_id: null }).eq('id', profile.id)
+    if (soltarErr) return json({ error: `Não foi possível preparar o reenvio: ${errMsg(soltarErr)}` }, 400)
     const toDelete = new Set<string>()
     if (authUser?.id) toDelete.add(authUser.id)
     if (profile.auth_user_id) toDelete.add(profile.auth_user_id)

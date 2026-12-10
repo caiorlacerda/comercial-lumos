@@ -88,7 +88,7 @@ export default function PortalModal({ projectId, clientId, clientName, open, onC
     if (!open || teamUsers?.length) return;
     (async () => {
       const { data } = await supabase.from('app_users')
-        .select('id, full_name, hidden').eq('status', 'ativo').order('full_name');
+        .select('id, full_name, hidden').eq('status', 'ativo').neq('role', 'freela').order('full_name');
       setEquipe(((data as any[]) || []).filter(u => !u.hidden));
     })();
   }, [open, teamUsers]);

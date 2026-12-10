@@ -2,7 +2,8 @@
 -- Teste de segurança do Acesso Freela.
 --
 -- Roda inteiro dentro de uma transação e desfaz tudo no fim (ROLLBACK): não deixa dado nenhum.
--- Pré-requisito: 2026121000_freela_enum.sql e 2026121001_freela_rls_fundacao.sql aplicadas.
+-- Pré-requisito: 2026121000_freela_enum.sql, 2026121001_freela_rls_fundacao.sql e
+-- 2026121002_freela_ajustes_portal.sql aplicadas.
 -- Rodar como postgres:
 --     psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_freela_rls.sql
 -- (ou colar no SQL Editor). Qualquer problema interrompe com "FALHOU: ...".
@@ -308,8 +309,8 @@ BEGIN
     'freela_meus_projetos deve devolver só o projeto A');
   PERFORM pg_temp.confere(
     (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(v->0) k) = ARRAY['client_name','code','id','marca','name',
-      'pode_baixar','status','task_ids','ver_brutos','ver_comentarios_cliente','ver_diarias','ver_ordem_do_dia',
-      'ver_tarefas','ver_videos'],
+      'pode_baixar','qtd_tarefas','qtd_videos','status','task_ids','ver_brutos','ver_comentarios_cliente','ver_diarias',
+      'ver_ordem_do_dia','ver_tarefas','ver_videos'],
     'freela_meus_projetos devolveu chaves diferentes das combinadas (production_value/budget_id não podem sair)');
 
   v := public.freela_projeto_detalhe('00000000-0000-4000-d000-00000000000a');
@@ -593,6 +594,117 @@ BEGIN
   PERFORM pg_temp.confere(
     (SELECT status = 'APROVADO' FROM public.video_versions WHERE id = '00000000-0000-4000-f000-00000000000a'),
     'a aprovação do visitante deve ter sido gravada');
+END $$;
+
+-- ============================================================================
+-- ETAPA 2 (2026121002): ajustes do portal
+-- ============================================================================
+RESET ROLE;
+UPDATE public.app_users SET status = 'ativo' WHERE id = '00000000-0000-4000-b000-0000000000f1';
+
+-- Freela não recebe notificação interna; a equipe continua recebendo.
+DO $$
+BEGIN
+  INSERT INTO public.notifications (user_id, event_type, category, title) VALUES
+    ('00000000-0000-4000-b000-0000000000f1', 'video_novo', 'producao', 'etapa2 interna para freela'),
+    ('00000000-0000-4000-b000-0000000000e1', 'video_novo', 'producao', 'etapa2 interna para time'),
+    ('00000000-0000-4000-b000-0000000000f1', 'freela_aviso', 'sistema', 'etapa2 aviso do freela'),
+    ('00000000-0000-4000-b000-0000000000f1', 'freelaXaviso', 'sistema', 'etapa2 prefixo errado');
+  ASSERT NOT EXISTS (SELECT 1 FROM public.notifications WHERE title = 'etapa2 interna para freela'),
+    'FALHOU: freela recebeu notificação interna';
+  ASSERT EXISTS (SELECT 1 FROM public.notifications WHERE title = 'etapa2 interna para time'),
+    'FALHOU: a notificação da equipe deixou de ser gravada';
+  ASSERT EXISTS (SELECT 1 FROM public.notifications WHERE title = 'etapa2 aviso do freela'),
+    'FALHOU: aviso freela_ deveria ser gravado';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.notifications WHERE title = 'etapa2 prefixo errado'),
+    'FALHOU: o _ do prefixo freela_ tem de ser literal';
+  RAISE NOTICE 'ok: freela não recebe notificação interna';
+END $$;
+
+-- Dados para a revisão e as contagens: uma segunda versão do vídeo A1, uma tarefa apagada e um
+-- vídeo sem group_id. A coluna hoje é NOT NULL; soltamos só aqui (o ROLLBACK devolve).
+INSERT INTO public.video_versions (id, project_id, task_id, group_id, versao, file_name, drive_file_id, status)
+  SELECT '00000000-0000-4000-f000-0000000000a3', project_id, task_id, group_id, 2, 'video-a1-v2.mp4', 'drive-teste-a1v2', 'EM_REVISAO_CLIENTE'
+  FROM public.video_versions WHERE id = '00000000-0000-4000-f000-00000000000a';
+INSERT INTO public.project_tasks (project_id, titulo, deleted_at) VALUES
+  ('00000000-0000-4000-d000-00000000000a', 'Tarefa apagada', now());
+SET CONSTRAINTS ALL IMMEDIATE;
+ALTER TABLE public.video_versions ALTER COLUMN group_id DROP NOT NULL;
+UPDATE public.video_versions SET group_id = NULL WHERE id = '00000000-0000-4000-f000-0000000000a2';
+
+SELECT pg_temp.logar('00000000-0000-4000-a000-0000000000f1');
+SET LOCAL ROLE authenticated;
+
+CREATE FUNCTION pg_temp.confere_contagens(p_videos int, p_tarefas int, p_caso text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE p jsonb; d jsonb;
+BEGIN
+  SELECT e INTO p FROM jsonb_array_elements(public.freela_meus_projetos()) e
+  WHERE e->>'id' = '00000000-0000-4000-d000-00000000000a';
+  d := public.freela_projeto_detalhe('00000000-0000-4000-d000-00000000000a');
+  ASSERT (p->>'qtd_videos')::int = p_videos AND jsonb_array_length(COALESCE(d->'videos', '[]')) = p_videos,
+    format('FALHOU: %s: qtd_videos = %s, detalhe = %s, esperado %s', p_caso, p->>'qtd_videos', jsonb_array_length(COALESCE(d->'videos', '[]')), p_videos);
+  ASSERT (p->>'qtd_tarefas')::int = p_tarefas AND jsonb_array_length(COALESCE(d->'tarefas', '[]')) = p_tarefas,
+    format('FALHOU: %s: qtd_tarefas = %s, detalhe = %s, esperado %s', p_caso, p->>'qtd_tarefas', jsonb_array_length(COALESCE(d->'tarefas', '[]')), p_tarefas);
+END $$;
+
+DO $$
+DECLARE v jsonb;
+BEGIN
+  v := public.freela_get_review('00000000-0000-4000-f000-0000000000a2');
+  ASSERT jsonb_array_length(v->'versoes') = 1 AND v->'versoes'->0->>'id' = '00000000-0000-4000-f000-0000000000a2',
+    'FALHOU: vídeo com group_id nulo deve listar a própria versão: ' || (v->'versoes')::text;
+  ASSERT v->'video'->>'project_id' = '00000000-0000-4000-d000-00000000000a'
+     AND v->'video'->>'task_id' = '00000000-0000-4000-e000-0000000000a2'
+     AND v->'video'->>'task_titulo' = 'Tarefa A2',
+    'FALHOU: freela_get_review deve devolver projeto, tarefa e título da tarefa';
+
+  v := public.freela_get_review('00000000-0000-4000-f000-00000000000a');
+  ASSERT jsonb_array_length(v->'versoes') = 2 AND v->'versoes'->0->>'versao' = '2',
+    'FALHOU: o vídeo A1 deve listar as duas versões, a mais nova primeiro';
+  ASSERT (v::text) !~ '(production_value|budget_id|12345)', 'FALHOU: a revisão não pode trazer dado financeiro';
+
+  PERFORM pg_temp.confere_contagens(2, 2, 'projeto inteiro');
+  RAISE NOTICE 'ok: versões e contagens com o projeto inteiro';
+END $$;
+
+RESET ROLE;
+UPDATE public.freela_acessos SET task_id = '00000000-0000-4000-e000-00000000000a'
+WHERE app_user_id = '00000000-0000-4000-b000-0000000000f1';
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.confere_contagens(1, 1, 'acesso a uma tarefa');
+
+RESET ROLE;
+UPDATE public.freela_acessos SET ver_videos = false, ver_tarefas = false
+WHERE app_user_id = '00000000-0000-4000-b000-0000000000f1';
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.confere_contagens(0, 0, 'sem ver vídeos nem tarefas');
+
+-- Um login por fornecedor, e fornecedor_id só em freela.
+RESET ROLE;
+DO $$
+DECLARE forn uuid; outro uuid;
+BEGIN
+  SELECT id INTO forn FROM public.fornecedores WHERE nome = 'Fornecedor Teste';
+  INSERT INTO public.fornecedores (nome) VALUES ('Fornecedor Teste 2') RETURNING id INTO outro;
+  UPDATE public.app_users SET fornecedor_id = forn WHERE id = '00000000-0000-4000-b000-0000000000f1';
+
+  BEGIN
+    UPDATE public.app_users SET fornecedor_id = forn WHERE id = '00000000-0000-4000-b000-0000000000f2';
+    RAISE EXCEPTION 'FALHOU: dois logins para o mesmo fornecedor';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO public.app_users (full_name, email, role, status, fornecedor_id)
+    VALUES ('Repetido', 'repetido@teste.invalid', 'freela', 'ativo', forn);
+    RAISE EXCEPTION 'FALHOU: segundo app_users com o mesmo fornecedor_id';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.app_users SET fornecedor_id = outro WHERE id = '00000000-0000-4000-b000-0000000000e1';
+    RAISE EXCEPTION 'FALHOU: aceitou fornecedor_id em usuário time';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  RAISE NOTICE 'ok: um login por fornecedor, só para freela';
 END $$;
 
 SELECT 'TODOS OS TESTES PASSARAM' AS resultado;

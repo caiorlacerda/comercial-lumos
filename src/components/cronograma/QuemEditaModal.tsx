@@ -40,7 +40,7 @@ export default function QuemEditaModal({ onClose }: { onClose: () => void }) {
   const carregar = useCallback(async () => {
     const { data, error } = await supabase.from('app_users')
       .select('id, full_name, role, job_title, avatar_url, custom_permissions')
-      .eq('status', 'ativo').eq('hidden', false).order('full_name');
+      .eq('status', 'ativo').neq('role', 'freela').eq('hidden', false).order('full_name');
     if (error) { toast.error('Não foi possível carregar as pessoas.'); setPessoas([]); return; }
     setPessoas((data as Pessoa[]) || []);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

@@ -23,6 +23,7 @@ const SERIF = "'Instrument Serif', Georgia, serif";
 interface TeamComment {
   id: string; author_name: string; is_team: boolean; timecode_ms: number; body: string; created_at: string;
   resolved?: boolean;
+  author_tipo?: 'equipe' | 'cliente' | 'freela';
   author_user_id: string | null; edited_at: string | null; // dono do comentário + marca de edição
   annotations: { type: string; data: { color?: string; points?: Point[] } }[];
 }
@@ -229,7 +230,7 @@ export default function InternalReviewModal({ versionId, token, fileName, versao
   }, [versionId, streamUrl]);
 
   const load = useCallback(async () => {
-    const campos = 'id, author_name, is_team, timecode_ms, body, created_at, author_user_id, edited_at, resolved, review_annotations(type, data)';
+    const campos = 'id, author_name, is_team, author_tipo, timecode_ms, body, created_at, author_user_id, edited_at, resolved, review_annotations(type, data)';
     const arrumar = (lista: any[]) => (lista || []).map((c: any) => ({
       ...c, annotations: (c.review_annotations || []).map((a: any) => ({ type: a.type, data: a.data })),
     }));
@@ -278,7 +279,7 @@ export default function InternalReviewModal({ versionId, token, fileName, versao
     return () => { vivo = false; };
   }, [versionId]);
   useEffect(() => {
-    supabase.from('app_users').select('id, full_name, avatar_url').eq('status', 'ativo').order('full_name')
+    supabase.from('app_users').select('id, full_name, avatar_url').eq('status', 'ativo').neq('role', 'freela').order('full_name')
       .then(({ data }) => setTeam(data || []));
   }, []);
   useEffect(() => {
@@ -1043,7 +1044,7 @@ export default function InternalReviewModal({ versionId, token, fileName, versao
                   />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2 mb-0.5">
-                      <span className="text-[11px] font-black text-lumos-text-primary truncate">{c.author_name}{!c.is_team && <span className="ml-1 text-[8px] uppercase text-amber-400">Cliente</span>}</span>
+                      <span className="text-[11px] font-black text-lumos-text-primary truncate">{c.author_name}{!c.is_team && <span className="ml-1 text-[8px] uppercase text-amber-400">Cliente</span>}{c.author_tipo === 'freela' && <span className="ml-1 text-[8px] uppercase text-review-fg">Freela</span>}</span>
                       <div className="flex items-center gap-1 flex-shrink-0">
                         {/* Resolver é de QUALQUER um da equipe, não só de quem
                             escreveu: quem atende o pedido raramente é quem pediu,

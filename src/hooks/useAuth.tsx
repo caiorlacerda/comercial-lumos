@@ -5,7 +5,8 @@ import { User } from '@supabase/supabase-js';
 // Níveis de acesso oferecidos hoje: admin, producao (Gestão de Produção) e time
 // (Time de Produção). Os valores legados continuam no tipo só pra não quebrar
 // comparações antigas — não são mais oferecidos e são migrados pra 'time'.
-export type UserRole = 'admin' | 'producao' | 'time' | 'atendimento' | 'editor' | 'social_media' | 'basico';
+// 'freela' é gente de fora: não tem permissão nenhuma aqui dentro e só usa o portal /freela.
+export type UserRole = 'admin' | 'producao' | 'time' | 'atendimento' | 'editor' | 'social_media' | 'basico' | 'freela';
 
 // Login diário obrigatório: toda sessão anterior às 6h (horário de São Paulo)
 // expira, forçando reautenticação de senha (e recarregando o app com as novidades).
@@ -38,6 +39,7 @@ export const ROLE_DEFAULTS: Record<string, string[]> = {
   editor: ['reembolso', 'ordem_do_dia', 'fornecedores', 'cronograma_edicao', 'acessos', 'equipamentos'],
   social_media: ['reembolso', 'ordem_do_dia', 'fornecedores', 'cronograma_edicao', 'acessos', 'equipamentos'],
   basico: ['reembolso'],
+  freela: [],
 };
 
 export interface AppUserProfile {
@@ -58,6 +60,8 @@ export interface AppUserProfile {
   revisor_fixo?: boolean;
   /** Barra de rolagem maior, para quem tem dificuldade de pegar a fina (coluna nova: pode não existir antes da migração). */
   barra_rolagem_grande?: boolean;
+  /** Só para freela: o cadastro de fornecedor ligado a este login. */
+  fornecedor_id?: string | null;
 }
 
 const AuthContext = createContext<{
@@ -68,6 +72,7 @@ const AuthContext = createContext<{
   error: string | null;
   isAdmin: boolean;
   isProducao: boolean;
+  isFreela: boolean;
   signOut: () => Promise<void>;
   updateProfile: (fullName: string) => Promise<void>;
   updateAvatar: (url: string) => Promise<void>;
@@ -84,6 +89,7 @@ const AuthContext = createContext<{
   error: null,
   isAdmin: false,
   isProducao: false,
+  isFreela: false,
   signOut: async () => {},
   updateProfile: async () => {},
   updateAvatar: async () => {},
@@ -272,6 +278,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const can = (permission: string): boolean => {
     if (!profile) return false;
+    // Negação por padrão: nem permissão avulsa vale para freela.
+    if (profile.role === 'freela') return false;
     if (profile.custom_permissions && permission in profile.custom_permissions) {
       return profile.custom_permissions[permission];
     }
@@ -284,6 +292,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       user, profile, loading, profileChecked, error,
       isAdmin: profile?.role === 'admin',
       isProducao: profile?.role === 'producao',
+      isFreela: profile?.role === 'freela',
       signOut, updateProfile, updateAvatar, updatePresenceStatus, markTourSeen, definirBarraRolagemGrande, can
     }}>
       {children}

@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
+import { exigirEquipeInterna } from '../_shared/equipeInterna.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -12,15 +13,15 @@ serve(async (req) => {
     return new Response('ok', { headers: corsHeaders })
   }
 
+  // Cliente service_role: confere quem chamou e depois lê a tabela de tokens.
+  const supabaseClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '')
+  const quem = await exigirEquipeInterna(req, supabaseClient, corsHeaders)
+  if (quem instanceof Response) return quem
+
   try {
     const url = new URL(req.url)
     const timeMin = url.searchParams.get('timeMin') || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString() // 30 dias atrás
     const timeMax = url.searchParams.get('timeMax') || new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString() // 60 dias à frente
-
-    // 1. Inicializa o cliente do Supabase com service_role para ler a tabela de tokens
-    const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
-    const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-    const supabaseClient = createClient(supabaseUrl, supabaseServiceKey)
 
     // 2. Busca as credenciais de autenticação salvas
     const { data: authRecord, error: authError } = await supabaseClient

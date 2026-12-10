@@ -303,7 +303,7 @@ export default function ProducaoDashboard() {
       const { data, error } = await supabase
         .from('app_users')
         .select('id, full_name')
-        .eq('status', 'ativo')
+        .eq('status', 'ativo').neq('role', 'freela')
         .order('full_name', { ascending: true });
 
       if (error) throw error;

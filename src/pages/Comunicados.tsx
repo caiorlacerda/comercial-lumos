@@ -37,7 +37,7 @@ export default function Comunicados() {
       const { data, error } = await supabase
         .from('app_users')
         .select('id, full_name, email, avatar_url, role')
-        .eq('status', 'ativo')
+        .eq('status', 'ativo').neq('role', 'freela')
         .order('full_name');
       if (!error) setMembers((data ?? []) as Member[]);
       setLoading(false);

@@ -35,10 +35,11 @@ serve(async (req) => {
       const { data: { user: caller } } = await callerClient.auth.getUser()
       if (!caller) return json({ error: 'Sessão inválida.' }, 401)
       const { data: callerProfile } = await callerClient
-        .from('app_users').select('id, status').eq('auth_user_id', caller.id).single()
+        .from('app_users').select('id, status, role').eq('auth_user_id', caller.id).single()
       if (!callerProfile || callerProfile.status !== 'ativo') {
         return json({ error: 'Usuário inativo.' }, 403)
       }
+      if (callerProfile.role === 'freela') return json({ error: 'sem_permissao' }, 403)
     } catch (authErr) {
       console.error('cotacao: erro de autenticação', authErr)
       return json({ error: 'Sessão inválida.' }, 401)

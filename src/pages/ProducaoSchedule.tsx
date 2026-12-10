@@ -126,7 +126,7 @@ export default function ProducaoSchedule() {
           .select('id, project_id, titulo, status, prioridade, data_inicio, data_fim, responsavel_id, project:projects!inner(status)')
           .is('deleted_at', null)
           .eq('project.status', 'ativo'),
-        supabase.from('app_users').select('id, full_name').eq('status', 'ativo').order('full_name'),
+        supabase.from('app_users').select('id, full_name').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
       ]);
       if (projRes.error) throw projRes.error;
       if (taskRes.error) throw taskRes.error;

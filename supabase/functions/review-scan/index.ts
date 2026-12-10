@@ -4,13 +4,14 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
+import { exigirEquipeInterna } from '../_shared/equipeInterna.ts'
 
 const DRIVE_WATCH_URL = `${Deno.env.get('SUPABASE_URL') ?? ''}/functions/v1/drive-watch`
 const WEBHOOK_SECRET = Deno.env.get('DRIVE_WEBHOOK_SECRET') ?? ''
 const db = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '')
 
-// Quem está pedindo? O gateway já garante que há login; aqui olhamos o papel,
-// porque a faxina de duplicados mexe em arquivo e não é pra qualquer um.
+// Quem está pedindo? A entrada já exige equipe interna; a faxina de duplicados
+// mexe em arquivo e não é pra qualquer um, então ela exige admin.
 async function ehAdmin(req: Request): Promise<boolean> {
   try {
     const jwt = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
@@ -31,6 +32,8 @@ const CORS = {
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+  const quem = await exigirEquipeInterna(req, db, CORS)
+  if (quem instanceof Response) return quem
 
   let corpo: any = {}
   try { corpo = (await req.json()) ?? {} } catch (_) {}

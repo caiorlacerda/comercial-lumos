@@ -32,7 +32,7 @@ import { logAudit } from '@/hooks/useAuditLog';
 import Pagination from '@/components/common/Pagination';
 import { MobileCardList, MobileCard, MobileCardSkeleton, MobileCardEmpty } from '@/components/ui/MobileCards';
 
-type UserRole = 'admin' | 'producao' | 'time' | 'atendimento' | 'editor' | 'social_media' | 'basico';
+type UserRole = 'admin' | 'producao' | 'time' | 'atendimento' | 'editor' | 'social_media' | 'basico' | 'freela';
 
 // Rótulo curto do nível de acesso (legados caem em "Time", já que foram unificados).
 const ROLE_LABEL: Record<string, string> = {
@@ -102,6 +102,7 @@ export default function UsersPage() {
       const { data, error } = await supabase
         .from('app_users')
         .select('*')
+        .neq('role', 'freela') // freela é gerido em /equipe, aba Freelas
         .order('full_name', { ascending: true });
 
       if (error) throw error;

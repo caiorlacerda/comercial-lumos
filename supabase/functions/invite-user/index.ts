@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
+import { PAPEIS_DE_CONVITE, PAPEIS_QUE_CONVIDAM_FREELA } from '../_shared/papeis.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -51,7 +52,7 @@ serve(async (req) => {
 
     const adminClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY)
 
-    // 1. Autoriza: só um admin ativo pode convidar usuários.
+    // 1. Autoriza: pessoa ativa. Equipe interna só admin convida; freela, admin ou produção.
     const authHeader = req.headers.get('Authorization') ?? ''
     if (!authHeader) return json({ error: 'Não autenticado.' }, 401)
 
@@ -67,13 +68,42 @@ serve(async (req) => {
       .eq('auth_user_id', caller.id)
       .single()
 
-    if (!callerProfile || callerProfile.role !== 'admin' || callerProfile.status !== 'ativo') {
+    if (!callerProfile || callerProfile.status !== 'ativo' || !PAPEIS_QUE_CONVIDAM_FREELA.includes(callerProfile.role)) {
       return json({ error: 'Apenas administradores podem convidar usuários.' }, 403)
     }
 
     // 2. Valida o payload.
-    const { email, full_name, role, job_title } = await req.json()
-    if (!email || !full_name || !role) {
+    const corpo = await req.json()
+    const { role, job_title, fornecedor_id } = corpo
+    let { email, full_name } = corpo
+    if (!role) return json({ error: 'E-mail, nome e cargo são obrigatórios.' }, 400)
+    if (!PAPEIS_DE_CONVITE.includes(role)) return json({ error: 'Cargo inválido.' }, 400)
+
+    const ehFreela = role === 'freela'
+    if (ehFreela) {
+      // O freela é um fornecedor já cadastrado: o convite vai para o e-mail que está no cadastro.
+      if (!fornecedor_id) return json({ error: 'Escolha o fornecedor que vai receber o acesso.' }, 400)
+      const { data: fornecedor } = await adminClient
+        .from('fornecedores').select('id, nome, email').eq('id', fornecedor_id).maybeSingle()
+      if (!fornecedor) return json({ error: 'Fornecedor não encontrado.' }, 400)
+      const doCadastro = (fornecedor.email ?? '').trim().toLowerCase()
+      if (!doCadastro) return json({ error: 'Este fornecedor não tem e-mail no cadastro.' }, 400)
+      if (email && String(email).trim().toLowerCase() !== doCadastro) {
+        return json({ error: 'O e-mail do convite precisa ser o do cadastro do fornecedor.' }, 400)
+      }
+      email = doCadastro
+      full_name = full_name || fornecedor.nome
+
+      const { data: jaTemLogin } = await adminClient
+        .from('app_users').select('full_name').eq('fornecedor_id', fornecedor_id).limit(1).maybeSingle()
+      if (jaTemLogin) {
+        return json({ error: `Este fornecedor já tem login (${jaTemLogin.full_name}). Abra o painel dele e use "Reenviar acesso".` }, 400)
+      }
+    } else {
+      if (callerProfile.role !== 'admin') return json({ error: 'Apenas administradores podem convidar usuários.' }, 403)
+      if (fornecedor_id) return json({ error: 'Vínculo com fornecedor é só para convite de freela.' }, 400)
+    }
+    if (!email || !full_name) {
       return json({ error: 'E-mail, nome e cargo são obrigatórios.' }, 400)
     }
 
@@ -96,7 +126,7 @@ serve(async (req) => {
     // 3. Envia o convite (o usuário define a própria senha ao aceitar).
     const origin = req.headers.get('origin') ?? 'https://app.produtoralumos.com.br'
     const { data: inviteData, error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(email, {
-      data: { full_name, role, job_title },
+      data: { full_name, role, job_title: ehFreela ? (job_title ?? 'Freelancer') : job_title },
       redirectTo: `${origin}/definir-senha`,
     })
     if (inviteError) {
@@ -113,7 +143,8 @@ serve(async (req) => {
       full_name,
       email,
       role,
-      job_title: job_title ?? null,
+      job_title: job_title ?? (ehFreela ? 'Freelancer' : null),
+      ...(ehFreela ? { fornecedor_id, custom_permissions: {} } : {}),
       status: 'ativo',
       invited_by: callerProfile.id,
     }])

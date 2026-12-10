@@ -8,7 +8,11 @@ export type AuditAction =
   | 'client_deleted'
   | 'user_created'
   | 'user_deactivated'
-  | 'user_activated';
+  | 'user_activated'
+  | 'freela_convidado'
+  | 'freela_acesso_concedido'
+  | 'freela_acesso_alterado'
+  | 'freela_acesso_removido';
 
 export async function logAudit(
   action: AuditAction,

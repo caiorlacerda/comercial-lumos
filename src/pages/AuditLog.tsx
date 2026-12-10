@@ -24,6 +24,10 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   user_created: 'Usuário criado',
   user_deactivated: 'Usuário desativado',
   user_activated: 'Usuário ativado',
+  freela_convidado: 'Freela convidado',
+  freela_acesso_concedido: 'Acesso de freela concedido',
+  freela_acesso_alterado: 'Acesso de freela alterado',
+  freela_acesso_removido: 'Acesso de freela removido',
 };
 
 const ACTION_COLORS: Record<AuditAction, string> = {
@@ -35,6 +39,10 @@ const ACTION_COLORS: Record<AuditAction, string> = {
   user_created: 'text-lumos-yellow bg-lumos-yellow/10 border-lumos-yellow/20',
   user_deactivated: 'text-red-400 bg-red-500/10 border-red-500/20',
   user_activated: 'text-green-400 bg-green-500/10 border-green-500/20',
+  freela_convidado: 'text-lumos-yellow bg-lumos-yellow/10 border-lumos-yellow/20',
+  freela_acesso_concedido: 'text-green-400 bg-green-500/10 border-green-500/20',
+  freela_acesso_alterado: 'text-blue-400 bg-blue-500/10 border-blue-500/20',
+  freela_acesso_removido: 'text-red-400 bg-red-500/10 border-red-500/20',
 };
 
 const ACTION_ICONS: Record<AuditAction, React.ReactNode> = {
@@ -46,6 +54,10 @@ const ACTION_ICONS: Record<AuditAction, React.ReactNode> = {
   user_created: <Users className="w-3.5 h-3.5" />,
   user_deactivated: <Users className="w-3.5 h-3.5" />,
   user_activated: <Users className="w-3.5 h-3.5" />,
+  freela_convidado: <Users className="w-3.5 h-3.5" />,
+  freela_acesso_concedido: <Users className="w-3.5 h-3.5" />,
+  freela_acesso_alterado: <Users className="w-3.5 h-3.5" />,
+  freela_acesso_removido: <Users className="w-3.5 h-3.5" />,
 };
 
 const PAGE_SIZE = 30;

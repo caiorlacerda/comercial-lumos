@@ -720,7 +720,7 @@ function NovaLinhaModal({ linhas, onClose, onAdicionar }: {
   const [salvando, setSalvando] = useState(false);
 
   useEffect(() => {
-    supabase.from('app_users').select('id, full_name, job_title').eq('status', 'ativo').eq('hidden', false).order('full_name')
+    supabase.from('app_users').select('id, full_name, job_title').eq('status', 'ativo').neq('role', 'freela').eq('hidden', false).order('full_name')
       .then(({ data }) => setPessoas((data as any[]) || []));
   }, []);
 
