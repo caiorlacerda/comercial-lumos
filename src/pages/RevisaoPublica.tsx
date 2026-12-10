@@ -623,9 +623,9 @@ export default function RevisaoPublica() {
     return (
       <PaginaPublica rodape="Revisão de vídeo">
         <div className="mb-6 flex items-center gap-3">
-          <span className="block h-[9px] w-[9px] bg-[#efc700]" />
+          <span className="block h-[9px] w-[9px] flex-shrink-0 bg-[#efc700]" />
           <span className="text-[10px] uppercase tracking-[3px]" style={{ fontFamily: MONO }}>
-            {data.video.project_name} · v{String(data.video.versao).padStart(2, '0')}
+            {[data.video.project_name, data.video.task_title, `v${String(data.video.versao).padStart(2, '0')}`].filter(Boolean).join(' · ')}
           </span>
         </div>
         <h1 className="mb-6 text-[44px] font-normal leading-[1.05] tracking-[-0.01em] sm:text-[56px]" style={{ fontFamily: SERIF }}>
