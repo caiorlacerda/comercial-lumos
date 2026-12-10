@@ -61,6 +61,8 @@ interface ReviewData {
   link: { token: string; watermark: boolean; allow_download: boolean };
   video: {
     id: string; versao: number; file_name: string; status: string; project_name: string;
+    /** Nome da tarefa do vídeo; vazio quando não há tarefa vinculada. */
+    task_title?: string | null;
     width: number | null; height: number | null; duration_ms: number | null;
     size_bytes: number | null; mime_type: string | null; created_at: string;
     client_decision: string | null; client_decided_by: string | null; client_decided_at: string | null;
@@ -181,6 +183,15 @@ export default function RevisaoPublica() {
     setViewingShapes([]); resetComposer();
     setCurrentMs(0); setDurationMs(alvo.duration_ms || 0); setReady(false);
   };
+
+  // Título da aba: "Projeto · Tarefa · v01 | Lumos", com a versão que está no player. Ao sair, volta o de antes.
+  const versaoNoTitulo = atual?.versao ?? data?.video.versao;
+  useEffect(() => {
+    if (!data) return;
+    const anterior = document.title;
+    document.title = [data.video.project_name, data.video.task_title, `v${String(versaoNoTitulo).padStart(2, '0')}`].filter(Boolean).join(' · ') + ' | Lumos';
+    return () => { document.title = anterior; };
+  }, [data?.video.project_name, data?.video.task_title, versaoNoTitulo]);
 
   const streamUrl = useMemo(() => {
     const base = `${STREAM_BASE}?token=${encodeURIComponent(token)}`;
@@ -612,9 +623,9 @@ export default function RevisaoPublica() {
     return (
       <PaginaPublica rodape="Revisão de vídeo">
         <div className="mb-6 flex items-center gap-3">
-          <span className="block h-[9px] w-[9px] bg-[#efc700]" />
+          <span className="block h-[9px] w-[9px] flex-shrink-0 bg-[#efc700]" />
           <span className="text-[10px] uppercase tracking-[3px]" style={{ fontFamily: MONO }}>
-            {data.video.project_name} · v{String(data.video.versao).padStart(2, '0')}
+            {[data.video.project_name, data.video.task_title, `v${String(data.video.versao).padStart(2, '0')}`].filter(Boolean).join(' · ')}
           </span>
         </div>
         <h1 className="mb-6 text-[44px] font-normal leading-[1.05] tracking-[-0.01em] sm:text-[56px]" style={{ fontFamily: SERIF }}>
@@ -641,6 +652,7 @@ export default function RevisaoPublica() {
   const emExibicao = atual ?? data.video;
   const specs: [string, string][] = [
     ['Projeto', data.video.project_name],
+    ...(data.video.task_title ? [['Tarefa', data.video.task_title] as [string, string]] : []),
     ['Arquivo', emExibicao.file_name],
     ['Versão', `v${String(emExibicao.versao).padStart(2, '0')}`],
     ['Resolução', emExibicao.width ? `${emExibicao.width}×${emExibicao.height}` : '—'],
@@ -709,11 +721,17 @@ export default function RevisaoPublica() {
             </a>
           )}
           <img src={theme === 'dark' ? LOGO.dark : LOGO.light} alt="Lumos" className="h-7 transition-all duration-300 flex-shrink-0" />
-          {/* O truncate vale só pro NOME DO PROJETO. No contêiner, o
+          {/* O truncate vale só pros NOMES (projeto e tarefa). No contêiner, o
               overflow:hidden cortaria a lista de versões, que abre pra fora da
               caixa: o botão clicaria e nada apareceria. */}
           <span className="text-sm font-black flex items-center gap-2 min-w-0 border-l border-lumos-border pl-3">
-            <span className="truncate min-w-0 text-xl font-normal leading-none" style={{ fontFamily: SERIF }}>{data.video.project_name}</span>
+            {/* A tarefa fica só com o espaço que sobra do projeto: sem espaço (celular), não empurra o seletor de versões. */}
+            <span className="flex items-center gap-2 min-w-0 overflow-hidden">
+              <span className="truncate min-w-0 text-xl font-normal leading-none" style={{ fontFamily: SERIF }}>{data.video.project_name}</span>
+              {data.video.task_title && (
+                <span className="flex-1 truncate min-w-0 font-bold text-lumos-text-secondary" title={data.video.task_title}>· {data.video.task_title}</span>
+              )}
+            </span>
             {versoes.length > 1 ? (
               <span className="relative inline-flex items-center gap-0.5 flex-shrink-0">
                 {/* Setas: ir e voltar sem abrir lista, que é como se compara de
@@ -784,7 +802,7 @@ export default function RevisaoPublica() {
             {showInfo && (
               <div className="absolute right-0 top-12 w-64 p-4 rounded-lumos bg-lumos-surface border border-lumos-border shadow-2xl grid grid-cols-2 gap-x-4 gap-y-2.5 z-40">
                 {specs.map(([k, v]) => (
-                  <div key={k} className={clsx('flex flex-col', (k === 'Projeto' || k === 'Arquivo') && 'col-span-2')}>
+                  <div key={k} className={clsx('flex flex-col', (k === 'Projeto' || k === 'Tarefa' || k === 'Arquivo') && 'col-span-2')}>
                     <span className="text-[8px] font-black uppercase tracking-widest text-lumos-text-secondary/60">{k}</span>
                     <span className="text-[11px] font-bold text-lumos-text-primary break-words">{v}</span>
                   </div>
