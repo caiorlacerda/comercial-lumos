@@ -20,6 +20,7 @@ import ProjectDiarias from '@/components/producao/ProjectDiarias';
 import { BotaoBrutoDoProjeto, BrutoNaTarefa } from '@/components/producao/bruto/AtalhosDoBruto';
 import ProjectOrdens from '@/components/producao/ProjectOrdens';
 import ProjectEquipe from '@/components/producao/ProjectEquipe';
+import ProjectAcessoFreela from '@/components/producao/ProjectAcessoFreela';
 import ProjectRoteiros from '@/components/producao/ProjectRoteiros';
 import Select from '@/components/ui/Select';
 import Modal from '@/components/common/Modal';
@@ -2777,7 +2778,10 @@ export default function Projetos() {
 
                 {/* ================= ABA: EQUIPE ================= */}
                 {projTab === 'equipe' && (
-                <ProjectEquipe key={'eq' + selectedProject.id} projectId={selectedProject.id} canManage={canManage} />
+                <div className="space-y-8">
+                  <ProjectEquipe key={'eq' + selectedProject.id} projectId={selectedProject.id} canManage={canManage} />
+                  <ProjectAcessoFreela key={'af' + selectedProject.id} projectId={selectedProject.id} canManage={canManage} />
+                </div>
                 )}
 
                 {/* ================= ABA: ARQUIVOS ================= */}

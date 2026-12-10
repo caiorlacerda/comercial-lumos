@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useBarraDeCarregamento } from '@/lib/progressoDeCarregamento';
 import { EsqueletoItens } from '@/components/ui/Esqueleto';
 import Modal from '@/components/common/Modal';
@@ -21,6 +22,8 @@ import UserAvatar from '@/components/common/UserAvatar';
 import ViewToggle, { type ViewMode } from '@/components/common/ViewToggle';
 import { MobileCardList, MobileCard } from '@/components/ui/MobileCards';
 import Select from '@/components/ui/Select';
+import { Tabs } from '@/components/ui/Tabs';
+import AbaFreelas from '@/components/freela/AbaFreelas';
 
 type UserRole = 'admin' | 'producao' | 'time' | 'atendimento' | 'editor' | 'social_media' | 'basico';
 
@@ -94,6 +97,8 @@ export default function Equipe() {
   const { confirm, dialog } = useConfirm();
   const canHR = isAdmin || can('equipe_dados');
   const fileRef = useRef<HTMLInputElement>(null);
+  const [params, setParams] = useSearchParams();
+  const aba = params.get('aba') === 'freelas' ? 'freelas' : 'equipe';
 
   const [usersRows, setUsersRows] = useState<AppUserProfile[]>([]);
   const [teamRows, setTeamRows] = useState<TeamMember[]>([]);
@@ -136,7 +141,8 @@ export default function Equipe() {
     const hrByUser = new Map<string, TeamMember>();
     const standalone: TeamMember[] = [];
     teamRows.forEach(t => { if (t.app_user_id) hrByUser.set(t.app_user_id, t); else standalone.push(t); });
-    const list: Person[] = usersRows.map(u => ({ key: `u-${u.id}`, user: u, hr: hrByUser.get(u.id) || null }));
+    // Freela é gente de fora: não conta como equipe e tem a aba própria.
+    const list: Person[] = usersRows.filter(u => u.role !== 'freela').map(u => ({ key: `u-${u.id}`, user: u, hr: hrByUser.get(u.id) || null }));
     standalone.forEach(t => list.push({ key: `t-${t.id}`, user: null, hr: t }));
     return list;
   }, [usersRows, teamRows]);
@@ -309,16 +315,26 @@ export default function Equipe() {
             {people.length} pessoas · {onlineCount} online. Contato, presença, acessos e dados, num lugar só.
           </p>
         </div>
-        <div className="flex items-center gap-2 flex-shrink-0">
-          <ViewToggle value={viewMode} onChange={setViewMode} />
-          {isAdmin && (
-            <button onClick={() => setInvite({ full_name: '', email: '', role: 'time', job_title: '' })} className="btn-primary h-10 px-4 text-sm font-bold flex items-center gap-1.5">
-              <UserPlus className="w-4 h-4" /> Novo usuário
-            </button>
-          )}
-        </div>
+        {aba === 'equipe' && (
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <ViewToggle value={viewMode} onChange={setViewMode} />
+            {isAdmin && (
+              <button onClick={() => setInvite({ full_name: '', email: '', role: 'time', job_title: '' })} className="btn-primary h-10 px-4 text-sm font-bold flex items-center gap-1.5">
+                <UserPlus className="w-4 h-4" /> Novo usuário
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
+      <Tabs
+        items={[{ id: 'equipe', label: 'Equipe' }, { id: 'freelas', label: 'Freelas' }]}
+        value={aba}
+        onChange={id => setParams(id === 'freelas' ? { aba: 'freelas' } : {}, { replace: true })}
+      />
+
+      {aba === 'freelas' ? <AbaFreelas /> : (
+      <>
       <div className="flex flex-col md:flex-row gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-lumos-text-secondary absolute left-3 top-1/2 -translate-y-1/2" />
@@ -402,6 +418,8 @@ export default function Equipe() {
             ))}
           </MobileCardList>
         </div>
+      )}
+      </>
       )}
 
       {/* Detalhe da pessoa */}
