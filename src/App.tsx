@@ -1,7 +1,5 @@
-import { limiteDeInatividadeMs } from '@/lib/sessao';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useEffect, useRef, useState, lazy, Suspense } from 'react';
-import throttle from 'lodash/throttle';
 
 // Shell da aplicação — carregado sempre (eager).
 import Login from '@/pages/Login';
@@ -16,6 +14,8 @@ import BarraDeCarregamento from '@/components/ui/BarraDeCarregamento';
 import { useBarraDeCarregamento } from '@/lib/progressoDeCarregamento';
 import { iniciarPrefetch } from '@/lib/prefetchRotas';
 import { limparCache } from '@/lib/cacheDeTela';
+import { useInatividade } from '@/hooks/useInatividade';
+import { supabase } from '@/lib/supabase';
 
 // Páginas carregadas sob demanda (code-splitting por rota). Cada uma vira um
 // chunk separado, tirando libs pesadas (PDF, gráficos, Excel, editor) do
@@ -84,8 +84,12 @@ const Portfolio = lazy(() => import('@/pages/Portfolio'));
 const NotaFiscalPublica = lazy(() => import('@/pages/NotaFiscalPublica'));
 const PortalCliente = lazy(() => import('@/pages/PortalCliente'));
 
+// Portal do freela (área própria, sem o menu interno)
+const FreelaLayout = lazy(() => import('@/pages/freela/FreelaLayout'));
+const FreelaInicio = lazy(() => import('@/pages/freela/FreelaInicio'));
+const FreelaProjeto = lazy(() => import('@/pages/freela/FreelaProjeto'));
+const FreelaRevisao = lazy(() => import('@/pages/freela/FreelaRevisao'));
 
-const TIMEOUT_WARNING_MS = 5 * 60 * 1000; // warn 5 min before expiry
 
 // Fallback exibido enquanto o chunk da rota está sendo baixado.
 // Tela cheia de espera (entrada do app, verificação da sessão e páginas fora do menu): a logo
@@ -100,10 +104,10 @@ function PageLoader() {
   );
 }
 
-function AuthWrapper({ children }: { children: React.ReactNode }) {
+// Telas que vêm antes de qualquer área logada: carregando, erro, sem login, sem perfil e conta
+// inativa. Devolve a tela a mostrar, ou null quando a pessoa pode seguir.
+function usePortaoDeAcesso(): React.ReactElement | null {
   const { user, profile, loading, profileChecked, error, signOut } = useAuth();
-  const lastActivityRef = useRef<number>(Date.now());
-  const [showTimeoutWarning, setShowTimeoutWarning] = useState(false);
   const location = useLocation();
   // Troca de usuário (ou saída): o que as telas guardaram do anterior não pode aparecer para o próximo.
   useEffect(() => () => limparCache(), [user?.id]);
@@ -120,57 +124,6 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
     }
     setPendingConfirmed(false);
   }, [user, profileChecked, profile]);
-
-  useEffect(() => {
-    if (!user) return;
-
-    const STORAGE_KEY = 'lumos_last_activity';
-    // 3 horas, ou 3 dias quando a pessoa marcou "Manter conectado neste aparelho". Ver lib/sessao.ts.
-    const CHECK_INTERVAL = 60 * 1000; // check every minute
-
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored) {
-      lastActivityRef.current = parseInt(stored, 10);
-    } else {
-      localStorage.setItem(STORAGE_KEY, Date.now().toString());
-    }
-
-    const updateActivity = throttle(() => {
-      const now = Date.now();
-      lastActivityRef.current = now;
-      localStorage.setItem(STORAGE_KEY, now.toString());
-      setShowTimeoutWarning(false);
-    }, 60000);
-
-    const checkInactivity = () => {
-      const storedActivity = localStorage.getItem(STORAGE_KEY);
-      const lastActivity = storedActivity ? parseInt(storedActivity, 10) : lastActivityRef.current;
-      const idle = Date.now() - lastActivity;
-      const TIMEOUT_MS = limiteDeInatividadeMs();
-
-      if (idle > TIMEOUT_MS) {
-        signOut();
-        window.location.href = '/login?timeout=true';
-      } else if (idle > TIMEOUT_MS - TIMEOUT_WARNING_MS) {
-        setShowTimeoutWarning(true);
-      } else {
-        setShowTimeoutWarning(false);
-      }
-    };
-
-    window.addEventListener('mousemove', updateActivity);
-    window.addEventListener('keydown', updateActivity);
-    window.addEventListener('click', updateActivity);
-
-    const interval = setInterval(checkInactivity, CHECK_INTERVAL);
-
-    return () => {
-      window.removeEventListener('mousemove', updateActivity);
-      window.removeEventListener('keydown', updateActivity);
-      window.removeEventListener('click', updateActivity);
-      clearInterval(interval);
-    };
-  }, [user, signOut]);
 
   if (loading || !profileChecked) {
     return (
@@ -239,28 +192,63 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
     );
   }
 
+  return null;
+}
+
+function AvisoDeInatividade({ onRenovar }: { onRenovar: () => void }) {
+  return (
+    <div className="fixed top-0 left-0 right-0 z-[300] bg-yellow-500 text-black px-4 py-2 flex items-center justify-between text-sm font-semibold shadow-lg">
+      <span>⚠️ Sua sessão expira em menos de 5 minutos por inatividade. Clique em qualquer lugar para continuar.</span>
+      <button onClick={onRenovar} className="ml-4 underline hover:no-underline">
+        Renovar sessão
+      </button>
+    </div>
+  );
+}
+
+function AuthWrapper({ children }: { children: React.ReactNode }) {
+  const { user, profile, signOut } = useAuth();
+  const { avisar, renovar } = useInatividade(user, signOut);
+  const bloqueio = usePortaoDeAcesso();
+  if (bloqueio) return bloqueio;
+
+  // Freela não entra em nenhuma tela interna: nada de menu, presença, sino ou comemoração.
+  if (profile?.role === 'freela') return <Navigate to="/freela" replace />;
+
   // Removed old role-based redirections to allow all roles to land on the Home page (/)
 
   return (
     <LayoutProvider>
-      {showTimeoutWarning && (
-        <div className="fixed top-0 left-0 right-0 z-[300] bg-yellow-500 text-black px-4 py-2 flex items-center justify-between text-sm font-semibold shadow-lg">
-          <span>⚠️ Sua sessão expira em menos de 5 minutos por inatividade. Clique em qualquer lugar para continuar.</span>
-          <button
-            onClick={() => {
-              localStorage.setItem('lumos_last_activity', Date.now().toString());
-              setShowTimeoutWarning(false);
-            }}
-            className="ml-4 underline hover:no-underline"
-          >
-            Renovar sessão
-          </button>
-        </div>
-      )}
+      {avisar && <AvisoDeInatividade onRenovar={renovar} />}
       {/* Comemoração de projeto novo: aparece na hora (realtime) em qualquer página. */}
       <NewProjectCelebration />
       <Sidebar>{children}</Sidebar>
     </LayoutProvider>
+  );
+}
+
+/** Mesmo portão da equipe, mas só para freela, com o layout próprio do portal. */
+function FreelaWrapper({ children }: { children: React.ReactNode }) {
+  const { user, profile, signOut } = useAuth();
+  const { avisar, renovar } = useInatividade(user, signOut);
+  const bloqueio = usePortaoDeAcesso();
+
+  // "Último acesso", que a equipe vê em Equipe › Freelas (o portal não tem o sinal de presença).
+  const idDoFreela = profile?.role === 'freela' && profile.status === 'ativo' ? profile.id : null;
+  useEffect(() => {
+    if (!idDoFreela) return;
+    supabase.from('app_users').update({ last_seen: new Date().toISOString() }).eq('id', idDoFreela)
+      .then(undefined, () => { /* é só informativo */ });
+  }, [idDoFreela]);
+
+  if (bloqueio) return bloqueio;
+  if (profile?.role !== 'freela') return <Navigate to="/" replace />;
+
+  return (
+    <>
+      {avisar && <AvisoDeInatividade onRenovar={renovar} />}
+      <FreelaLayout>{children}</FreelaLayout>
+    </>
   );
 }
 
@@ -460,6 +448,11 @@ function AppContent() {
           <Route path="/portfolio/:slug" element={<PortfolioPublico tipo="video" />} />
           <Route path="/nota/:token" element={<NotaFiscalPublica />} />
           <Route path="/portal/:token" element={<PortalCliente />} />
+          {/* Portal do freela: só quem tem o papel freela. */}
+          <Route path="/freela" element={<FreelaWrapper><FreelaInicio /></FreelaWrapper>} />
+          <Route path="/freela/projeto/:projectId" element={<FreelaWrapper><FreelaProjeto /></FreelaWrapper>} />
+          <Route path="/freela/revisao/:versionId" element={<FreelaWrapper><FreelaRevisao /></FreelaWrapper>} />
+          <Route path="/freela/*" element={<Navigate to="/freela" replace />} />
           <Route
             path="/"
             element={

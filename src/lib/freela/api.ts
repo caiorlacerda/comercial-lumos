@@ -1,0 +1,43 @@
+/**
+ * Tudo o que o portal do freela pede ao servidor passa por aqui: as cinco funções freela_* do banco
+ * e a assinatura de vídeo. Nada de leitura direta de tabela.
+ */
+import { supabase } from '@/lib/supabase';
+import type { AnotacaoNova, DetalheDoProjeto, ProjetoDoFreela, Revisao } from './tipos';
+
+async function chamar<T>(funcao: string, args?: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.rpc(funcao, args);
+  if (error) throw error;
+  return data as T;
+}
+
+export const meusProjetos = () => chamar<ProjetoDoFreela[]>('freela_meus_projetos');
+
+export const detalheDoProjeto = (projectId: string) =>
+  chamar<DetalheDoProjeto>('freela_projeto_detalhe', { p_project_id: projectId });
+
+export const revisaoDoVideo = (versionId: string) =>
+  chamar<Revisao>('freela_get_review', { p_version_id: versionId });
+
+export const comentar = (versionId: string, timecodeMs: number, texto: string, anotacoes: AnotacaoNova[]) =>
+  chamar<string>('freela_add_comment', {
+    p_version_id: versionId, p_timecode_ms: timecodeMs, p_body: texto, p_annotations: anotacoes,
+  });
+
+export const marcarResolvido = (commentId: string, resolvido: boolean) =>
+  chamar<void>('freela_marcar_resolvido', { p_comment_id: commentId, p_resolvido: resolvido });
+
+/** Endereço temporário do arquivo: para tocar (6 h) ou para baixar (10 min, só com permissão). */
+export async function assinarVideo(versionId: string, download = false): Promise<string> {
+  const { data, error } = await supabase.functions.invoke('review-stream', {
+    body: { action: 'freela_assinar', version_id: versionId, download },
+  });
+  if (error) {
+    // O motivo ('sem_acesso', 'sem_permissao') vem no corpo da resposta, não na mensagem do erro.
+    const resposta = (error as { context?: Response }).context;
+    const corpo = await resposta?.json?.().catch(() => null);
+    throw new Error(corpo?.error || error.message);
+  }
+  if (!data?.url) throw new Error('resposta sem endereço');
+  return data.url as string;
+}
