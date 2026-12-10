@@ -827,7 +827,7 @@ function EscolherDoCadastro({ projectId, jaNaFicha, onEscolher, onClose }: {
           ? supabase.from('project_members').select('user_id, freela_id, funcao').eq('project_id', projectId)
           : Promise.resolve({ data: [] as any[], error: null }),
         supabase.from('fornecedores').select('id, nome').order('nome'),
-        supabase.from('app_users').select('id, full_name, job_title').eq('status', 'ativo').order('full_name'),
+        supabase.from('app_users').select('id, full_name, job_title').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
       ]);
       if (!vivo) return;
       if (forn.error || users.error) {

@@ -34,7 +34,7 @@ export default function VincularNomesModal({ onClose, onConcluido }: { onClose: 
     let vivo = true;
     (async () => {
       const [pr, lr] = await Promise.all([
-        supabase.from('app_users').select('id, full_name, job_title').eq('status', 'ativo').eq('hidden', false).order('full_name'),
+        supabase.from('app_users').select('id, full_name, job_title').eq('status', 'ativo').neq('role', 'freela').eq('hidden', false).order('full_name'),
         supabase.from('cronograma_linhas').select('id, semana_id, nome').eq('tipo', 'pessoa').is('user_id', null).not('nome', 'is', null),
       ]);
       if (!vivo) return;

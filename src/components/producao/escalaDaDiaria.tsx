@@ -111,7 +111,7 @@ export function useCatalogoDeEscala(projectId: string | null) {
       const [pm, forn, users] = await Promise.all([
         projectId ? supabase.from('project_members').select('user_id, freela_id, funcao').eq('project_id', projectId) : Promise.resolve({ data: [] as any[] }),
         supabase.from('fornecedores').select('id, nome').order('nome'),
-        supabase.from('app_users').select('id, full_name').eq('status', 'ativo').order('full_name'),
+        supabase.from('app_users').select('id, full_name').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
       ]);
       if (!vivo) return;
       const funcaoDe = new Map<string, string | null>();

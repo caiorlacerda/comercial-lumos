@@ -1344,7 +1344,7 @@ export default function Projetos() {
       const { data: usersData, error: uErr } = await supabase
         .from('app_users')
         .select('*')
-        .eq('status', 'ativo')
+        .eq('status', 'ativo').neq('role', 'freela')
         .order('full_name', { ascending: true });
       if (uErr) throw uErr;
 

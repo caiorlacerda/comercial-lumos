@@ -144,7 +144,7 @@ export default function Agenda() {
       profile?.id
         ? supabase.from('task_collaborators').select('task_id').eq('user_id', profile.id)
         : Promise.resolve({ data: [] as { task_id: string }[] }),
-      supabase.from('app_users').select('id, full_name').eq('status', 'ativo').order('full_name'),
+      supabase.from('app_users').select('id, full_name').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
       buscarEscalas(),
     ]);
 

@@ -314,7 +314,7 @@ export default function CustosProjetoDetalhe() {
         supabase
           .from('app_users')
           .select('id, full_name')
-          .eq('status', 'ativo')
+          .eq('status', 'ativo').neq('role', 'freela')
           .order('full_name', { ascending: true }),
         supabase
           .from('clients')

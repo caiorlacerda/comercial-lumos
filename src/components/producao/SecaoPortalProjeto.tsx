@@ -56,7 +56,7 @@ export default function SecaoPortalProjeto({ projectId, clientId }: { projectId:
       supabase.from('project_portal_saude').select('calculada, exibida, motivo, liberar_em').eq('project_id', projectId).maybeSingle(),
       supabase.from('portal_pendencias').select('id, texto, prazo, concluida_em').eq('project_id', projectId).order('created_at'),
       supabase.from('project_portal_equipe').select('app_user_id, ordem').eq('project_id', projectId).order('ordem').order('app_user_id'),
-      supabase.from('app_users').select('id, full_name, hidden').eq('status', 'ativo').order('full_name'),
+      supabase.from('app_users').select('id, full_name, hidden').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
     ]);
     if (minha !== seq.current) return;
     if (faltaTabela(s.error) || faltaTabela(p.error) || faltaTabela(m.error)) { setSemBanco(true); setCarregando(false); return; }

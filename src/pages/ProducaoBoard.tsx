@@ -254,7 +254,7 @@ export default function ProducaoBoard() {
           `)
           .is('deleted_at', null)
           .eq('project.status', 'ativo'),
-        supabase.from('app_users').select('id, full_name, avatar_url').eq('status', 'ativo').order('full_name'),
+        supabase.from('app_users').select('id, full_name, avatar_url').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
       ]);
 
       if (tasksRes.error) throw tasksRes.error;

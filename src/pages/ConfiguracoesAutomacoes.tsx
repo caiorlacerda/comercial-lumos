@@ -148,7 +148,7 @@ export default function ConfiguracoesAutomacoes() {
     // 2) O time, para as duas escolhas de gente. select('*') porque pedir
     //    revisor_fixo pelo nome derrubaria a consulta num banco atrasado.
     const { data: users, error: erroUsers } = await supabase
-      .from('app_users').select('*').eq('status', 'ativo').order('full_name');
+      .from('app_users').select('*').eq('status', 'ativo').neq('role', 'freela').order('full_name');
     if (erroUsers) {
       console.error('Erro ao ler o time:', erroUsers);
       toast.error('Não foi possível carregar a lista de pessoas.');

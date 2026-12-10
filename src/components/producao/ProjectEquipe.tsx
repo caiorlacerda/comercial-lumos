@@ -118,7 +118,7 @@ export default function ProjectEquipe({ projectId, canManage }: Props) {
     if (!addAberto) return;
     (async () => {
       const [users, freelas] = await Promise.all([
-        supabase.from('app_users').select('id, full_name, job_title').eq('status', 'ativo').order('full_name'),
+        supabase.from('app_users').select('id, full_name, job_title').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
         supabase.from('fornecedores').select('id, nome').order('nome'),
       ]);
       const lista: Candidato[] = [

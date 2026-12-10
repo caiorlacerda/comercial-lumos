@@ -155,7 +155,7 @@ export default function CronogramaPrazos() {
       setTasks(taskData);
 
       const [{ data: usersData }, { data: projData }] = await Promise.all([
-        supabase.from('app_users').select('id, full_name, avatar_url, role, status').eq('status', 'ativo').order('full_name'),
+        supabase.from('app_users').select('id, full_name, avatar_url, role, status').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
         supabase.from('projects').select('id, name, code').order('created_at', { ascending: false }),
       ]);
       setUsers((usersData as AppUser[]) || []);

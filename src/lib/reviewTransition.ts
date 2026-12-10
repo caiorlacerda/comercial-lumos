@@ -73,7 +73,7 @@ async function avisarDecisaoMarcadaNaMao(
   try {
     const ids = new Set<string>();
     const { data: papeis } = await supabase.from('app_users')
-      .select('id').eq('status', 'ativo').in('role', ['admin', 'atendimento']);
+      .select('id').eq('status', 'ativo').neq('role', 'freela').in('role', ['admin', 'atendimento']);
     (papeis ?? []).forEach((u: any) => ids.add(u.id));
     if (v.task_id) {
       const { data: t } = await supabase.from('project_tasks').select('responsavel_id').eq('id', v.task_id).maybeSingle();

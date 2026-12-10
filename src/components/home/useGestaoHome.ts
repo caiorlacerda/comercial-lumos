@@ -38,7 +38,7 @@ export function useGestaoHome(ativo: boolean): DadosGestao | undefined {
       supabase.from('project_tasks')
         .select('id, project_id, titulo, status, data_fim, responsavel_id, project:projects!inner(id, name, status)')
         .eq('project.status', 'ativo').is('deleted_at', null),
-      supabase.from('app_users').select('id, full_name, avatar_url, role, hidden').eq('status', 'ativo'),
+      supabase.from('app_users').select('id, full_name, avatar_url, role, hidden').eq('status', 'ativo').neq('role', 'freela'),
       supabase.from('video_versions')
         .select('id, group_id, versao, status, updated_at, file_name, project_id, task_id, project:projects!inner(id, name, status)')
         .eq('project.status', 'ativo'),

@@ -27,7 +27,13 @@ export async function notify(opts: {
   /** 'personal' (default) ou 'team' (marco visível pra todo mundo). */
   scope?: 'personal' | 'team';
 }) {
-  const activeUserIds = opts.userIds.filter(Boolean);
+  const pedidos = opts.userIds.filter(Boolean);
+  if (!pedidos.length) return;
+
+  // Freela nunca recebe notificação interna (o banco também descarta).
+  const { data: freelas } = await supabase.from('app_users').select('id').in('id', pedidos).eq('role', 'freela');
+  const ehFreela = new Set((freelas ?? []).map(u => u.id));
+  const activeUserIds = pedidos.filter(id => !ehFreela.has(id));
   if (!activeUserIds.length) return;
 
   const actor_id = opts.actorId === undefined ? await currentActorId() : opts.actorId;
@@ -57,6 +63,7 @@ export async function getAdminUserIds(): Promise<string[]> {
     .from('app_users')
     .select('id')
     .eq('role', 'admin')
+    .neq('role', 'freela')
     .eq('status', 'ativo');
   if (error) {
     console.error('Error fetching admin user ids:', error);
@@ -70,6 +77,7 @@ export async function getAllActiveUserIds(): Promise<string[]> {
   const { data, error } = await supabase
     .from('app_users')
     .select('id')
+    .neq('role', 'freela')
     .eq('status', 'ativo');
   if (error) {
     console.error('Error fetching active user ids:', error);
@@ -90,6 +98,9 @@ export async function getUserIdsWithPermission(permission: string): Promise<stri
   }
 
   return (data ?? []).filter(u => {
+    // Freela não tem permissão interna, nem avulsa (igual ao can() do useAuth).
+    if (u.role === 'freela') return false;
+
     // Admins automatically bypass any permission restrictions
     if (u.role === 'admin') return true;
     
@@ -110,6 +121,7 @@ export async function getUserIdsWithPermission(permission: string): Promise<stri
       editor: ['reembolso', 'ordem_do_dia', 'fornecedores', 'cronograma_edicao', 'acessos', 'equipamentos'],
       social_media: ['reembolso', 'ordem_do_dia', 'fornecedores', 'cronograma_edicao', 'acessos', 'equipamentos'],
       basico: ['reembolso'],
+      freela: [],
     };
     const rolePermissions = defaults[u.role as string] || [];
     return rolePermissions.includes(permission);
