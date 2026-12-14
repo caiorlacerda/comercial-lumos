@@ -10,7 +10,7 @@ import {
   mascararTelefone, telefoneParaE164, telefoneValido, telefoneParaGravar,
   emailValido, normalizarEmail, sugerirDominio,
   validarChavePix, mascararChavePix, montarPaymentInfo, lerPaymentInfo, PAGAMENTO_VAZIO,
-  inferirAtuacao, tipoDaAtuacao, avaliarNome, avaliarDocumento, avisoDoTelefone, normalizarParaGravar,
+  inferirAtuacao, tipoDaAtuacao, avaliarNome, avaliarDocumento, avisoDoTelefone, normalizarParaGravar, linkDoWhatsApp,
 } from '../../src/lib/fornecedorDados.ts';
 import { BANCOS, acharBanco, filtrarBancos } from '../../src/lib/bancos.ts';
 import {
@@ -204,7 +204,7 @@ test('telefoneParaE164: formatos reais do cadastro', () => {
 test('telefoneParaE164: 11 dígitos começando com 55 é DDD 55 (RS), não código do país', () => {
   assert.equal(telefoneParaE164('(55) 99999-1234'), '+5555999991234');
   assert.equal(telefoneParaE164('55999991234'), '+5555999991234');
-  assert.equal(telefoneParaE164('+55 55 99999-1234'), '+555599999123' + '4');
+  assert.equal(telefoneParaE164('+55 55 99999-1234'), '+5555999991234');
 });
 
 test('telefoneParaE164: o que não dá para inferir fica como veio (null)', () => {
@@ -251,6 +251,19 @@ test('mascararTelefone: progressiva e aceita colar +55 / 0xx', () => {
   assert.equal(mascararTelefone('011 99999-9999'), '(11) 99999-9999');
   assert.equal(mascararTelefone('(55) 99999-1234'), '(55) 99999-1234');
   assert.equal(mascararTelefone('119999999999999'), '(11) 99999-9999');
+});
+
+test('linkDoWhatsApp: E.164, formatos antigos e DDD 55 (não é o código do país)', () => {
+  assert.equal(linkDoWhatsApp('+5511999999999'), 'https://wa.me/5511999999999');
+  assert.equal(linkDoWhatsApp('(11) 99999-9999'), 'https://wa.me/5511999999999');
+  assert.equal(linkDoWhatsApp('11 3333-4444'), 'https://wa.me/551133334444');
+  assert.equal(linkDoWhatsApp('+5555999991234'), 'https://wa.me/5555999991234');   // E.164 de DDD 55 (13 dígitos)
+  assert.equal(linkDoWhatsApp('(55) 99999-1234'), 'https://wa.me/5555999991234');  // DDD 55, 11 dígitos: acrescenta o país
+  assert.equal(linkDoWhatsApp('55999991234'), 'https://wa.me/5555999991234');
+  assert.equal(linkDoWhatsApp('+351 912 345 678'), 'https://wa.me/351912345678');   // internacional: como está
+  assert.equal(linkDoWhatsApp('011 99999-9999'), 'https://wa.me/5511999999999');
+  assert.equal(linkDoWhatsApp(''), null);
+  assert.equal(linkDoWhatsApp(null), null);
 });
 
 // ───────────────────────── e-mail ─────────────────────────

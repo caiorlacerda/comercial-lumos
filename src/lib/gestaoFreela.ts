@@ -2,6 +2,7 @@
 // O portal do freela não importa nada daqui: ele só fala com o banco pelas RPCs (src/lib/freela).
 import { supabase } from '@/lib/supabase';
 import { logAudit } from '@/hooks/useAuditLog';
+import { formatName } from '@/lib/format';
 
 /**
  * Quem pode criar (e reenviar) o LOGIN de um freela. Dar acesso a um projeto é liberado para toda a
@@ -73,7 +74,7 @@ async function chamar(funcao: string, body: Record<string, unknown>): Promise<st
 }
 
 export async function convidarFreela(f: { id: string; nome: string; email: string | null }): Promise<string | null> {
-  const erro = await chamar('invite-user', { role: 'freela', fornecedor_id: f.id, email: f.email, full_name: f.nome });
+  const erro = await chamar('invite-user', { role: 'freela', fornecedor_id: f.id, email: f.email, full_name: formatName(f.nome) });
   // Sem notify(): freela não recebe notificação interna.
   if (!erro) logAudit('freela_convidado', `Convite de freela enviado para "${f.nome}"`, { fornecedor_id: f.id });
   return erro;

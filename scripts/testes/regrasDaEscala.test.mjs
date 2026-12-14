@@ -228,7 +228,26 @@ test('dados do time: pessoa da casa usa team_members e cai no app_users quando f
 
 test('dados do time: fornecedor vira "(fornecedor)" com CNPJ, telefone e e-mail dele', () => {
   const f = pessoaDoTimeDaEscala({ funcao: 'Drone', freela: { nome: 'Forn LTDA', cnpj: '12', telefone: '34', email: 'f@x.com' } });
-  assert.deepEqual(f, { nome: 'Forn LTDA', funcao: 'Drone', fornecedor: true, cnpj: '12', telefone: '34', email: 'f@x.com' });
+  // O nome do fornecedor passa pelo formatName (nome de cadastro costuma vir em CAIXA ALTA).
+  assert.deepEqual(f, { nome: 'Forn Ltda', funcao: 'Drone', fornecedor: true, cnpj: '12', telefone: '34', email: 'f@x.com' });
+});
+
+test('dados do time: nome de fornecedor em caixa alta sai formatado, sem partícula em maiúsculas', () => {
+  const f = pessoaDoTimeDaEscala({ funcao: 'Câmera', freela: { nome: 'SOFIA RIBEIRO LOPES DE ARAUJO', cnpj: '', telefone: '', email: '' } });
+  assert.equal(f.nome, 'Sofia Ribeiro Lopes de Araujo');
+});
+
+test('dados do time: fornecedor com documento mascarado ou só dígitos, e rótulo CPF/CNPJ pelo número de dígitos', () => {
+  const linhasDe = (cnpj, telefone) => montarDadosDoTime({
+    nome: 'D',
+    equipe: [{ nome: 'Forn', fornecedor: true, cnpj, cpf: 'NAO', telefone, email: '' }],
+  }).split('\n').pop();
+  assert.equal(linhasDe('11222333000181', '+5511999999999'), '1. Forn (fornecedor) – CNPJ 11.222.333/0001-81 – Tel. (11) 99999-9999');
+  assert.equal(linhasDe('11.222.333/0001-81', '11999999999'), '1. Forn (fornecedor) – CNPJ 11.222.333/0001-81 – Tel. (11) 99999-9999');
+  assert.equal(linhasDe('52998224725', '(11) 3333-4444'), '1. Forn (fornecedor) – CPF 529.982.247-25 – Tel. (11) 3333-4444');
+  assert.equal(linhasDe('529.982.247-25', ''), '1. Forn (fornecedor) – CPF 529.982.247-25');
+  assert.equal(linhasDe('', '996240906'), '1. Forn (fornecedor) – Tel. 996240906');
+  assert.equal(linhasDe(null, null), '1. Forn (fornecedor)');
 });
 
 test('dados do time: PIX, endereço, nascimento, emergência e valores nunca saem, mesmo que venham na linha', () => {

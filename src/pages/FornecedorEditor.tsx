@@ -6,8 +6,15 @@ import { ArrowLeft, Truck, Plus, Trash2, Save } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
-import Select from '@/components/ui/Select';
 import ServicosDatalist from '@/components/common/ServicosDatalist';
+import { useConfirm } from '@/components/ui/useConfirm';
+import CamposDadosCadastrais, { CADASTRO_VAZIO, type DadosCadastro } from '@/components/fornecedor/CamposDadosCadastrais';
+import PagamentoGuiado from '@/components/fornecedor/PagamentoGuiado';
+import { formatDoc, formatPhone } from '@/lib/format';
+import {
+  inferirAtuacao, lerPaymentInfo, montarPaymentInfo, normalizarParaGravar, PAGAMENTO_VAZIO, tipoDaAtuacao,
+  type DadosPagamento,
+} from '@/lib/fornecedorDados';
 
 const CurrencyInput = ({ value, onChange, className }: any) => {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -36,17 +43,27 @@ export default function FornecedorEditor() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   
-  const [formData, setFormData] = useState({
-    nome: '',
-    cnpj: '',
-    telefone: '',
-    email: '',
-    payment_info: '',
-    notes: '',
-    tipo: 'profissional',
-    cidade: ''
-  });
-  
+  const { confirm, dialog } = useConfirm();
+
+  const [cadastro, setCadastro] = useState<DadosCadastro>(CADASTRO_VAZIO);
+  const [notes, setNotes] = useState('');
+  // Só grava `tipo` se a pessoa mexeu na pergunta "Como você atua?" (a opção de um registro antigo é inferida).
+  const [atuacaoAlterada, setAtuacaoAlterada] = useState(false);
+  // Linha como veio do banco: tudo o que não for alterado fica como está.
+  const [original, setOriginal] = useState<any | null>(null);
+
+  // Pagamento: texto padronizado (formulário guiado) ou texto livre de cadastro antigo, que nunca é convertido sozinho.
+  const [pagamento, setPagamento] = useState<DadosPagamento>(PAGAMENTO_VAZIO);
+  const [pagamentoInicial, setPagamentoInicial] = useState('');
+  const [pagamentoLegado, setPagamentoLegado] = useState(false);
+  const [legadoTexto, setLegadoTexto] = useState('');
+  const [reorganizando, setReorganizando] = useState(false);
+
+  const mudarCadastro = (patch: Partial<DadosCadastro>) => {
+    if (patch.atuacao !== undefined) setAtuacaoAlterada(true);
+    setCadastro(prev => ({ ...prev, ...patch }));
+  };
+
   const [services, setServices] = useState<ServiceItem[]>([
     { tipo_servico: '', valor: 0, notes: '' }
   ]);
@@ -69,16 +86,26 @@ export default function FornecedorEditor() {
       
       if (error) throw error;
       
-      setFormData({
+      setOriginal(supplier);
+      setCadastro({
+        atuacao: inferirAtuacao({ documento: supplier.cnpj, nome: supplier.nome, tipo: supplier.tipo }),
         nome: supplier.nome,
-        cnpj: supplier.cnpj || '',
-        telefone: supplier.telefone || '',
+        documento: formatDoc(supplier.cnpj),
+        telefone: formatPhone(supplier.telefone),
         email: supplier.email || '',
-        payment_info: supplier.payment_info || '',
-        notes: supplier.notes || '',
-        tipo: supplier.tipo || 'profissional',
-        cidade: supplier.cidade || ''
+        cidade: supplier.cidade || '',
+        cep: '',
       });
+      setNotes(supplier.notes || '');
+      const textoPagamento: string = supplier.payment_info || '';
+      const lido = lerPaymentInfo(textoPagamento);
+      if (lido) {
+        setPagamento(lido);
+        setPagamentoInicial(montarPaymentInfo(lido));
+      } else if (textoPagamento.trim()) {
+        setPagamentoLegado(true);
+        setLegadoTexto(textoPagamento);
+      }
 
       const { data: sData, error: sError } = await supabase
         .from('fornecedor_servicos')
@@ -124,7 +151,7 @@ export default function FornecedorEditor() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.nome.trim()) {
+    if (!cadastro.nome.trim()) {
       toast.error('O nome do fornecedor é obrigatório.');
       return;
     }
@@ -133,17 +160,59 @@ export default function FornecedorEditor() {
       setSaving(true);
       let supplierId = id;
 
-      const payload = {
-        nome: formData.nome.trim(),
-        cnpj: formData.cnpj.trim() || null,
-        telefone: formData.telefone.trim() || null,
-        email: formData.email.trim() || null,
-        payment_info: formData.payment_info.trim() || null,
-        notes: formData.notes.trim() || null,
-        tipo: formData.tipo,
-        cidade: formData.cidade.trim() || null,
-        updated_at: new Date().toISOString()
-      };
+      const dados = normalizarParaGravar({
+        nome: cadastro.nome,
+        documento: cadastro.documento,
+        telefone: cadastro.telefone,
+        email: cadastro.email,
+        cidade: cadastro.cidade,
+      });
+      const atuacao = cadastro.atuacao ?? inferirAtuacao({ documento: dados.cnpj, nome: dados.nome });
+      const pagamentoGuiado = montarPaymentInfo(pagamento);
+
+      // Pagamento de cadastro antigo (texto livre): só muda se a pessoa editar o texto ou reorganizar no formulário guiado.
+      let paymentInfo: string | null | undefined; // undefined = não mexe
+      if (pagamentoLegado && !reorganizando) {
+        const novo = legadoTexto.trim() || null;
+        if (novo !== ((original?.payment_info || '').trim() || null)) paymentInfo = novo;
+      } else if (pagamentoLegado && reorganizando) {
+        if (pagamentoGuiado) {
+          const ok = await confirm({
+            title: 'Substituir o texto do pagamento?',
+            message: 'O texto atual do pagamento será substituído pelo que está no formulário guiado. Isso não pode ser desfeito.',
+            confirmLabel: 'Substituir',
+          });
+          if (!ok) return;
+          paymentInfo = pagamentoGuiado;
+        }
+      } else if (pagamentoGuiado !== pagamentoInicial) {
+        paymentInfo = pagamentoGuiado || null;
+      }
+
+      let payload: Record<string, any>;
+      if (id) {
+        // Edição: só vai para o banco o que a pessoa alterou (editar o telefone não reclassifica o tipo
+        // nem reescreve documento, e-mail ou pagamento antigos).
+        const ref = normalizarParaGravar({
+          nome: original?.nome || '', documento: original?.cnpj || '', telefone: original?.telefone || '',
+          email: original?.email || '', cidade: original?.cidade || '',
+        });
+        payload = { updated_at: new Date().toISOString() };
+        for (const k of ['nome', 'cnpj', 'telefone', 'email', 'cidade'] as const) {
+          if (dados[k] !== ref[k]) payload[k] = dados[k];
+        }
+        if (notes.trim() !== (original?.notes || '').trim()) payload.notes = notes.trim() || null;
+        if (atuacaoAlterada && tipoDaAtuacao(atuacao) !== original?.tipo) payload.tipo = tipoDaAtuacao(atuacao);
+        if (paymentInfo !== undefined) payload.payment_info = paymentInfo;
+      } else {
+        payload = {
+          ...dados,
+          notes: notes.trim() || null,
+          tipo: tipoDaAtuacao(atuacao),
+          payment_info: paymentInfo === undefined ? (pagamentoGuiado || null) : paymentInfo,
+          updated_at: new Date().toISOString(),
+        };
+      }
 
       // Antes da migration as colunas tipo/cidade não existem; nesse caso
       // salva sem elas em vez de perder o cadastro.
@@ -239,6 +308,7 @@ export default function FornecedorEditor() {
 
   return (
     <div className="space-y-6 font-work-sans">
+      {dialog}
       <button
         onClick={goBack}
         className="flex items-center gap-2 text-xs font-black uppercase text-lumos-text-secondary hover:text-lumos-yellow transition-all"
@@ -260,88 +330,60 @@ export default function FornecedorEditor() {
         </div>
 
         <form onSubmit={handleSave} className="space-y-8">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">Nome do Fornecedor *</label>
-              <input 
-                required
-                type="text" 
-                className="input-lumos w-full h-10 px-4" 
-                placeholder="Ex: Carlos Filmmaker"
-                value={formData.nome}
-                onChange={e => setFormData({ ...formData, nome: e.target.value })}
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">CNPJ / CPF</label>
-              <input 
-                type="text" 
-                className="input-lumos w-full h-10 px-4" 
-                placeholder="Ex: 00.000.000/0001-00"
-                value={formData.cnpj}
-                onChange={e => setFormData({ ...formData, cnpj: e.target.value })}
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">Telefone</label>
-              <input 
-                type="text" 
-                className="input-lumos w-full h-10 px-4" 
-                placeholder="Ex: (11) 99999-9999"
-                value={formData.telefone}
-                onChange={e => setFormData({ ...formData, telefone: e.target.value })}
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">E-mail</label>
-              <input 
-                type="email" 
-                className="input-lumos w-full h-10 px-4" 
-                placeholder="Ex: contato@fornecedor.com"
-                value={formData.email}
-                onChange={e => setFormData({ ...formData, email: e.target.value })}
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">Tipo</label>
-              <Select
-                className="input-lumos w-full h-10"
-                value={formData.tipo}
-                onChange={v => setFormData({ ...formData, tipo: v })}
-                options={[
-                  { value: 'profissional', label: 'Profissional' },
-                  { value: 'empresa', label: 'Empresa' },
-                ]}
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">Cidade</label>
-              <input 
-                type="text" 
-                className="input-lumos w-full h-10 px-4" 
-                placeholder="Ex: São Paulo, SP"
-                value={formData.cidade}
-                onChange={e => setFormData({ ...formData, cidade: e.target.value })}
-              />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <label className="text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">Dados de Pagamento (PIX, Conta, etc)</label>
-              <textarea 
-                className="input-lumos w-full p-4 h-20 resize-none" 
-                placeholder="Ex: Chave PIX Celular: (11) 99999-9999 (Nubank)"
-                value={formData.payment_info}
-                onChange={e => setFormData({ ...formData, payment_info: e.target.value })}
-              />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <label className="text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">Observações Gerais</label>
-              <textarea 
-                className="input-lumos w-full p-4 h-20 resize-none" 
-                placeholder="Notas ou termos gerais acordados com o fornecedor..."
-                value={formData.notes}
-                onChange={e => setFormData({ ...formData, notes: e.target.value })}
-              />
-            </div>
+          <CamposDadosCadastrais
+            variante="interno"
+            valor={cadastro}
+            onChange={mudarCadastro}
+            avisarSemEmail
+          />
+
+          <div className="space-y-4 pt-6 border-t border-lumos-border/40">
+            {pagamentoLegado && !reorganizando ? (
+              <div className="space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-widest text-lumos-text-secondary">Dados de pagamento</h3>
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">Texto atual do pagamento</label>
+                  <textarea
+                    className="input-lumos w-full p-4 h-24 resize-none"
+                    value={legadoTexto}
+                    onChange={e => setLegadoTexto(e.target.value)}
+                  />
+                  <p className="text-[11px] text-lumos-text-secondary">
+                    Cadastro antigo, em texto livre: fica exatamente como está até você editar ou reorganizar.
+                  </p>
+                </div>
+                <button type="button" onClick={() => setReorganizando(true)} className="btn-secondary h-10 px-4 text-xs font-bold">
+                  Reorganizar no formulário guiado
+                </button>
+              </div>
+            ) : (
+              <>
+                {pagamentoLegado && reorganizando && (
+                  <div className="flex flex-wrap items-center gap-3 rounded-lg border border-yellow-500/30 bg-yellow-500/10 px-3 py-2 text-xs text-lumos-text-primary">
+                    <span className="flex-1 basis-[14rem]">Ao salvar, o texto atual do pagamento será substituído pelo que você preencher aqui. Se deixar em branco, o texto atual fica.</span>
+                    <button type="button" onClick={() => { setReorganizando(false); setPagamento(PAGAMENTO_VAZIO); }} className="font-bold underline underline-offset-2">
+                      Voltar ao texto atual
+                    </button>
+                  </div>
+                )}
+                <PagamentoGuiado
+                  variante="interno"
+                  valor={pagamento}
+                  onChange={patch => setPagamento(prev => ({ ...prev, ...patch }))}
+                  documentoCadastro={cadastro.documento}
+                />
+              </>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">Observações Gerais</label>
+            <textarea
+              className="input-lumos w-full p-4 h-20 resize-none"
+              placeholder="Notas ou termos gerais acordados com o fornecedor..."
+              value={notes}
+              onChange={e => setNotes(e.target.value)}
+            />
           </div>
 
           <div className="space-y-4 pt-6 border-t border-lumos-border/40">

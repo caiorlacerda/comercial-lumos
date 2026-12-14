@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
 import { useConfirm } from '@/components/ui/useConfirm';
 import Button from '@/components/ui/Button';
+import { formatName } from '@/lib/format';
 import StatusChip from '@/components/ui/StatusChip';
 import { EsqueletoItens } from '@/components/ui/Esqueleto';
 import PainelAcessoFreela, { type LoginDeFreela } from '@/components/freela/PainelAcessoFreela';
@@ -65,7 +66,7 @@ export default function AbaFreelas() {
   }, { replace: true });
 
   const convidar = async (f: Fornecedor) => {
-    if (!(await confirm({ title: 'Convidar para a Lulu', message: `${f.nome} vai receber um e-mail em ${f.email} para criar a senha.`, confirmLabel: 'Enviar convite' }))) return;
+    if (!(await confirm({ title: 'Convidar para a Lulu', message: `${formatName(f.nome)} vai receber um e-mail em ${f.email} para criar a senha.`, confirmLabel: 'Enviar convite' }))) return;
     setConvidando(f.id);
     const erro = await convidarFreela(f);
     setConvidando(null);

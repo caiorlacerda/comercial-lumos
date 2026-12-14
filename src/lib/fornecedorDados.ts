@@ -118,7 +118,8 @@ export function mascararDocumento(entrada?: string | null, modo: ModoDocumento =
 }
 
 export function modoDaAtuacao(a: Atuacao | null): ModoDocumento {
-  return a === 'pf' ? 'cpf' : a === 'mei' || a === 'empresa' ? 'cnpj' : 'auto';
+  // PF aceita colar um CNPJ por engano (a máscara vira CNPJ e o aviso oferece trocar a opção).
+  return a === 'mei' || a === 'empresa' ? 'cnpj' : 'auto';
 }
 
 export function tipoDoDocumento(entrada?: string | null): 'cpf' | 'cnpj' | null {
@@ -258,6 +259,18 @@ export function telefoneValido(s?: string | null): boolean {
   if (!DDDS_VALIDOS.has(d.slice(0, 2))) return false;
   if (d.length === 11 && d[2] !== '9') return false;
   return true;
+}
+
+/**
+ * Link do WhatsApp (wa.me). O banco guarda telefone em E.164 (+5511999999999) nos cadastros novos e em
+ * formatos soltos nos antigos. Só acrescenta o 55 do país quando o número é DDD + telefone (10/11 dígitos):
+ * um número de 11 dígitos que começa com 55 é o DDD 55 (RS), não o país. Com 12/13 dígitos, já tem o país.
+ */
+export function linkDoWhatsApp(tel?: string | null): string | null {
+  let d = soDigitos(tel).replace(/^0+/, '');
+  if (!d) return null;
+  if (d.length === 10 || d.length === 11) d = `55${d}`;
+  return `https://wa.me/${d}`;
 }
 
 /** Valor que vai para o banco: E.164 quando possível, senão o que foi digitado (aparado). */
@@ -413,7 +426,9 @@ export function montarPaymentInfo(d: DadosPagamento): string {
   if (chave && d.tipoChave && d.tipoChave !== 'nenhuma') {
     linhas.push(`PIX (${ROTULO_CHAVE_PIX[d.tipoChave]}): ${chave}`);
   }
-  const banco = umaLinha(d.banco);
+  // Banco da lista: nome canônico + código ("Nubank (260)"), mesmo que tenha sido digitado em minúsculas.
+  const daLista = d.bancoCodigo ? acharBanco(d.bancoCodigo) : null;
+  const banco = daLista ? daLista.nome : umaLinha(d.banco);
   if (banco) linhas.push(`Banco: ${banco}${d.bancoCodigo ? ` (${umaLinha(d.bancoCodigo)})` : ''}`);
   const agencia = limparAgenciaOuConta(d.agencia);
   if (agencia) linhas.push(`Agência: ${agencia}`);

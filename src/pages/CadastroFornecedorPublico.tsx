@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Trash2, CheckCircle2, Send } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import PaginaPublica, { MONO, SERIF, ROTULO_PUBLICO, CAMPO_PUBLICO, BOTAO_AMARELO, BOTAO_CONTORNO, CARTAO_VIDRO_FORTE } from '@/components/publico/PaginaPublica';
@@ -6,6 +6,12 @@ import { useToast } from '@/context/ToastContext';
 import { notify, getAdminUserIds } from '@/lib/notifications/notify';
 import { NOTIFICATION_EVENTS } from '@/lib/notifications/events';
 import ServicosDatalist from '@/components/common/ServicosDatalist';
+import CamposDadosCadastrais, { CADASTRO_VAZIO, type DadosCadastro } from '@/components/fornecedor/CamposDadosCadastrais';
+import PagamentoGuiado from '@/components/fornecedor/PagamentoGuiado';
+import {
+  emailValido, inferirAtuacao, montarPaymentInfo, normalizarEmail, normalizarParaGravar, PAGAMENTO_VAZIO, tipoDaAtuacao,
+  type DadosPagamento,
+} from '@/lib/fornecedorDados';
 
 
 const CurrencyInput = ({ value, onChange, className }: any) => {
@@ -30,14 +36,16 @@ export default function CadastroFornecedorPublico() {
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState(false);
 
-  const [formData, setFormData] = useState({
-    nome: '',
-    cnpj: '',
-    telefone: '',
-    email: '',
-    payment_info: '',
-    notes: ''
-  });
+  const [cadastro, setCadastro] = useState<DadosCadastro>(CADASTRO_VAZIO);
+  const [pagamento, setPagamento] = useState<DadosPagamento>(PAGAMENTO_VAZIO);
+  const [notes, setNotes] = useState('');
+  const [erroEmail, setErroEmail] = useState<string | null>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+
+  const mudarCadastro = (patch: Partial<DadosCadastro>) => {
+    if (patch.email !== undefined) setErroEmail(null);
+    setCadastro(prev => ({ ...prev, ...patch }));
+  };
 
   const [services, setServices] = useState<ServiceItem[]>([
     { tipo_servico: '', valor: 0, notes: '' }
@@ -58,22 +66,27 @@ export default function CadastroFornecedorPublico() {
   };
 
   const handleResetForm = () => {
-    setFormData({
-      nome: '',
-      cnpj: '',
-      telefone: '',
-      email: '',
-      payment_info: '',
-      notes: ''
-    });
+    setCadastro(CADASTRO_VAZIO);
+    setPagamento(PAGAMENTO_VAZIO);
+    setNotes('');
+    setErroEmail(null);
     setServices([{ tipo_servico: '', valor: 0, notes: '' }]);
     setSuccess(false);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.nome.trim()) {
+    if (!cadastro.nome.trim()) {
       toast.error('O nome do fornecedor é obrigatório.');
+      return;
+    }
+    // E-mail: o único campo novo obrigatório (e precisa ter formato válido). Todo o resto só AVISA.
+    if (!emailValido(cadastro.email)) {
+      setErroEmail(normalizarEmail(cadastro.email)
+        ? 'Esse e-mail parece incompleto. Confira antes de enviar.'
+        : 'Informe seu e-mail para enviar o cadastro.');
+      emailRef.current?.focus();
+      emailRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
       return;
     }
 
@@ -88,14 +101,26 @@ export default function CadastroFornecedorPublico() {
             return v.toString(16);
           });
 
+      const dados = normalizarParaGravar({
+        nome: cadastro.nome,
+        documento: cadastro.documento,
+        telefone: cadastro.telefone,
+        email: cadastro.email,
+        cidade: cadastro.cidade,
+      });
+      // Sem escolher "Como você atua?", a atuação é inferida pelo documento e pelo nome.
+      const atuacao = cadastro.atuacao ?? inferirAtuacao({ documento: dados.cnpj, nome: dados.nome });
+
       const payload = {
         id: supplierId,
-        nome: formData.nome.trim(),
-        cnpj: formData.cnpj.trim() || null,
-        telefone: formData.telefone.trim() || null,
-        email: formData.email.trim() || null,
-        payment_info: formData.payment_info.trim() || null,
-        notes: formData.notes.trim() || null,
+        nome: dados.nome,
+        cnpj: dados.cnpj,
+        telefone: dados.telefone,
+        email: dados.email,
+        cidade: dados.cidade,
+        tipo: tipoDaAtuacao(atuacao),
+        payment_info: montarPaymentInfo(pagamento) || null,
+        notes: notes.trim() || null,
         origem: 'autocadastro',
         status_cadastro: 'pendente',
         created_at: new Date().toISOString(),
@@ -132,7 +157,7 @@ export default function CadastroFornecedorPublico() {
         userIds: admins,
         event: NOTIFICATION_EVENTS.FORNECEDOR_AUTOCADASTRO,
         title: 'Novo autocadastro de fornecedor',
-        body: `Fornecedor "${formData.nome.trim()}" preencheu o cadastro público.`,
+        body: `Fornecedor "${dados.nome}" preencheu o cadastro público.`,
         link: '/producao/fornecedores'
       });
 
@@ -191,78 +216,31 @@ export default function CadastroFornecedorPublico() {
               <h2 className="border-b border-white/[0.22] pb-2 text-[11px] uppercase tracking-[3px] text-[#efc700]" style={{ fontFamily: MONO }}>
                 Dados Cadastrais
               </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="space-y-2">
-                  <label className={ROTULO_PUBLICO} style={{ fontFamily: MONO }}>
-                    Nome do Fornecedor / Razão Social *
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    className={`${CAMPO_PUBLICO} h-10`}
-                    placeholder="Ex: Carlos Filmmaker Ltda"
-                    value={formData.nome}
-                    onChange={e => setFormData({ ...formData, nome: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label className={ROTULO_PUBLICO} style={{ fontFamily: MONO }}>
-                    CNPJ / CPF
-                  </label>
-                  <input
-                    type="text"
-                    className={`${CAMPO_PUBLICO} h-10`}
-                    placeholder="Ex: 00.000.000/0001-00"
-                    value={formData.cnpj}
-                    onChange={e => setFormData({ ...formData, cnpj: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label className={ROTULO_PUBLICO} style={{ fontFamily: MONO }}>
-                    Telefone de Contato
-                  </label>
-                  <input
-                    type="text"
-                    className={`${CAMPO_PUBLICO} h-10`}
-                    placeholder="Ex: (11) 99999-9999"
-                    value={formData.telefone}
-                    onChange={e => setFormData({ ...formData, telefone: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label className={ROTULO_PUBLICO} style={{ fontFamily: MONO }}>
-                    E-mail
-                  </label>
-                  <input
-                    type="email"
-                    className={`${CAMPO_PUBLICO} h-10`}
-                    placeholder="Ex: contato@parceiro.com"
-                    value={formData.email}
-                    onChange={e => setFormData({ ...formData, email: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2 md:col-span-2">
-                  <label className={ROTULO_PUBLICO} style={{ fontFamily: MONO }}>
-                    Dados de Pagamento (PIX, Banco, Agência, Conta)
-                  </label>
-                  <textarea
-                    className={`${CAMPO_PUBLICO} h-24 resize-none py-3`}
-                    placeholder="Ex: Chave PIX Celular: (11) 99999-9999 (Banco Nubank)"
-                    value={formData.payment_info}
-                    onChange={e => setFormData({ ...formData, payment_info: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2 md:col-span-2">
-                  <label className={ROTULO_PUBLICO} style={{ fontFamily: MONO }}>
-                    Observações Gerais
-                  </label>
-                  <textarea
-                    className={`${CAMPO_PUBLICO} h-24 resize-none py-3`}
-                    placeholder="Alguma observação, restrição ou observação contratual..."
-                    value={formData.notes}
-                    onChange={e => setFormData({ ...formData, notes: e.target.value })}
-                  />
-                </div>
+              <CamposDadosCadastrais
+                variante="publico"
+                valor={cadastro}
+                onChange={mudarCadastro}
+                comCep
+                emailObrigatorio
+                erroEmail={erroEmail}
+                emailRef={emailRef}
+              />
+              <PagamentoGuiado
+                variante="publico"
+                valor={pagamento}
+                onChange={patch => setPagamento(prev => ({ ...prev, ...patch }))}
+                documentoCadastro={cadastro.documento}
+              />
+              <div className="space-y-2">
+                <label className={ROTULO_PUBLICO} style={{ fontFamily: MONO }}>
+                  Observações Gerais
+                </label>
+                <textarea
+                  className={`${CAMPO_PUBLICO} h-24 resize-none py-3`}
+                  placeholder="Alguma observação, restrição ou observação contratual..."
+                  value={notes}
+                  onChange={e => setNotes(e.target.value)}
+                />
               </div>
             </div>
 

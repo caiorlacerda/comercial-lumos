@@ -11,6 +11,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
 import { formatName, formatDoc, formatPhone } from '@/lib/format';
+import { linkDoWhatsApp } from '@/lib/fornecedorDados';
 import Modal from '@/components/common/Modal';
 import Select from '@/components/ui/Select';
 import { useToast } from '@/context/ToastContext';
@@ -34,12 +35,7 @@ const tipoDoFornecedor = (f: any): 'profissional' | 'empresa' => {
   return digits(f.cnpj).length === 14 && NOME_EMPRESA.test(f.nome || '') ? 'empresa' : 'profissional';
 };
 
-const waLink = (tel?: string | null) => {
-  let d = digits(tel);
-  if (!d) return null;
-  if (!d.startsWith('55')) d = `55${d}`;
-  return `https://wa.me/${d}`;
-};
+const waLink = linkDoWhatsApp;
 
 const iniciais = (nome: string) =>
   nome.trim().split(/\s+/).slice(0, 2).map(p => inicial(p).toUpperCase()).join('');
@@ -127,10 +123,15 @@ export default function Fornecedores() {
   // ── Filtros e contagens ──────────────────────────────────────────────────
   const filtrados = useMemo(() => {
     const term = searchTerm.toLowerCase();
+    // Documento e telefone aparecem com máscara na tela, mas estão no banco de vários jeitos:
+    // "12.345" ou "12345" acham o mesmo registro (3+ dígitos, para não casar tudo com um número solto).
+    const termDigitos = digits(searchTerm);
+    const buscaPorDigitos = termDigitos.length >= 3;
     return fornecedores.filter(f => {
       if (!term) return true;
       return f.nome.toLowerCase().includes(term)
         || (f.cnpj || '').toLowerCase().includes(term)
+        || (buscaPorDigitos && (digits(f.cnpj).includes(termDigitos) || digits(f.telefone).includes(termDigitos)))
         || (f.cidade || '').toLowerCase().includes(term)
         || (f.servicos || []).some((s: any) => s.tipo_servico.toLowerCase().includes(term));
     });
