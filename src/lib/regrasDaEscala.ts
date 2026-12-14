@@ -3,6 +3,7 @@
  * scripts/testes/regrasDaEscala.test.mjs): comparação com a ficha técnica da ordem do
  * dia, conflito de agenda no mesmo dia e a mensagem pronta para WhatsApp.
  */
+import { formatDoc, formatName, formatPhone } from './format.ts';
 
 export interface PessoaDaFicha { nome: string; funcao: string }
 
@@ -227,7 +228,7 @@ export function pessoaDoTimeDaEscala(m: {
 }, funcoesNoProjeto?: Map<string, string>): PessoaDoTime {
   if (m.freela) {
     const funcao = limpo(m.funcao) || (m.freela.id ? funcoesNoProjeto?.get(`freela:${m.freela.id}`) : '') || '';
-    return { nome: limpo(m.freela.nome), funcao, fornecedor: true, cnpj: m.freela.cnpj, telefone: m.freela.telefone, email: m.freela.email };
+    return { nome: formatName(limpo(m.freela.nome)), funcao, fornecedor: true, cnpj: m.freela.cnpj, telefone: m.freela.telefone, email: m.freela.email };
   }
   const u = m.user;
   const tm = Array.isArray(u?.team_members) ? u?.team_members[0] : u?.team_members;
@@ -266,6 +267,9 @@ export const PRESETS_DE_DADOS_DO_TIME = [
 
 export type PresetDeDadosDoTime = typeof PRESETS_DE_DADOS_DO_TIME[number]['id'];
 
+/** Documento do fornecedor: "CPF" quando tem 11 dígitos, "CNPJ" nos demais casos (14 dígitos ou valor fora do padrão). */
+const rotuloDoDocumento = (doc?: string | null) => (limpo(doc).replace(/\D/g, '').length === 11 ? 'CPF ' : 'CNPJ ');
+
 /** Texto puro para colar no WhatsApp ou e-mail do cliente. Campo vazio é omitido. `preset` escolhe os campos por pessoa (padrão: completo). */
 export function montarDadosDoTime(d: DadosDoTime, preset: PresetDeDadosDoTime = 'completo'): string {
   const campos: readonly CampoDoTime[] = (PRESETS_DE_DADOS_DO_TIME.find(x => x.id === preset) ?? PRESETS_DE_DADOS_DO_TIME[0]).campos;
@@ -293,9 +297,9 @@ export function montarDadosDoTime(d: DadosDoTime, preset: PresetDeDadosDoTime = 
     const campo = (rotulo: string, valor?: string | null) => { if (limpo(valor)) partes.push(`${rotulo}${limpo(valor)}`); };
     for (const c of campos) {
       if (c === 'funcao') campo('', p.funcao);
-      else if (c === 'cpf') { if (p.fornecedor) campo('CNPJ ', p.cnpj); else campo('CPF ', p.cpf); }   // fornecedor: CNPJ no lugar do CPF
+      else if (c === 'cpf') { if (p.fornecedor) campo(rotuloDoDocumento(p.cnpj), formatDoc(p.cnpj)); else campo('CPF ', p.cpf); }   // fornecedor: CNPJ (ou CPF, se for MEI/pessoa) no lugar do CPF
       else if (c === 'rg') { if (!p.fornecedor) campo('RG ', p.rg); }                                   // RG não se aplica a fornecedor
-      else if (c === 'telefone') campo('Tel. ', p.telefone);
+      else if (c === 'telefone') campo('Tel. ', formatPhone(p.telefone));
       else campo('', p.email);
     }
     linhas.push(`${i + 1}. ${partes.join(' – ')}`);

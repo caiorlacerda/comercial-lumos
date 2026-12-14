@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
 import { logAudit } from '@/hooks/useAuditLog';
 import Modal from '@/components/common/Modal';
+import { formatName } from '@/lib/format';
 import Select, { type SelectOption } from '@/components/ui/Select';
 import Button from '@/components/ui/Button';
 import { Field, Input } from '@/components/ui/Field';
@@ -82,7 +83,7 @@ export default function AcessoFreelaForm({ onFechar, onSalvo, freela, projetoId 
 
   const opcoesDePessoa = useMemo<SelectOption[]>(() => [
     ...pessoas.map(p => ({ value: p.id, label: p.full_name, groupLabel: 'Com login' })),
-    ...semLogin.map(f => ({ value: `fornecedor:${f.id}`, label: f.nome, groupLabel: 'Sem login ainda' })),
+    ...semLogin.map(f => ({ value: `fornecedor:${f.id}`, label: formatName(f.nome), groupLabel: 'Sem login ainda' })),
   ], [pessoas, semLogin]);
 
   // Fornecedor sem login escolhido: antes de dar acesso, precisa do convite.
@@ -146,15 +147,15 @@ export default function AcessoFreelaForm({ onFechar, onSalvo, freela, projetoId 
         {aConvidar && (
           <div className="rounded-lumos border border-lumos-yellow/40 bg-lumos-yellow/10 p-3 space-y-2">
             {!podeConvidar ? (
-              <p className="text-xs text-lumos-text-primary">{aConvidar.nome} ainda não tem login. Peça para um admin ou a gestão de produção enviar o convite.</p>
+              <p className="text-xs text-lumos-text-primary">{formatName(aConvidar.nome)} ainda não tem login. Peça para um admin ou a gestão de produção enviar o convite.</p>
             ) : !aConvidar.email ? (
               <p className="text-xs text-lumos-text-primary">
-                {aConvidar.nome} não tem e-mail no cadastro.{' '}
+                {formatName(aConvidar.nome)} não tem e-mail no cadastro.{' '}
                 <Link to={`/producao/fornecedores/${aConvidar.id}`} className="font-bold underline">Completar cadastro</Link>
               </p>
             ) : (
               <>
-                <p className="text-xs text-lumos-text-primary">{aConvidar.nome} ainda não tem login. O convite vai para {aConvidar.email}.</p>
+                <p className="text-xs text-lumos-text-primary">{formatName(aConvidar.nome)} ainda não tem login. O convite vai para {aConvidar.email}.</p>
                 <Button size="sm" onClick={convidar} loading={convidando}>Convidar para a Lulu</Button>
               </>
             )}
