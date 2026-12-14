@@ -152,6 +152,23 @@ const compactar = (s: string) => limparInvisiveis(s).trim().replace(/\s+/g, ' ')
  * Tira do nome o CNPJ de MEI no começo e o CPF no fim (e a raiz de CNPJ depois de " / ").
  * Não mexe em números do meio nem tenta adivinhar; se o resultado ficasse vazio, não tira nada.
  */
+/**
+ * Só ajusta a caixa quando o nome está TODO em maiúsculas ou TODO em minúsculas ("SOFIA OLIVEIRA" -> "Sofia Oliveira");
+ * um nome já escrito em caixa mista fica como a pessoa digitou.
+ */
+export function ajustarCaixaDoNome(nome?: string | null): string {
+  const base = compactar(nome ?? '');
+  const letras = base.replace(/[^A-Za-zÀ-ÿ]/g, '');
+  const todoMaiusculo = letras.length > 3 && letras === letras.toUpperCase();
+  const todoMinusculo = letras.length > 0 && letras === letras.toLowerCase();
+  return todoMaiusculo || todoMinusculo ? formatName(base) : base;
+}
+
+/** Nome vindo de fora (Receita): tira o número (prefixo de CNPJ do MEI, CPF no fim) e põe em "Título". */
+export function nomeLimpoEFormatado(nome?: string | null): string {
+  return formatName(limparNumeroDoNome(nome).limpo);
+}
+
 export function limparNumeroDoNome(nome?: string | null): NumeroNoNome {
   const original = compactar(nome ?? '');
   let atual = original;
@@ -532,7 +549,8 @@ export function avaliarNome(d: { nome?: string | null; atuacao: Atuacao | null; 
       id: 'numero',
       texto: 'Parece que tem um número de CNPJ/CPF no nome. Você pode tirar?',
     };
-    if (num.limpavel) aviso.corrigir = { rotulo: 'Tirar do nome', nome: num.limpo };
+    // "Tirar do nome" já deixa o nome em "Título" quando ele estava todo em maiúsculas/minúsculas.
+    if (num.limpavel) aviso.corrigir = { rotulo: 'Tirar do nome', nome: ajustarCaixaDoNome(num.limpo) };
     if (num.tipo === 'cpf_sufixo' && validarCpf(num.removido) && !soDigitos(d.documento)) {
       aviso.usarComoCpf = { rotulo: 'Usar como CPF', documento: soDigitos(num.removido) };
     }

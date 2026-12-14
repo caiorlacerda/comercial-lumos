@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { clsx } from 'clsx';
-import { acharBanco, BANCOS } from '@/lib/bancos';
+import { acharBanco, BANCOS, filtrarBancos, type Banco } from '@/lib/bancos';
 import {
   avaliarDocumento, limparAgenciaOuConta, mascararChavePix, mascararDocumento, normalizarEmail, ROTULO_CHAVE_PIX,
   soDigitos, sugerirDominio, tipoDoDocumento, validarChavePix,
@@ -50,15 +50,21 @@ export default function PagamentoGuiado({ variante, valor, onChange, documentoCa
   const idTitularDoc = useId();
   const [chaveTocada, setChaveTocada] = useState(false);
   const [titularDocTocado, setTitularDocTocado] = useState(false);
+  const [bancoAberto, setBancoAberto] = useState(false);
+  const [bancoAtivo, setBancoAtivo] = useState(0);
   const { dispensado, dispensar } = useDispensados();
 
   const tipo = valor.tipoChave;
+  // Com um banco da lista já escolhido, a lista mostra todos (para trocar); senão filtra pelo que foi digitado.
+  const sugestoesBanco: Banco[] = acharBanco(valor.banco) ? [...BANCOS] : filtrarBancos(valor.banco);
+  const escolherBanco = (b: Banco) => { onChange({ banco: b.nome, bancoCodigo: b.codigo }); setBancoAberto(false); };
   const temChave = tipo !== '' && tipo !== 'nenhuma';
 
   const escolherTipo = (novo: TipoChavePix) => {
     const t = novo === tipo ? '' : novo;
     setChaveTocada(false);
-    onChange({ tipoChave: t, chave: t && t !== 'nenhuma' ? mascararChavePix(t, valor.chave) : valor.chave });
+    // "Não tenho PIX" (ou desmarcar) esconde o campo e esquece a chave digitada, para ela não voltar sozinha.
+    onChange({ tipoChave: t, chave: t && t !== 'nenhuma' ? mascararChavePix(t, valor.chave) : '' });
   };
 
   // ── avisos da chave ──
@@ -101,6 +107,10 @@ export default function PagamentoGuiado({ variante, valor, onChange, documentoCa
         </div>
       </div>
 
+      {tipo === 'nenhuma' && (
+        <p className={e.ajuda}>Sem PIX: preencha banco, agência e conta abaixo, se tiver.</p>
+      )}
+
       {temChave && (
         <div className="space-y-2">
           <label htmlFor={idChave} className={e.rotulo} style={e.rotuloStyle}>Chave PIX ({ROTULO_CHAVE_PIX[tipo as Exclude<TipoChavePix, 'nenhuma'>]})</label>
@@ -139,25 +149,72 @@ export default function PagamentoGuiado({ variante, valor, onChange, documentoCa
       )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="space-y-2 sm:col-span-1">
+        <div
+          className="relative space-y-2 sm:col-span-1"
+          onBlur={ev => {
+            if (ev.currentTarget.contains(ev.relatedTarget as Node | null)) return;
+            setBancoAberto(false);
+            const b = acharBanco(valor.banco);
+            if (b) onChange({ banco: b.nome, bancoCodigo: b.codigo });
+          }}
+        >
           <label htmlFor={idBanco} className={e.rotulo} style={e.rotuloStyle}>Banco</label>
           <input
             id={idBanco}
             type="text"
-            list={idListaBancos}
+            role="combobox"
+            aria-expanded={bancoAberto && sugestoesBanco.length > 0}
+            aria-controls={idListaBancos}
+            aria-autocomplete="list"
             autoComplete="off"
             className={e.campo}
             placeholder="Busque ou digite o nome"
             value={valor.banco}
+            onFocus={() => { setBancoAberto(true); setBancoAtivo(0); }}
             onChange={ev => {
               const texto = ev.target.value;
               onChange({ banco: texto, bancoCodigo: acharBanco(texto)?.codigo ?? '' });
+              setBancoAberto(true);
+              setBancoAtivo(0);
             }}
-            onBlur={() => { const b = acharBanco(valor.banco); if (b) onChange({ banco: b.nome, bancoCodigo: b.codigo }); }}
+            onKeyDown={ev => {
+              if (!bancoAberto || sugestoesBanco.length === 0) return;
+              if (ev.key === 'ArrowDown') { ev.preventDefault(); setBancoAtivo(i => Math.min(i + 1, sugestoesBanco.length - 1)); }
+              else if (ev.key === 'ArrowUp') { ev.preventDefault(); setBancoAtivo(i => Math.max(i - 1, 0)); }
+              else if (ev.key === 'Enter') { ev.preventDefault(); escolherBanco(sugestoesBanco[Math.min(bancoAtivo, sugestoesBanco.length - 1)]); }
+              else if (ev.key === 'Escape') { setBancoAberto(false); }
+            }}
           />
-          <datalist id={idListaBancos}>
-            {BANCOS.map(b => <option key={b.codigo} value={b.nome} label={`${b.codigo} · ${b.nome}`} />)}
-          </datalist>
+          {bancoAberto && sugestoesBanco.length > 0 && (
+            <ul
+              id={idListaBancos}
+              role="listbox"
+              aria-label="Bancos"
+              className={clsx(
+                'max-h-52 overflow-y-auto rounded-xl border p-1 text-sm shadow-lg',
+                variante === 'publico' ? 'border-white/[0.22] bg-[#161616] text-white' : 'border-lumos-border bg-lumos-surface text-lumos-text-primary',
+              )}
+            >
+              {sugestoesBanco.map((b, i) => (
+                <li key={b.codigo} role="option" aria-selected={i === bancoAtivo}>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onMouseDown={ev => ev.preventDefault()}
+                    onClick={() => escolherBanco(b)}
+                    onMouseEnter={() => setBancoAtivo(i)}
+                    className={clsx(
+                      'flex min-h-10 w-full items-center justify-between gap-3 rounded-lg px-3 text-left',
+                      i === bancoAtivo && (variante === 'publico' ? 'bg-[#efc700]/15' : 'bg-lumos-yellow/15'),
+                    )}
+                  >
+                    <span className="font-semibold">{b.nome}</span>
+                    <span className="text-xs opacity-60">{b.codigo}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <p className={e.ajuda}>Escolha da lista ou digite outro banco.</p>
         </div>
         <div className="space-y-2">

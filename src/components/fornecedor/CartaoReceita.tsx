@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import type { DadosCnpj } from '@/lib/consultaExterna';
-import type { Atuacao } from '@/lib/fornecedorDados';
+import { nomeLimpoEFormatado, type Atuacao } from '@/lib/fornecedorDados';
 import AvisoCampo from './AvisoCampo';
 import { type Variante } from './estilos';
 
@@ -35,8 +35,9 @@ export default function CartaoReceita({
       <div className={clsx('rounded-xl border p-4 text-xs', publico ? 'border-[#efc700]/50 bg-[#efc700]/10 text-white' : 'border-lumos-yellow/50 bg-lumos-yellow/10 text-lumos-text-primary')}>
         <p className="mb-2 text-[11px] font-bold uppercase tracking-widest opacity-80">Encontramos na Receita</p>
         <dl className="space-y-1">
-          {linha('Razão social', dados.razaoSocial)}
-          {linha('Nome fantasia', dados.nomeFantasia)}
+          {linha('Nome sugerido', nomeSugerido)}
+          {nomeLimpoEFormatado(dados.razaoSocial) !== nomeSugerido && linha('Razão social', nomeLimpoEFormatado(dados.razaoSocial))}
+          {nomeLimpoEFormatado(dados.nomeFantasia) !== nomeSugerido && linha('Nome fantasia', nomeLimpoEFormatado(dados.nomeFantasia))}
           {linha('Cidade', dados.cidade ?? '')}
           {linha('Situação', dados.situacao)}
           {linha('Endereço', dados.endereco && `${dados.endereco} (só para conferência)`)}

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { formatName, formatDoc, formatPhone } from '../../src/lib/format.ts';
 import {
   soDigitos, validarCpf, validarCnpj, mascararDocumento, tipoDoDocumento, limparInvisiveis,
-  limparNumeroDoNome, detectarNumeroNoNome,
+  limparNumeroDoNome, detectarNumeroNoNome, ajustarCaixaDoNome, nomeLimpoEFormatado,
   mascararTelefone, telefoneParaE164, telefoneValido, telefoneParaGravar,
   emailValido, normalizarEmail, sugerirDominio,
   validarChavePix, mascararChavePix, montarPaymentInfo, lerPaymentInfo, PAGAMENTO_VAZIO,
@@ -621,4 +621,37 @@ test('montarCidade: "Município, UF"', () => {
   assert.equal(montarCidade('Curitiba', ''), 'Curitiba');
   assert.equal(montarCidade('', 'SP'), null);
   assert.equal(montarCidade(null, null), null);
+});
+
+// ───────────────────────── ajustes pós-revisão do preview ─────────────────────────
+test('nome da Receita passa pela mesma limpeza do detector: prefixo do MEI (com ou sem pontos) e CPF no fim', () => {
+  const base = { cnpj: CNPJ_OK, nomeFantasia: '', mei: true, situacao: 'ATIVA', situacaoAtiva: true };
+  assert.equal(nomeSugeridoDaReceita({ ...base, razaoSocial: '59.393.283 SOFIA RIBEIRO LOPES DE ARAUJO' }, 'mei'), 'Sofia Ribeiro Lopes de Araujo');
+  assert.equal(nomeSugeridoDaReceita({ ...base, razaoSocial: '59393283 SOFIA RIBEIRO LOPES DE ARAUJO' }, null), 'Sofia Ribeiro Lopes de Araujo');
+  assert.equal(nomeSugeridoDaReceita({ ...base, razaoSocial: '59.393.283 SOFIA RIBEIRO 52998224725' }, 'mei'), 'Sofia Ribeiro');
+  assert.equal(nomeLimpoEFormatado('59.393.283 SOFIA OLIVEIRA'), 'Sofia Oliveira');
+  // Prefixo pontuado também identifica MEI (sem opcao_pelo_mei) e vai para o nome sem o número.
+  const m = mapearCnpj({ razao_social: '59.393.283 SOFIA OLIVEIRA', descricao_situacao_cadastral: 'ATIVA' }, CNPJ_OK);
+  assert.equal(m.mei, true);
+  assert.equal(nomeSugeridoDaReceita(m, null), 'Sofia Oliveira');
+  // Empresa não perde número que faz parte do nome.
+  assert.equal(nomeLimpoEFormatado('2 IRMAOS FILMES LTDA'), '2 Irmaos Filmes Ltda');
+});
+
+test('"Tirar do nome" já devolve o nome em Título quando estava todo em maiúsculas/minúsculas', () => {
+  const a = avaliarNome({ nome: '59.393.283 SOFIA OLIVEIRA', atuacao: null, documento: '' });
+  assert.equal(a.find(x => x.id === 'numero').corrigir.nome, 'Sofia Oliveira');
+  const b = avaliarNome({ nome: 'cris silva 39982285866', atuacao: null, documento: '' });
+  assert.equal(b.find(x => x.id === 'numero').corrigir.nome, 'Cris Silva');
+  // Caixa mista fica como a pessoa digitou.
+  const c = avaliarNome({ nome: '59.393.283 Sofia McDonald', atuacao: null, documento: '' });
+  assert.equal(c.find(x => x.id === 'numero').corrigir.nome, 'Sofia McDonald');
+  assert.equal(ajustarCaixaDoNome('SOFIA OLIVEIRA'), 'Sofia Oliveira');
+  assert.equal(ajustarCaixaDoNome('Sofia McDonald'), 'Sofia McDonald');
+});
+
+test('lista de bancos: "Ita" acha o Itaú, com ou sem acento e pelo código', () => {
+  assert.deepEqual(filtrarBancos('Ita').map(b => b.nome), ['Itaú']);
+  assert.deepEqual(filtrarBancos('itau').map(b => b.nome), ['Itaú']);
+  assert.deepEqual(filtrarBancos('341').map(b => b.nome), ['Itaú']);
 });

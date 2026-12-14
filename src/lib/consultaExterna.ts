@@ -3,7 +3,7 @@
 // em silêncio, sem toast e sem erro para o fornecedor. CPF nunca é consultado.
 //
 // A parte de mapeamento é pura (testável com `node --test`); só `buscarJson` usa `fetch`.
-import { soDigitos, validarCnpj, type Atuacao } from './fornecedorDados.ts';
+import { nomeLimpoEFormatado, soDigitos, validarCnpj, type Atuacao } from './fornecedorDados.ts';
 import { formatName } from './format.ts';
 
 export interface OpcoesDeConsulta {
@@ -64,7 +64,8 @@ export interface DadosCnpj {
   endereco: string;
 }
 
-const PREFIXO_NUMERICO = /^\d{6,8}\s+/;
+// Razão social de MEI: "59.393.283 NOME" ou "59393283 NOME" (8 dígitos do CNPJ, com ou sem pontos).
+const PREFIXO_NUMERICO = /^\d{2}\.?\d{3}\.?\d{3}\s+/;
 
 /** Mapeia a resposta da BrasilAPI. Tolera campos ausentes/nulos; sem nome nenhum, devolve `null`. */
 export function mapearCnpj(json: unknown, cnpj = ''): DadosCnpj | null {
@@ -99,9 +100,10 @@ export function mapearCnpj(json: unknown, cnpj = ''): DadosCnpj | null {
  */
 export function nomeSugeridoDaReceita(d: DadosCnpj, atuacao: Atuacao | null): string {
   const comoMei = atuacao === 'mei' || (atuacao !== 'empresa' && d.mei);
-  const razaoLimpa = d.razaoSocial.replace(PREFIXO_NUMERICO, '');
-  const bruto = comoMei ? razaoLimpa || d.nomeFantasia : d.nomeFantasia || razaoLimpa;
-  return formatName(bruto);
+  // Mesma limpeza do detector do formulário (prefixo de CNPJ do MEI e CPF no fim) e mesma capitalização.
+  const razaoLimpa = nomeLimpoEFormatado(d.razaoSocial);
+  const fantasiaLimpa = nomeLimpoEFormatado(d.nomeFantasia);
+  return comoMei ? razaoLimpa || fantasiaLimpa : fantasiaLimpa || razaoLimpa;
 }
 
 const cacheDeCnpj = new Map<string, Promise<DadosCnpj | null>>();
