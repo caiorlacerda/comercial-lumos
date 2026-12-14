@@ -123,8 +123,8 @@ export default function CadastroFornecedorPublico() {
         notes: notes.trim() || null,
         origem: 'autocadastro',
         status_cadastro: 'pendente',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
+        // created_at/updated_at ficam por conta do banco (now()): o relógio do aparelho não pode
+        // decidir a janela de 2 h que a policy de serviços usa (fornecedor_aceita_servico_anon).
       };
 
       // Inserir fornecedor sem retornar via SELECT para contornar RLS de leitura
