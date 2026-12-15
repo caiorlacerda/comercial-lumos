@@ -22,6 +22,12 @@ function json(body: unknown, status = 200) {
 // Resposta única para TODOS os desfechos (anti-enumeração de e-mails).
 const GENERIC_OK = { ok: true }
 
+// Máscara para log: "henrique@meetfilms.com.br" -> "he***@meetfilms.com.br". Nunca loga o e-mail inteiro.
+function mascarar(email: string) {
+  const [local = '', dominio = ''] = email.trim().toLowerCase().split('@')
+  return `${local.slice(0, 2)}***@${dominio}`
+}
+
 async function findAuthUserByEmail(admin: any, email: string) {
   const target = email.trim().toLowerCase()
   for (let page = 1; page <= 50; page++) {
@@ -49,12 +55,21 @@ serve(async (req) => {
     const origin = req.headers.get('origin') ?? 'https://app.produtoralumos.com.br'
 
     // Só age sobre gente do time (perfil ATIVO). Desconhecido/inativo: ok e fim.
-    const { data: profile } = await admin
+    const { data: profile, error: profileError } = await admin
       .from('app_users')
       .select('id, full_name, role, job_title, status, auth_user_id')
       .ilike('email', email.trim())
       .maybeSingle()
-    if (!profile || profile.status !== 'ativo') return json(GENERIC_OK)
+    // maybeSingle() devolve erro se houver mais de uma linha com o mesmo e-mail: sem este log
+    // isso viraria "perfil não encontrado" em silêncio.
+    if (profileError) {
+      console.error('forgot-password: erro ao buscar perfil', mascarar(email), profileError.message)
+      return json(GENERIC_OK)
+    }
+    if (!profile || profile.status !== 'ativo') {
+      console.log('forgot-password: e-mail sem perfil ativo', mascarar(email))
+      return json(GENERIC_OK)
+    }
 
     const authUser = await findAuthUserByEmail(admin, email)
     const confirmed = !!(authUser && (authUser.email_confirmed_at || authUser.last_sign_in_at))
@@ -62,9 +77,11 @@ serve(async (req) => {
     if (confirmed) {
       // Conta ativada: e-mail de redefinição padrão.
       const anonClient = createClient(SUPABASE_URL, ANON_KEY)
-      await anonClient.auth.resetPasswordForEmail(email.trim(), {
+      const { error: resetError } = await anonClient.auth.resetPasswordForEmail(email.trim(), {
         redirectTo: `${origin}/redefinir-senha`,
       })
+      // Aqui aparecem rate limit e falha de SMTP (a resposta ao chamador continua a mesma).
+      if (resetError) console.error('forgot-password: resetPasswordForEmail falhou', mascarar(email), resetError.message)
       return json(GENERIC_OK)
     }
 
@@ -73,7 +90,10 @@ serve(async (req) => {
     // não recria — o e-mail recente ainda vale e ninguém força reenvio em loop.
     if (authUser) {
       const ageMs = Date.now() - new Date(authUser.created_at).getTime()
-      if (ageMs < 10 * 60 * 1000) return json(GENERIC_OK)
+      if (ageMs < 10 * 60 * 1000) {
+        console.log('forgot-password: convite pendente recente (freio de 10 min), nada reenviado', mascarar(email))
+        return json(GENERIC_OK)
+      }
       await admin.auth.admin.deleteUser(authUser.id).catch(() => {})
     }
     if (profile.auth_user_id && profile.auth_user_id !== authUser?.id) {
@@ -85,7 +105,7 @@ serve(async (req) => {
       redirectTo: `${origin}/definir-senha`,
     })
     if (inviteError) {
-      console.error('forgot-password: reinvite falhou', inviteError)
+      console.error('forgot-password: reinvite falhou', mascarar(email), inviteError.message)
       return json(GENERIC_OK) // não vaza o motivo pro chamador
     }
     const newId = inviteData.user?.id

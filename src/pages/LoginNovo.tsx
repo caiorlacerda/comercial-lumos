@@ -5,6 +5,8 @@ import { consumirDestinoDoLogin } from '@/lib/linkDaTarefa';
 import { carregarFontesDeck } from '@/lib/fontesDeck';
 import SenhaInput from '@/components/common/SenhaInput';
 import { lerManterConectado, definirManterConectado } from '@/lib/sessao';
+import { sugerirDominio } from '@/lib/fornecedorDados';
+import { CircleCheck } from 'lucide-react';
 
 // Visual do pitch deck da Lumos (skill lumos-pitch-deck): fundo de vidro canelado com luz
 // dourada, cartão de vidro, DM Sans para texto e JetBrains Mono para rótulos. A tela é
@@ -33,6 +35,8 @@ export default function Login() {
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotSending, setForgotSending] = useState(false);
   const [forgotSent, setForgotSent] = useState(false);
+  // E-mail para o qual o pedido foi enviado (o texto do momento do envio, não o campo atual).
+  const [forgotSentTo, setForgotSentTo] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -69,13 +73,19 @@ export default function Login() {
   const handleForgot = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!forgotEmail.trim() || forgotSending) return;
+    const enviadoPara = forgotEmail.trim();
     setForgotSending(true);
     // Best-effort: mesmo se a função falhar, mostramos a mensagem genérica
     // (não dá pra saber daqui se o e-mail existe, e é assim que deve ser).
-    await supabase.functions.invoke('forgot-password', { body: { email: forgotEmail.trim() } }).catch(() => {});
+    await supabase.functions.invoke('forgot-password', { body: { email: enviadoPara } }).catch(() => {});
     setForgotSending(false);
+    setForgotSentTo(enviadoPara);
     setForgotSent(true);
   };
+
+  // Sugestão de erro de digitação só no cliente (lista fixa de domínios comuns): não consulta o banco,
+  // então não revela se o e-mail existe.
+  const sugestaoDeEmail = sugerirDominio(forgotEmail);
 
   return (
     <div className="relative min-h-[100dvh] overflow-hidden bg-[#161616] text-white" style={{ fontFamily: DM }}>
@@ -128,7 +138,7 @@ export default function Login() {
               <h2 className="mb-7 text-3xl font-semibold tracking-tight" style={{ fontFamily: DM }}>Entrar</h2>
 
               {timeoutMessage && (
-                <div className="mb-6 rounded-xl border border-[#efc700]/40 bg-[#efc700]/10 p-4 text-sm font-medium text-[#efc700] animate-in fade-in slide-in-from-top-2">
+                <div className="mb-6 rounded-xl border border-[#efc700]/60 bg-[#2a2306] p-4 text-sm font-medium text-[#f5d94a] animate-in fade-in slide-in-from-top-2">
                   Sua sessão expirou por inatividade. Por favor, faça login novamente.
                 </div>
               )}
@@ -181,7 +191,7 @@ export default function Login() {
                 </label>
 
                 {error && (
-                  <div className="rounded-xl border border-red-400/40 bg-red-500/15 p-4 text-sm font-medium text-red-200 animate-in shake-in duration-300">
+                  <div className="rounded-xl border border-red-400/60 bg-[#2a1010] p-4 text-sm font-medium text-red-100 animate-in shake-in duration-300">
                     {error}
                   </div>
                 )}
@@ -229,13 +239,32 @@ export default function Login() {
                     Esqueci minha senha
                   </button>
                 ) : forgotSent ? (
-                  <div className="rounded-xl border border-green-400/40 bg-green-500/15 p-4 text-sm font-medium text-green-200 animate-in fade-in slide-in-from-top-2">
-                    Se este e-mail estiver cadastrado, o link chega em instantes. Olhe também a caixa de spam. Se o seu convite estava pendente, vai chegar um convite novo.
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="rounded-xl border border-green-400/60 bg-[#0f1f14] p-4 text-sm font-medium text-white animate-in fade-in slide-in-from-top-2"
+                  >
+                    <div className="flex gap-3">
+                      <CircleCheck className="mt-0.5 h-5 w-5 flex-shrink-0 text-green-400" aria-hidden />
+                      <p className="leading-relaxed">
+                        Se <strong className="break-words font-bold">{forgotSentTo}</strong> estiver cadastrado, o link chega em instantes (olhe o spam).
+                        {' '}Se esse e-mail estiver errado, tente de novo com o e-mail em que você recebeu o convite da Lumos.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setForgotSent(false)}
+                      className="mt-4 h-10 w-full rounded-full border border-white/40 text-xs uppercase tracking-[2px] text-white transition-colors hover:bg-white/10"
+                      style={{ fontFamily: MONO }}
+                    >
+                      Usar outro e-mail
+                    </button>
                   </div>
                 ) : (
                   <form onSubmit={handleForgot} className="space-y-3 rounded-xl border border-white/[0.22] bg-[#161616]/40 p-4 animate-in fade-in slide-in-from-top-2">
                     <p className="text-sm font-medium text-white/90">Digite seu e-mail e enviamos um link pra criar uma senha nova.</p>
                     <input
+                      id="forgot-email"
                       type="email"
                       required
                       value={forgotEmail}
@@ -244,6 +273,20 @@ export default function Login() {
                       placeholder="seu@email.com"
                       autoFocus
                     />
+                    <p className="text-xs leading-relaxed text-white/90">Use o mesmo e-mail em que você recebeu o convite da Lumos.</p>
+                    {sugestaoDeEmail && (
+                      <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-[#efc700]/60 bg-[#2a2306] p-3 text-sm text-white">
+                        <span className="min-w-0 break-words">Você quis dizer <strong className="font-bold">{sugestaoDeEmail}</strong>?</span>
+                        <button
+                          type="button"
+                          onClick={() => { setForgotEmail(sugestaoDeEmail); document.getElementById('forgot-email')?.focus(); }}
+                          className="h-8 flex-shrink-0 rounded-full bg-[#efc700] px-4 text-xs font-semibold uppercase tracking-[2px] text-[#161616] transition hover:brightness-110"
+                          style={{ fontFamily: MONO }}
+                        >
+                          Corrigir
+                        </button>
+                      </div>
+                    )}
                     <div className="flex gap-2">
                       <button
                         type="button"

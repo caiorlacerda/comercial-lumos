@@ -4,7 +4,8 @@ import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { consumirDestinoDoLogin } from '@/lib/linkDaTarefa';
-import { LogIn } from 'lucide-react';
+import { CircleCheck, LogIn } from 'lucide-react';
+import { sugerirDominio } from '@/lib/fornecedorDados';
 import { useTheme } from '@/context/ThemeContext';
 import { clsx } from 'clsx';
 
@@ -22,6 +23,8 @@ export default function Login() {
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotSending, setForgotSending] = useState(false);
   const [forgotSent, setForgotSent] = useState(false);
+  // E-mail para o qual o pedido foi enviado (o texto do momento do envio, não o campo atual).
+  const [forgotSentTo, setForgotSentTo] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
   const { theme } = useTheme();
@@ -56,13 +59,19 @@ export default function Login() {
   const handleForgot = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!forgotEmail.trim() || forgotSending) return;
+    const enviadoPara = forgotEmail.trim();
     setForgotSending(true);
     // Best-effort: mesmo se a função falhar, mostramos a mensagem genérica
     // (não dá pra saber daqui se o e-mail existe, e é assim que deve ser).
-    await supabase.functions.invoke('forgot-password', { body: { email: forgotEmail.trim() } }).catch(() => {});
+    await supabase.functions.invoke('forgot-password', { body: { email: enviadoPara } }).catch(() => {});
     setForgotSending(false);
+    setForgotSentTo(enviadoPara);
     setForgotSent(true);
   };
+
+  // Sugestão de erro de digitação só no cliente (lista fixa de domínios comuns): não consulta o banco,
+  // então não revela se o e-mail existe.
+  const sugestaoDeEmail = sugerirDominio(forgotEmail);
 
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-lumos-bg px-4 transition-colors duration-300">
@@ -188,13 +197,31 @@ export default function Login() {
                 Esqueci minha senha
               </button>
             ) : forgotSent ? (
-              <div className="p-4 bg-green-500/10 border border-green-500/30 rounded-lumos text-green-500 text-xs font-bold animate-in fade-in slide-in-from-top-2">
-                Se este e-mail estiver cadastrado, o link chega em instantes. Olhe também a caixa de spam. Se o seu convite estava pendente, vai chegar um convite novo.
+              <div
+                role="status"
+                aria-live="polite"
+                className={clsx(
+                  'p-4 border rounded-lumos text-xs font-bold animate-in fade-in slide-in-from-top-2',
+                  // Fundo sólido nos dois temas (sem transparência) para manter o contraste.
+                  theme === 'dark' ? 'bg-[#0f1f14] border-green-400/60 text-white' : 'bg-green-50 border-green-600 text-green-900',
+                )}
+              >
+                <div className="flex gap-3">
+                  <CircleCheck className={clsx('mt-0.5 h-4 w-4 flex-shrink-0', theme === 'dark' ? 'text-green-400' : 'text-green-700')} aria-hidden />
+                  <p className="leading-relaxed">
+                    Se <strong className="break-words font-black">{forgotSentTo}</strong> estiver cadastrado, o link chega em instantes (olhe o spam).
+                    {' '}Se esse e-mail estiver errado, tente de novo com o e-mail em que você recebeu o convite da Lumos.
+                  </p>
+                </div>
+                <button type="button" onClick={() => setForgotSent(false)} className="btn-secondary mt-4 w-full h-9 text-xs">
+                  Usar outro e-mail
+                </button>
               </div>
             ) : (
               <form onSubmit={handleForgot} className="p-4 bg-lumos-bg/40 border border-lumos-border rounded-lumos space-y-3 animate-in fade-in slide-in-from-top-2">
                 <p className="text-[11px] font-bold text-lumos-text-primary">Digite seu e-mail e enviamos um link pra criar uma senha nova.</p>
                 <input
+                id="forgot-email"
                   type="email"
                   required
                   value={forgotEmail}
@@ -203,6 +230,15 @@ export default function Login() {
                   placeholder="seu@email.com"
                   autoFocus
                 />
+                <p className="text-[11px] font-semibold text-lumos-text-secondary">Use o mesmo e-mail em que você recebeu o convite da Lumos.</p>
+                {sugestaoDeEmail && (
+                  <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3 rounded-lumos border border-lumos-yellow bg-lumos-yellow/10 text-xs font-semibold text-lumos-text-primary">
+                    <span className="min-w-0 break-words">Você quis dizer <strong className="font-black">{sugestaoDeEmail}</strong>?</span>
+                    <button type="button" onClick={() => { setForgotEmail(sugestaoDeEmail); document.getElementById('forgot-email')?.focus(); }} className="btn-primary h-8 px-4 text-xs font-black flex-shrink-0">
+                      Corrigir
+                    </button>
+                  </div>
+                )}
                 <div className="flex gap-2">
                   <button type="button" onClick={() => setForgotOpen(false)} className="btn-secondary flex-1 h-9 text-xs">Cancelar</button>
                   <button type="submit" disabled={forgotSending} className="btn-primary flex-1 h-9 text-xs font-black flex items-center justify-center gap-2">
