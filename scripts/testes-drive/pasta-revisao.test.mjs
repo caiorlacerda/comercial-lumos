@@ -1,7 +1,7 @@
 // Testa a regra "nunca subir/registrar em pasta na lixeira" (supabase/functions/*/pasta.mjs), sem rede.
 // Rodar:  node scripts/testes-drive/pasta-revisao.test.mjs
 import fs from 'node:fs';
-import { ERRO_PASTA_INDETERMINADA, ERRO_PASTA_LIXEIRA, ERRO_SEM_PASTA, ESTADO_PASTA, FOLDER_MIME, camposParaGravar, classificarPasta, classificarStatus, resolverPastaRevisao } from '../../supabase/functions/drive-upload/pasta.mjs';
+import { ERRO_PASTA_INDETERMINADA, ERRO_PASTA_LIXEIRA, ERRO_SEM_PASTA, ESTADO_PASTA, FOLDER_MIME, camposParaGravar, classificarPasta, classificarStatus, motivoDoErro, resolverPastaRevisao } from '../../supabase/functions/drive-upload/pasta.mjs';
 import { emConcorrencia } from '../../supabase/functions/drive-watch/concorrencia.mjs';
 
 let falhas = 0;
@@ -86,6 +86,9 @@ const base = { drive_folder_id: 'RAIZ' };
   const lanca = { estaViva: async () => { throw new TypeError('network down'); }, achar: async () => 'X' };
   const r3 = await resolverPastaRevisao({ proj: { ...base, drive_layout: 'v1', drive_upload_folder_id: 'REV' }, drive: lanca });
   ok('estaViva que lança: indeterminada (não troca a pasta)', !r3.ok && r3.codigo === ERRO_PASTA_INDETERMINADA && !r3.gravar);
+  ok('estaViva que lança sem status: motivo "sem resposta (rede)"', r3.motivo === 'sem resposta (rede)');
+  ok('estaViva que devolve indeterminada: sem motivo aqui (quem montou o estaViva sabe)', r.motivo === null);
+  ok('motivoDoErro: status vira "HTTP n", sem status vira rede', motivoDoErro({ status: 403 }) === 'HTTP 403' && motivoDoErro(new Error('x')) === 'sem resposta (rede)' && motivoDoErro(undefined) === 'sem resposta (rede)');
   // valor fora do contrato (boolean, undefined) vale como indeterminada: o caminho seguro
   for (const v of [true, false, undefined, null, 'qualquer']) {
     const r4 = await resolverPastaRevisao({ proj: { ...base, drive_layout: 'v1', drive_upload_folder_id: 'REV' }, drive: { estaViva: async () => v, achar: async () => 'X' } });
@@ -94,6 +97,8 @@ const base = { drive_folder_id: 'RAIZ' };
   // pasta morta, mas a BUSCA da substituta falha: também indeterminada (não é "sem substituta")
   const r5 = await resolverPastaRevisao({ proj: { ...base, drive_layout: 'v1', drive_upload_folder_id: 'REV' }, drive: { estaViva: async () => ESTADO_PASTA.MORTA, achar: async () => { throw new Error('Drive 500'); } } });
   ok('morta + busca da substituta falhou: indeterminada, sem concluir lixeira', !r5.ok && r5.codigo === ERRO_PASTA_INDETERMINADA);
+  const r5b = await resolverPastaRevisao({ proj: { ...base, drive_layout: 'v1', drive_upload_folder_id: 'REV' }, drive: { estaViva: async () => ESTADO_PASTA.MORTA, achar: async () => { throw Object.assign(new Error('Drive 503'), { status: 503 }); } } });
+  ok('busca da substituta com 503: motivo "HTTP 503"', r5b.motivo === 'HTTP 503' && r5b.salvo === 'REV');
   // sem ID salvo e a busca por nome falha: idem
   const r6 = await resolverPastaRevisao({ proj: { ...base, drive_layout: 'v1' }, drive: { estaViva: async () => ESTADO_PASTA.MORTA, achar: async () => { throw new Error('Drive 500'); } } });
   ok('sem ID salvo + busca falhou: indeterminada (não "sem pasta")', !r6.ok && r6.codigo === ERRO_PASTA_INDETERMINADA);

@@ -13,8 +13,8 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
-import { ERRO_PASTA_INDETERMINADA, ERRO_PASTA_LIXEIRA, classificarPasta, classificarStatus, resolverPastaRevisao } from './pasta.mjs'
-import { ACAO_PASTA_LIXEIRA, detalheDaPastaNaLixeira, logarUmaVezPorDia } from './avisos.mjs'
+import { ERRO_PASTA_INDETERMINADA, ERRO_PASTA_LIXEIRA, classificarPasta, classificarStatus, motivoDoErro, resolverPastaRevisao } from './pasta.mjs'
+import { ACAO_PASTA_INDETERMINADA, ACAO_PASTA_LIXEIRA, detalheDaPastaIndeterminada, detalheDaPastaNaLixeira, logarUmaVezPorDia } from './avisos.mjs'
 import { emConcorrencia } from './concorrencia.mjs'
 import { escolherDestinatarios, filtroDeTarefaAindaAberta, montarAvisoDoVideoDoFreela } from '../_shared/envioFreela.mjs'
 
@@ -233,10 +233,18 @@ async function avisarVideoDoFreela(a: { versionId: string; projectId: string; ta
 // Estado da pasta: 'viva' (existe, é pasta, fora da lixeira; trashed também vale para pasta cujo pai está na lixeira),
 // 'morta' (404, trashed:true ou não é pasta) ou 'indeterminada' (403, 429, 5xx, rede: não dá para saber). Só 'morta'
 // deixa procurar substituta e trocar a pasta; erro passageiro do Google não pode virar "pasta na lixeira".
+// Quando é 'indeterminada', o motivo (ex.: "HTTP 403") fica guardado por ID de pasta para ir no aviso do log.
+const motivoPorPasta = new Map<string, string>()
 async function pastaViva(id: string): Promise<string> {
   try {
-    return classificarPasta(await driveFetch(`files/${encodeURIComponent(id)}?fields=id,mimeType,trashed`))
-  } catch (e: any) { return classificarStatus(e?.status) }
+    const estado = classificarPasta(await driveFetch(`files/${encodeURIComponent(id)}?fields=id,mimeType,trashed`))
+    if (estado === 'indeterminada') motivoPorPasta.set(id, 'resposta inesperada do Drive')
+    return estado
+  } catch (e: any) {
+    const estado = classificarStatus(e?.status)
+    if (estado === 'indeterminada') motivoPorPasta.set(id, motivoDoErro(e))
+    return estado
+  }
 }
 
 // Quantos projetos o scan confere ao mesmo tempo (cada um faz 1 a 2 chamadas ao Drive; antes era um de cada vez).
@@ -271,8 +279,11 @@ async function scanDropzones(onlyProjectId?: string): Promise<{ found: number; p
           problemas.push({ project_id: proj.id, codigo: pasta.codigo, mensagem: pasta.mensagem })
           await logarUmaVezPorDia(db, { entityId: proj.id, action: ACAO_PASTA_LIXEIRA, detail: detalheDaPastaNaLixeira(pasta.salvo) })
         } else if (pasta.codigo === ERRO_PASTA_INDETERMINADA) {
-          // Erro passageiro do Drive: pula o projeto nesta rodada (sem concluir "lixeira", sem trocar pasta, sem log).
+          // Erro passageiro do Drive: pula o projeto nesta rodada (sem concluir "lixeira" e sem trocar pasta). Registra
+          // um aviso com o motivo, no máximo 1 por projeto a cada 24 h (qualquer motivo conta como o mesmo aviso).
           pulados.push(proj.id)
+          const motivo = pasta.motivo ?? motivoPorPasta.get(pasta.salvo) ?? 'motivo desconhecido'
+          await logarUmaVezPorDia(db, { entityId: proj.id, action: ACAO_PASTA_INDETERMINADA, chave: 'acao', detail: detalheDaPastaIndeterminada(pasta.salvo, motivo) })
           // Pedido manual (botão "Verificar agora"): avisa a pessoa em vez de dizer "tudo em dia".
           if (onlyProjectId) problemas.push({ project_id: proj.id, codigo: pasta.codigo, mensagem: pasta.mensagem })
           console.warn(`drive-watch: não consegui confirmar a pasta de revisão do projeto ${proj.id}; fica para a próxima rodada`)

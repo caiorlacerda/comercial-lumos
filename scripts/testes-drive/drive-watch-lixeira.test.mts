@@ -16,6 +16,9 @@ const env: Record<string, string> = {
 (globalThis as any).Deno = { env: { get: (k: string) => env[k] } };
 
 const FOLDER = 'application/vnd.google-apps.folder';
+// O drive-watch espera 1 s, 2 s, 3 s entre as tentativas de 429/5xx; no teste isso vira 1 ms (o resultado é o mesmo).
+const setTimeoutDeVerdade = globalThis.setTimeout;
+(globalThis as any).setTimeout = (fn: any, ms?: number, ...a: any[]) => setTimeoutDeVerdade(fn, ms && ms >= 1000 ? 1 : ms, ...a);
 // Respostas do Drive por ID de pasta: um objeto vira 200; { status } vira esse erro; { rede: true } lança como queda de rede.
 let pastas: Record<string, any> = {};
 let filhos: Record<string, any[]> = {};
@@ -94,7 +97,7 @@ await chamar({});
 ok('linha antiga (action error) de há 1 h segura o aviso: nenhuma linha nova no deploy', linhasDoProjeto('p1').length === 1);
 
 // 4) Erro passageiro do Google NÃO é lixeira, NÃO procura substituta e NÃO troca a pasta.
-for (const [rotulo, resposta] of [['403', { status: 403 }], ['429', { status: 429 }], ['500', { status: 500 }], ['503', { status: 503 }], ['queda de rede', { rede: true }]] as const) {
+for (const [rotulo, resposta, motivoEsperado] of [['403', { status: 403 }, 'HTTP 403'], ['429', { status: 429 }, 'HTTP 429'], ['500', { status: 500 }, 'HTTP 500'], ['503', { status: 503 }, 'HTTP 503'], ['queda de rede', { rede: true }, 'sem resposta (rede)']] as const) {
   cenario([projeto('p1')]);
   pastas['rev-p1'] = resposta;
   filhos['raiz-p1'] = [{ id: 'ent-nova', name: '06_ENTREGA', mimeType: FOLDER }];
@@ -102,7 +105,9 @@ for (const [rotulo, resposta] of [['403', { status: 403 }], ['429', { status: 42
   pastas['rev-nova'] = viva('rev-nova');
   r = await chamar({});
   ok(`${rotulo}: resposta 200 e projeto pulado, sem problema de lixeira`, r.status === 200 && r.corpo.problemas.length === 0 && r.corpo.pulados?.includes('p1'));
-  ok(`${rotulo}: nenhuma linha no log`, db.drive_sync_log.length === 0);
+  const linhas = linhasDoProjeto('p1');
+  ok(`${rotulo}: grava 1 aviso próprio (pasta_revisao_indeterminada) com o motivo`, linhas.length === 1 && linhas[0].action === 'pasta_revisao_indeterminada' && linhas[0].status === 'error' && linhas[0].detail.includes(`(${motivoEsperado})`) && linhas[0].detail.includes('rev-p1'));
+  ok(`${rotulo}: e não é aviso de lixeira`, !linhas.some((l: any) => /lixeira/i.test(l.detail) || l.action === 'pasta_revisao_lixeira'));
   ok(`${rotulo}: não trocou a pasta do projeto`, db.projects[0].drive_upload_folder_id === 'rev-p1');
   ok(`${rotulo}: nem procurou substituta`, !chamadas.some(c => c.startsWith('lista ')));
 }
@@ -110,6 +115,23 @@ for (const [rotulo, resposta] of [['403', { status: 403 }], ['429', { status: 42
 cenario([projeto('p1')]); pastas['rev-p1'] = { status: 500 };
 r = await chamar({ action: 'scan', project_id: 'p1' });
 ok('scan manual com erro passageiro: devolve um aviso para a pessoa', r.corpo.problemas?.length === 1 && r.corpo.problemas[0].codigo === 'pasta_revisao_indeterminada' && /tente de novo/i.test(r.corpo.problemas[0].mensagem));
+
+// 4b) O aviso de erro passageiro: no máximo 1 por projeto a cada 24 h, mesmo mudando o motivo; sem repetir a cada rodada.
+cenario([projeto('p1'), projeto('p2')]);
+pastas['rev-p1'] = { status: 403 }; pastas['rev-p2'] = { status: 500 };
+const avisosDe = (id: string) => linhasDoProjeto(id).filter((l: any) => l.action === 'pasta_revisao_indeterminada');
+await chamar({});
+ok('indeterminada: 1 aviso por projeto, cada um com o seu motivo', avisosDe('p1').length === 1 && avisosDe('p2').length === 1 && avisosDe('p1')[0].detail.includes('HTTP 403') && avisosDe('p2')[0].detail.includes('HTTP 500'));
+for (let i = 0; i < 6; i++) { agora += 3 * 60_000; await chamar({}); }
+ok('indeterminada: 6 rodadas seguidas (18 min) não repetem o aviso', avisosDe('p1').length === 1 && avisosDe('p2').length === 1);
+pastas['rev-p1'] = { rede: true }; agora += HORA; await chamar({});
+ok('indeterminada: mudou o motivo (403 → rede) dentro de 24 h: continua 1 aviso por projeto', avisosDe('p1').length === 1);
+agora += 24 * HORA; await chamar({});
+ok('indeterminada: passadas 24 h grava de novo, já com o motivo novo', avisosDe('p1').length === 2 && avisosDe('p1')[1].detail.includes('sem resposta (rede)') && avisosDe('p2').length === 2);
+ok('indeterminada: nunca gravou nada de lixeira nem trocou pasta', !db.drive_sync_log.some((l: any) => l.action === 'pasta_revisao_lixeira' || l.action === 'pasta_revisao_trocada') && db.projects.every((p: any) => p.drive_upload_folder_id === 'rev-' + p.id));
+// lixeira e indeterminada são avisos independentes (um não segura o outro)
+pastas['rev-p1'] = { id: 'rev-p1', mimeType: FOLDER, trashed: true }; await chamar({});
+ok('depois de um aviso de indeterminada, a lixeira real ainda é avisada', linhasDoProjeto('p1').some((l: any) => l.action === 'pasta_revisao_lixeira'));
 
 // 5) 404 e trashed continuam sendo "morta": procura substituta e troca a pasta (comportamento de antes).
 cenario([projeto('p1')]); pastas['rev-p1'] = { status: 404 };
@@ -126,7 +148,8 @@ cenario([projeto('p1')]); pastas['rev-p1'] = { status: 404 };
 const fetchDoDrive = (globalThis as any).fetch;
 (globalThis as any).fetch = ((orig) => async (url: string, init: any) => (String(url).includes('/drive/v3/files?') ? new Response('{}', { status: 500 }) : orig(url, init)))((globalThis as any).fetch);
 r = await chamar({});
-ok('falha ao listar a substituta: não conclui lixeira, não grava log, não troca', r.corpo.problemas.length === 0 && db.drive_sync_log.length === 0 && db.projects[0].drive_upload_folder_id === 'rev-p1');
+ok('falha ao listar a substituta: não conclui lixeira, não troca a pasta', r.corpo.problemas.length === 0 && !db.drive_sync_log.some((l: any) => l.action === 'pasta_revisao_lixeira') && db.projects[0].drive_upload_folder_id === 'rev-p1');
+ok('falha ao listar a substituta: aviso de indeterminada com "HTTP 500"', db.drive_sync_log.length === 1 && db.drive_sync_log[0].action === 'pasta_revisao_indeterminada' && db.drive_sync_log[0].detail.includes('(HTTP 500)'));
 (globalThis as any).fetch = fetchDoDrive;
 
 // 6) Em paralelo: muitos projetos, nunca mais de 4 chamadas ao mesmo tempo, todos conferidos, e tempos na resposta.

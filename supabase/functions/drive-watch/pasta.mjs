@@ -14,7 +14,9 @@
 //                            'morta'         o Drive respondeu 404, ou trashed:true, ou o ID não é de pasta
 //                            'indeterminada' qualquer outro erro (403, 429, 5xx, rede...): não dá para saber
 //                         Só 'morta' autoriza procurar substituta e trocar a pasta. Em 'indeterminada' NADA é concluído:
-//                         o resultado é { ok:false, codigo: ERRO_PASTA_INDETERMINADA } e quem chamou tenta de novo depois.
+//                         o resultado é { ok:false, codigo: ERRO_PASTA_INDETERMINADA, motivo } e quem chamou tenta de novo depois.
+//                         `motivo` ("HTTP 403", "sem resposta (rede)") só vem quando o erro chegou aqui como exceção; quando é o
+//                         estaViva que devolve 'indeterminada', quem o montou sabe o motivo (ver motivoDoErro).
 //                         Qualquer outro valor (inclusive boolean) vale como 'indeterminada' (o caminho seguro).
 //   achar(paiId, nome)  -> id da subpasta viva com esse nome, ou null. Se LANÇAR erro, o resultado também é indeterminado.
 //
@@ -23,6 +25,9 @@
 export const ERRO_PASTA_LIXEIRA = 'pasta_revisao_na_lixeira'
 export const ERRO_SEM_PASTA = 'sem_pasta_revisao'
 export const ERRO_PASTA_INDETERMINADA = 'pasta_revisao_indeterminada'
+
+/** Motivo curto e ESTÁVEL de um erro do Drive (vai no aviso do log): "HTTP 403", ou "sem resposta (rede)" quando não há status. */
+export const motivoDoErro = (e) => (e?.status ? `HTTP ${e.status}` : 'sem resposta (rede)')
 
 export const ESTADO_PASTA = { VIVA: 'viva', MORTA: 'morta', INDETERMINADA: 'indeterminada' }
 export const FOLDER_MIME = 'application/vnd.google-apps.folder'
@@ -66,22 +71,26 @@ export function camposParaGravar(proj, folderId) {
   return { drive_upload_folder_id: folderId }
 }
 
-const indeterminada = (salvo) => ({
+const indeterminada = (salvo, erro) => ({
   ok: false, codigo: ERRO_PASTA_INDETERMINADA, salvo: salvo ?? null, transitorio: true,
+  // Só vem preenchido quando o erro chegou até aqui como exceção; quando é o estaViva que devolve 'indeterminada', quem
+  // montou o estaViva sabe o motivo (o drive-watch guarda por ID de pasta).
+  motivo: erro === undefined ? null : motivoDoErro(erro),
   mensagem: 'Não consegui confirmar a pasta de revisão no Drive agora (erro passageiro). Tente de novo em instantes.',
 })
 
+// Devolve { estado, erro }: o erro só existe se o estaViva lançou.
 async function estadoDaPasta(drive, id) {
-  try { return (await drive.estaViva(id)) ?? ESTADO_PASTA.INDETERMINADA } catch { return ESTADO_PASTA.INDETERMINADA }
+  try { return { estado: (await drive.estaViva(id)) ?? ESTADO_PASTA.INDETERMINADA } } catch (erro) { return { estado: ESTADO_PASTA.INDETERMINADA, erro: erro ?? new Error('erro') } }
 }
 
 export async function resolverPastaRevisao({ proj, drive }) {
   const salvo = idSalvo(proj)
   if (salvo) {
-    const estado = await estadoDaPasta(drive, salvo)
+    const { estado, erro } = await estadoDaPasta(drive, salvo)
     if (estado === ESTADO_PASTA.VIVA) return { ok: true, folderId: salvo, mudou: false }
     // Só 'morta' continua (procura substituta). Qualquer dúvida para aqui, sem trocar nem concluir "lixeira".
-    if (estado !== ESTADO_PASTA.MORTA) return indeterminada(salvo)
+    if (estado !== ESTADO_PASTA.MORTA) return indeterminada(salvo, erro)
   }
 
   // v2 sem nenhum ID salvo nunca procura por nome (decisão da migração v2). Com ID salvo que morreu, procura.
@@ -95,7 +104,7 @@ export async function resolverPastaRevisao({ proj, drive }) {
         if (!atual) break
       }
       achada = atual
-    } catch { return indeterminada(salvo) } // a busca falhou: não dá para dizer que não há substituta
+    } catch (erro) { return indeterminada(salvo, erro ?? new Error('erro')) } // a busca falhou: não dá para dizer que não há substituta
   }
   if (achada) {
     return { ok: true, folderId: achada, mudou: true, trocouDe: salvo, gravar: camposParaGravar(proj, achada) }
