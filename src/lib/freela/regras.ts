@@ -3,7 +3,7 @@
  * Só pode ter `import type` aqui: o teste em scripts/testes/freelaPortal.test.mjs carrega este
  * arquivo direto no Node.
  */
-import type { AutorTipo, ComentarioDaRevisao, ProjetoDoFreela, TarefaDoFreela, VideoDoFreela } from './tipos';
+import type { AutorTipo, ComentarioDaRevisao, MotivoDeBloqueio, ProjetoDoFreela, TarefaDoFreela, TarefaParaEnvio, VideoDoFreela } from './tipos';
 
 export const SEM_ACESSO = 'Você não tem mais acesso a este conteúdo';
 
@@ -100,6 +100,56 @@ export function dataCurta(d: string | null | undefined): string {
 
 /** '14:00:00' → '14:00'. */
 export const horaCurta = (h: string | null | undefined) => (h ? h.slice(0, 5) : '');
+
+// ---------------------------------------------------------------------------------------------------
+// Enviar vídeo pela tarefa. A regra DE VERDADE mora no banco (freela_envio_permitido); aqui só o que a
+// tela precisa para mostrar ou esconder o botão e explicar o porquê. Se esta lista mudar, mude também
+// freela_status_fecha_envio na migration (um teste compara as duas).
+// ---------------------------------------------------------------------------------------------------
+export const STATUS_QUE_BLOQUEIAM_ENVIO = ['concluido', 'entregue', 'revisao_cliente', 'aprov_interna'] as const;
+
+export const MENSAGEM_TAREFA_FECHADA =
+  'Esta tarefa está fechada ou com o cliente. Fale com a equipe da Lumos se precisar enviar mesmo assim.';
+export const MENSAGEM_PROJETO_INATIVO = 'Este projeto não está ativo para novos envios.';
+export const MENSAGEM_SEM_ACESSO_ENVIO = 'Seu acesso a esta tarefa não está liberado para envio. Fale com a equipe da Lumos.';
+export const MENSAGEM_SEM_TAREFA_PARA_ENVIAR =
+  'Você ainda não foi escalado para nenhuma tarefa deste projeto. Peça para a equipe da Lumos te atribuir à tarefa; quando isso acontecer, o botão de enviar vídeo aparece aqui.';
+
+export const statusFechaEnvio = (status: string | null | undefined) =>
+  (STATUS_QUE_BLOQUEIAM_ENVIO as readonly string[]).includes(status ?? '');
+
+/** Mesmo critério do banco, em cima do que a tela já tem: tarefa dele, projeto ativo, acesso a vídeos e tarefa aberta. */
+export function motivoDoBloqueio(
+  tarefa: Pick<TarefaDoFreela, 'id' | 'status'>,
+  { projeto, paraEnvio }: { projeto: Pick<ProjetoDoFreela, 'status' | 'ver_videos' | 'ver_tarefas'> | null; paraEnvio: TarefaParaEnvio[] },
+): MotivoDeBloqueio | 'nao_atribuida' | null {
+  const linha = paraEnvio.find(l => l.task_id === tarefa.id);
+  if (!linha) return 'nao_atribuida';
+  // O banco é quem manda: se ele já deu um motivo, vale o dele.
+  if (linha.motivo_bloqueio) return linha.motivo_bloqueio;
+  if (!projeto || !projeto.ver_videos || !projeto.ver_tarefas) return 'sem_acesso';
+  if (projeto.status !== 'ativo') return 'projeto_inativo';
+  if (statusFechaEnvio(tarefa.status)) return 'fechada';
+  return null;
+}
+
+export const podeEnviarNaTarefa = (...args: Parameters<typeof motivoDoBloqueio>) => motivoDoBloqueio(...args) === null;
+
+export function mensagemDoBloqueio(motivo: ReturnType<typeof motivoDoBloqueio>): string {
+  if (motivo === 'fechada') return MENSAGEM_TAREFA_FECHADA;
+  if (motivo === 'projeto_inativo') return MENSAGEM_PROJETO_INATIVO;
+  if (motivo === 'sem_acesso') return MENSAGEM_SEM_ACESSO_ENVIO;
+  return '';
+}
+
+/** As tarefas do detalhe que o banco diz serem deste freela, na ordem do banco (prazo, título). */
+export function tarefasParaEntregar(tarefas: TarefaDoFreela[] | undefined, paraEnvio: TarefaParaEnvio[]): TarefaDoFreela[] {
+  const porId = new Map((tarefas ?? []).map(t => [t.id, t]));
+  return paraEnvio.map(l => porId.get(l.task_id)).filter((t): t is TarefaDoFreela => !!t);
+}
+
+export const ajudaDoEnvio = (tituloDaTarefa: string) =>
+  `Envie o arquivo exportado (.mp4). Tarefa: ${tituloDaTarefa}. Use o padrão NN_Curso_H_V1.mp4; para uma nova versão do mesmo vídeo, mantenha o nome e só troque o V (V2, V3…). Tamanho máximo: 10 GB por arquivo. Não feche esta aba até chegar a 100%.`;
 
 // ---------------------------------------------------------------------------------------------------
 // Freela logado que abre um link feito para o cliente (/revisao/:token, /portal, /aprovar, /nota…).

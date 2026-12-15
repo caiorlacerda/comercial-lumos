@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ExternalLink, Film } from 'lucide-react';
-import { detalheDoProjeto, meusProjetos } from '@/lib/freela/api';
+import { detalheDoProjeto, meusProjetos, tarefasParaEnvio } from '@/lib/freela/api';
 import {
   agruparVideosPorTarefa, dataCurta, ehSemAcesso, horaCurta, linkSeguro, mensagemDeErro,
   rotuloDaVersao, rotuloDoStatusDoVideo,
 } from '@/lib/freela/regras';
-import type { DetalheDoProjeto, ProjetoDoFreela, TarefaDoFreela, VideoDoFreela } from '@/lib/freela/tipos';
+import type { DetalheDoProjeto, ProjetoDoFreela, TarefaDoFreela, TarefaParaEnvio, VideoDoFreela } from '@/lib/freela/tipos';
 import { taskLabel } from '@/lib/taskStatus';
 import PortalTextoRico from '@/components/freela/PortalTextoRico';
 import PortalOrdemDoDia from '@/components/freela/PortalOrdemDoDia';
+import PortalEnviarVideo from '@/components/freela/PortalEnviarVideo';
 import { SERIF } from '@/components/publico/PaginaPublica';
 import StatusChip from '@/components/ui/StatusChip';
 import Button from '@/components/ui/Button';
@@ -72,28 +73,36 @@ export default function FreelaProjeto() {
   const { projectId = '' } = useParams();
   const [projeto, setProjeto] = useState<ProjetoDoFreela | null>(null);
   const [detalhe, setDetalhe] = useState<DetalheDoProjeto | null>(null);
+  const [paraEnvio, setParaEnvio] = useState<TarefaParaEnvio[]>([]);
   const [erro, setErro] = useState<{ texto: string; semAcesso: boolean } | null>(null);
 
-  const carregar = useCallback(async () => {
+  const carregar = useCallback(async (silencioso = false) => {
     setErro(null);
-    setDetalhe(null);
+    // Depois de um envio recarrega por baixo, sem trocar a tela por esqueleto (o freela perderia o lugar).
+    if (!silencioso) setDetalhe(null);
     try {
       // O detalhe não traz o nome do projeto; ele vem da lista.
-      const [d, todos] = await Promise.all([detalheDoProjeto(projectId), meusProjetos()]);
+      const [d, todos, envio] = await Promise.all([
+        detalheDoProjeto(projectId), meusProjetos(),
+        // Sem a função nova no banco (migration pendente) a tela segue sem o bloco de envio, em vez de quebrar.
+        tarefasParaEnvio(projectId).catch(() => [] as TarefaParaEnvio[]),
+      ]);
       setProjeto(todos.find(p => p.id === projectId) ?? null);
+      setParaEnvio(envio);
       setDetalhe(d);
     } catch (e) {
       setErro({ texto: mensagemDeErro(e, 'Não foi possível carregar o projeto.'), semAcesso: ehSemAcesso(e) });
     }
   }, [projectId]);
   useEffect(() => { carregar(); }, [carregar]);
+  const recarregarSilencioso = useCallback(() => carregar(true), [carregar]);
 
   if (erro) {
     return (
       <div className={`${CARTAO} px-6 py-12 text-center`}>
         <p className="mb-4 text-sm text-lumos-text-secondary">{erro.texto}</p>
         <div className="flex flex-wrap justify-center gap-2">
-          {!erro.semAcesso && <Button variant="secondary" onClick={carregar}>Tentar de novo</Button>}
+          {!erro.semAcesso && <Button variant="secondary" onClick={() => carregar()}>Tentar de novo</Button>}
           <Link to="/freela" className="inline-flex h-10 items-center rounded-lumos bg-lumos-yellow px-4 text-sm font-semibold text-[#161616]">
             Voltar aos projetos
           </Link>
@@ -114,6 +123,12 @@ export default function FreelaProjeto() {
         <h1 className="break-words text-4xl font-normal leading-tight" style={{ fontFamily: SERIF }}>{projeto?.name ?? 'Projeto'}</h1>
         {projeto && <p className="text-sm text-lumos-text-secondary">{[projeto.code, projeto.client_name, projeto.marca].filter(Boolean).join(' · ')}</p>}
       </div>
+
+      {/* Só quem enxerga vídeos e tarefas do projeto pode entregar; a regra de verdade é do banco. */}
+      {detalhe.videos && detalhe.tarefas && (
+        <PortalEnviarVideo projectId={projectId} projeto={projeto} tarefas={detalhe.tarefas} videos={detalhe.videos}
+          paraEnvio={paraEnvio} renderVideo={v => <CartaoDoVideo video={v} />} onConcluido={recarregarSilencioso} />
+      )}
 
       {detalhe.videos && (
         <Bloco titulo="Entregas e revisões" quantos={detalhe.videos.length} vazio="Ainda não há vídeo para revisar.">

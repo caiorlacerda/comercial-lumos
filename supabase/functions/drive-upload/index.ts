@@ -11,7 +11,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import { ERRO_PASTA_LIXEIRA, resolverPastaRevisao } from './pasta.mjs'
-import { exigirEquipeInterna } from '../_shared/equipeInterna.ts'
+import { exigirEquipeOuFreelaDaTarefa } from '../_shared/equipeInterna.ts'
+import { propriedadesDoArquivo, rotuloDoFreela, urlDeUploadDoGoogleEhValida, validarPedidoDoFreela } from '../_shared/envioFreela.mjs'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -67,18 +68,30 @@ async function pastaViva(id: string, token: string): Promise<boolean> {
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
-  const quem = await exigirEquipeInterna(req, db, CORS)
-  if (quem instanceof Response) return quem
-  if (req.method !== 'POST') return json({ error: 'use POST' }, 405)
-
   const url = new URL(req.url)
-  const projectId = url.searchParams.get('project_id') ?? ''
-  const fileName = url.searchParams.get('file_name') ?? ''
-  const mimeType = url.searchParams.get('mime_type') || 'video/mp4'
   // Tarefa de origem, quando o vídeo é enviado de dentro dela. Viaja como
   // propriedade DO ARQUIVO: o registro no banco só nasce depois, no scan, e
   // amarrar por nome de arquivo seria frágil.
-  const taskId = url.searchParams.get('task_id') || ''
+  let taskId = url.searchParams.get('task_id') || ''
+  // Equipe interna passa como sempre. FREELA só passa para a tarefa atribuída a ele (o banco decide).
+  const quem = await exigirEquipeOuFreelaDaTarefa(req, db, CORS, taskId)
+  if (quem instanceof Response) return quem
+  if (req.method !== 'POST') return json({ error: 'use POST' }, 405)
+
+  let projectId = url.searchParams.get('project_id') ?? ''
+  let fileName = url.searchParams.get('file_name') ?? ''
+  let mimeType = url.searchParams.get('mime_type') || 'video/mp4'
+  if (quem.ehFreela) {
+    // Freela: só init e probe (o caminho antigo, com o corpo passando por aqui, é da equipe), arquivo de vídeo,
+    // tamanho conhecido e nome limpo. O projeto vem do BANCO pela tarefa; o project_id da URL é ignorado.
+    const pedido = validarPedidoDoFreela({
+      modo: url.searchParams.get('mode'), nomeArquivo: fileName, mime: mimeType, tamanho: url.searchParams.get('size'),
+    })
+    if (!pedido.ok) return json({ error: pedido.error }, pedido.status)
+    projectId = quem.projectId as string
+    taskId = (quem.tarefa as { id: string }).id
+    if (pedido.modo === 'init') { fileName = pedido.nome as string; mimeType = pedido.mime as string }
+  }
   // mode=init: não recebe o arquivo, só abre a sessão no Drive e devolve o
   // endereço dela. O navegador manda os bytes direto pro Google, sem atravessar
   // esta função — é o que permite arquivo grande e vários ao mesmo tempo sem
@@ -97,7 +110,8 @@ serve(async (req) => {
     let uploadUrl = '', size = 0
     try { const b = await req.json(); uploadUrl = b?.upload_url ?? ''; size = Number(b?.size ?? 0) } catch (_) { /* corpo inválido */ }
     if (!uploadUrl || !size) return json({ error: 'upload_url e size obrigatórios' }, 400)
-    if (!/^https:\/\/[a-z0-9.-]*googleapis\.com\//i.test(uploadUrl)) return json({ error: 'upload_url inválida' }, 400)
+    // Host exato (googleapis.com ou *.googleapis.com), lido com URL: regex solta aceitava "xgoogleapis.com".
+    if (!urlDeUploadDoGoogleEhValida(uploadUrl)) return json({ error: 'upload_url inválida' }, 400)
     const st = await fetch(uploadUrl, {
       method: 'PUT',
       headers: { 'Content-Range': `bytes */${size}`, 'Content-Length': '0' },
@@ -126,7 +140,10 @@ serve(async (req) => {
     // Identifica o usuário do app (pelo JWT do login) p/ atribuir o upload —
     // senão o "enviado por" ficaria a conta de serviço que sobe o arquivo.
     let uploaderName: string | null = null
-    try {
+    // Freela: "<Nome> (freela)". Não pode ser o nome puro: o revisor_fixo_ciclo transforma em responsável da tarefa
+    // quem tiver o mesmo nome que o app_users, e a tarefa deixaria de ser do freela.
+    if (quem.ehFreela) uploaderName = rotuloDoFreela(quem.perfil.full_name)
+    else try {
       const jwt = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
       let p = jwt.split('.')[1]?.replace(/-/g, '+').replace(/_/g, '/') ?? ''
       while (p.length % 4) p += '='
@@ -169,10 +186,7 @@ serve(async (req) => {
       },
       body: JSON.stringify({
         name: fileName, parents: [folderId],
-        properties: {
-          ...(uploaderName ? { app_uploader: uploaderName } : {}),
-          ...(taskId ? { app_task_id: taskId } : {}),
-        },
+        properties: propriedadesDoArquivo({ taskId, uploader: uploaderName, ehFreela: quem.ehFreela }),
       }),
     })
     const session = initRes.headers.get('location')

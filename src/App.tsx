@@ -6,6 +6,7 @@ import Login from '@/pages/Login';
 import Sidebar from '@/components/layout/Sidebar';
 import ProducaoLayout from '@/pages/ProducaoLayout';
 import { AuthProvider, useAuth } from '@/hooks/useAuth';
+import RedirecionaParaDefinirSenha from '@/components/auth/RedirecionaParaDefinirSenha';
 import { PermissionGuard } from '@/components/auth/PermissionGuard';
 import { LayoutProvider } from '@/context/LayoutContext';
 import { guardarDestinoDoLogin } from '@/lib/linkDaTarefa';
@@ -435,6 +436,7 @@ function AppContent() {
     <Router>
       <VersionWatcher />
       <div className="min-h-screen bg-lumos-bg">
+        <RedirecionaParaDefinirSenha>
         <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/login" element={<Login />} />
@@ -880,6 +882,7 @@ function AppContent() {
           />
         </Routes>
         </Suspense>
+        </RedirecionaParaDefinirSenha>
       </div>
     </Router>
   );

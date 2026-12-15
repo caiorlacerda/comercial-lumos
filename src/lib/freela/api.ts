@@ -1,9 +1,9 @@
 /**
- * Tudo o que o portal do freela pede ao servidor passa por aqui: as cinco funções freela_* do banco
+ * Tudo o que o portal do freela pede ao servidor passa por aqui: as funções freela_* do banco
  * e a assinatura de vídeo. Nada de leitura direta de tabela.
  */
 import { supabase } from '@/lib/supabase';
-import type { AnotacaoNova, DetalheDoProjeto, ProjetoDoFreela, Revisao } from './tipos';
+import type { AnotacaoNova, DetalheDoProjeto, ProjetoDoFreela, Revisao, TarefaParaEnvio } from './tipos';
 
 async function chamar<T>(funcao: string, args?: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(funcao, args);
@@ -15,6 +15,10 @@ export const meusProjetos = () => chamar<ProjetoDoFreela[]>('freela_meus_projeto
 
 export const detalheDoProjeto = (projectId: string) =>
   chamar<DetalheDoProjeto>('freela_projeto_detalhe', { p_project_id: projectId });
+
+/** As tarefas atribuídas a este freela no projeto e se cada uma aceita envio de vídeo agora. */
+export const tarefasParaEnvio = (projectId: string) =>
+  chamar<TarefaParaEnvio[]>('freela_tarefas_para_envio', { p_project_id: projectId });
 
 /** Traduz o token de um link público de revisão na versão que o portal abre (só devolve ids). */
 export const resolverLinkDeRevisao = (token: string, versao?: number | null) =>
