@@ -111,6 +111,7 @@ export const MENSAGEM_LINK_INVALIDO = 'Link inválido ou expirado.';
 export const MENSAGEM_LINK_SEM_FUNCAO = 'Você está logado como freela. Abra o vídeo pelo seu portal: /freela';
 export const MENSAGEM_LINK_SO_PARA_CLIENTE = 'Este link é para clientes. Você está logado como freela: use o seu portal.';
 export const MENSAGEM_TAREFA_SEM_ACESSO_FREELA = 'Você não tem acesso a esta tarefa';
+export const MENSAGEM_TAREFA_ERRO_GENERICO = 'Não foi possível abrir a tarefa agora. Confira sua conexão ou abra o projeto pelo seu portal.';
 
 type ErroLike = { message?: string; code?: string; status?: number } | null | undefined;
 const textoDoErro = (e: unknown) => (e as ErroLike)?.message ?? (typeof e === 'string' ? e : '');
@@ -121,11 +122,22 @@ export function ehFreelaNoLinkDeCliente(erro: unknown): boolean {
   return !!e && (e.code === '42501' || /sem_permissao/.test(textoDoErro(erro)));
 }
 
-/** A função do banco ainda não existe (migration pendente): PGRST202, 404 ou texto do Postgres. */
-export function ehFuncaoInexistente(erro: unknown): boolean {
+/**
+ * A função do banco ainda não existe (migration pendente). Vale o CÓDIGO do erro: PGRST202 (PostgREST não achou a
+ * função) ou 42883 (Postgres: undefined_function). Sem código, só a mensagem que cita a função PELO NOME
+ * ("Could not find the function public.<nome>…" / "function public.<nome>(…) does not exist").
+ * Não vale HTTP 404 nem "does not exist" solto: o link_invalido (P0002) também volta como 404, e outras coisas
+ * "não existem" (tabela, coluna) sem ter relação com a migration.
+ */
+export function ehFuncaoInexistente(erro: unknown, nomeDaFuncao?: string): boolean {
   const e = erro as ErroLike;
-  return !!e && (e.code === 'PGRST202' || e.code === '42883' || e.status === 404
-    || /could not find the function|does not exist|schema cache/i.test(textoDoErro(erro)));
+  if (!e) return false;
+  if (e.code === 'PGRST202' || e.code === '42883') return true;
+  if (!nomeDaFuncao) return false;
+  const nome = nomeDaFuncao.replace(/[^A-Za-z0-9_]/g, '');
+  if (!nome) return false;
+  return new RegExp(`could not find the function (public\\.)?${nome}\\b|function (public\\.)?${nome}\\(.*\\) does not exist`, 'i')
+    .test(textoDoErro(erro));
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -144,7 +156,7 @@ export type DestinoDoLinkDeCliente =
 export function destinoDoLinkDeCliente(r: { dados?: unknown; erro?: unknown }): DestinoDoLinkDeCliente {
   if (r.erro) {
     const texto = textoDoErro(r.erro);
-    if (ehFuncaoInexistente(r.erro)) return { tipo: 'sem_funcao' };
+    if (ehFuncaoInexistente(r.erro, 'freela_resolver_link_revisao')) return { tipo: 'sem_funcao' };
     if (/sem_acesso/.test(texto)) return { tipo: 'sem_acesso' };
     return { tipo: 'invalido' };
   }
@@ -152,12 +164,17 @@ export function destinoDoLinkDeCliente(r: { dados?: unknown; erro?: unknown }): 
   return typeof id === 'string' && UUID.test(id) ? { tipo: 'ir', caminho: `/freela/revisao/${id}` } : { tipo: 'invalido' };
 }
 
-/** Destino do link de tarefa (/tarefa/:id) para o freela: o projeto dele, ou de volta à home com aviso. */
+/**
+ * Destino do link de tarefa (/tarefa/:id) para o freela:
+ *   ir         → o projeto dele no portal
+ *   sem_acesso → SÓ quando o servidor disse sem_acesso (volta à home do portal com o aviso)
+ *   erro       → rede, função inexistente (migration pendente) ou resposta estranha: aviso genérico com botão para /freela
+ */
 export function destinoDaTarefaDoFreela(r: { dados?: unknown; erro?: unknown }):
-  { tipo: 'ir'; caminho: string } | { tipo: 'sem_acesso' } {
+  { tipo: 'ir'; caminho: string } | { tipo: 'sem_acesso' } | { tipo: 'erro' } {
+  if (r.erro) return /sem_acesso/.test(textoDoErro(r.erro)) ? { tipo: 'sem_acesso' } : { tipo: 'erro' };
   const id = (r.dados as { project_id?: unknown } | null | undefined)?.project_id;
-  if (!r.erro && typeof id === 'string' && UUID.test(id)) return { tipo: 'ir', caminho: `/freela/projeto/${id}` };
-  return { tipo: 'sem_acesso' };
+  return typeof id === 'string' && UUID.test(id) ? { tipo: 'ir', caminho: `/freela/projeto/${id}` } : { tipo: 'erro' };
 }
 
 /** `?v=3` do link: só número inteiro positivo; o resto é ignorado. */

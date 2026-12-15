@@ -9,7 +9,7 @@ import {
   liberadosNoProjeto, agruparVideosPorTarefa, dataCurta, horaCurta,
   destinoDoLinkDeCliente, destinoDaTarefaDoFreela, ehFreelaNoLinkDeCliente, ehFuncaoInexistente, versaoDaUrl,
   MENSAGEM_LINK_SEM_ACESSO, MENSAGEM_LINK_SEM_FUNCAO, MENSAGEM_LINK_INVALIDO, MENSAGEM_LINK_SO_PARA_CLIENTE,
-  TITULO_SEM_ACESSO, MENSAGEM_TAREFA_SEM_ACESSO_FREELA,
+  TITULO_SEM_ACESSO, MENSAGEM_TAREFA_SEM_ACESSO_FREELA, MENSAGEM_TAREFA_ERRO_GENERICO,
 } from '../../src/lib/freela/regras.ts';
 
 const RAIZ = fileURLToPath(new URL('../../', import.meta.url));
@@ -149,7 +149,14 @@ test('destino do link: sem acesso, link inválido, função inexistente e respos
   assert.deepEqual(destinoDoLinkDeCliente({ erro: { code: 'P0002', message: 'link_invalido' } }), { tipo: 'invalido' });
   // Migration ainda não aplicada: PostgREST responde PGRST202 (404).
   assert.deepEqual(destinoDoLinkDeCliente({ erro: { code: 'PGRST202', message: 'Could not find the function public.freela_resolver_link_revisao(p_token, p_versao) in the schema cache' } }), { tipo: 'sem_funcao' });
-  assert.deepEqual(destinoDoLinkDeCliente({ erro: { status: 404, message: 'Not Found' } }), { tipo: 'sem_funcao' });
+  // HTTP 404 sozinho NÃO é função inexistente: o link_invalido (P0002) também volta como 404.
+  assert.deepEqual(destinoDoLinkDeCliente({ erro: { status: 404, code: 'P0002', message: 'link_invalido' } }), { tipo: 'invalido' });
+  assert.deepEqual(destinoDoLinkDeCliente({ erro: { status: 404, message: 'Not Found' } }), { tipo: 'invalido' });
+  // Sem código, só a mensagem que cita a função pelo nome.
+  assert.deepEqual(destinoDoLinkDeCliente({ erro: { message: 'Could not find the function public.freela_resolver_link_revisao(p_token) in the schema cache' } }), { tipo: 'sem_funcao' });
+  // "does not exist" de outra coisa não é a migration pendente.
+  assert.deepEqual(destinoDoLinkDeCliente({ erro: { message: 'relation "public.review_links" does not exist', code: '42P01' } }), { tipo: 'invalido' });
+  assert.deepEqual(destinoDoLinkDeCliente({ erro: { message: 'function public.outra_funcao(text) does not exist' } }), { tipo: 'invalido' });
   assert.deepEqual(destinoDoLinkDeCliente({ erro: { message: 'function public.freela_resolver_link_revisao(text, integer) does not exist', code: '42883' } }), { tipo: 'sem_funcao' });
   // Qualquer outro erro e resposta sem id (ou com id que não é uuid, para nunca montar um caminho estranho): inválido.
   assert.deepEqual(destinoDoLinkDeCliente({ erro: new Error('falha de rede') }), { tipo: 'invalido' });
@@ -167,18 +174,30 @@ test('mensagens do freela em link de cliente', () => {
   assert.equal(MENSAGEM_TAREFA_SEM_ACESSO_FREELA, 'Você não tem acesso a esta tarefa');
 });
 
-test('função inexistente não confunde com erro comum', () => {
+test('função inexistente: pelo código do erro ou pelo nome da função, nada mais', () => {
   assert.equal(ehFuncaoInexistente({ code: 'PGRST202' }), true);
+  assert.equal(ehFuncaoInexistente({ code: '42883' }), true);
   assert.equal(ehFuncaoInexistente({ code: '42501', message: 'sem_acesso' }), false);
+  assert.equal(ehFuncaoInexistente({ status: 404 }), false);
+  assert.equal(ehFuncaoInexistente({ message: 'column x does not exist', code: '42703' }), false);
+  assert.equal(ehFuncaoInexistente({ message: 'function public.freela_resolver_tarefa(uuid) does not exist' }), false, 'sem o nome pedido, texto não vale');
+  assert.equal(ehFuncaoInexistente({ message: 'function public.freela_resolver_tarefa(uuid) does not exist' }, 'freela_resolver_tarefa'), true);
+  assert.equal(ehFuncaoInexistente({ message: 'function public.freela_resolver_tarefa(uuid) does not exist' }, 'freela_resolver_link_revisao'), false);
   assert.equal(ehFuncaoInexistente(undefined), false);
 });
 
-test('link de tarefa do freela: projeto dele, ou sem acesso', () => {
+test('link de tarefa do freela: projeto dele; sem acesso só quando o servidor disse; o resto é erro genérico', () => {
   assert.deepEqual(destinoDaTarefaDoFreela({ dados: { project_id: PRJ } }), { tipo: 'ir', caminho: `/freela/projeto/${PRJ}` });
   assert.deepEqual(destinoDaTarefaDoFreela({ erro: { code: '42501', message: 'sem_acesso' } }), { tipo: 'sem_acesso' });
-  assert.deepEqual(destinoDaTarefaDoFreela({ erro: { status: 404 } }), { tipo: 'sem_acesso' });
-  assert.deepEqual(destinoDaTarefaDoFreela({ dados: { project_id: 'x/../y' } }), { tipo: 'sem_acesso' });
-  assert.deepEqual(destinoDaTarefaDoFreela({}), { tipo: 'sem_acesso' });
+  // Rede, função inexistente (migration pendente), 404 e resposta estranha NÃO são "sem acesso".
+  assert.deepEqual(destinoDaTarefaDoFreela({ erro: new TypeError('Failed to fetch') }), { tipo: 'erro' });
+  assert.deepEqual(destinoDaTarefaDoFreela({ erro: { code: 'PGRST202', message: 'Could not find the function public.freela_resolver_tarefa(p_task_id) in the schema cache' } }), { tipo: 'erro' });
+  assert.deepEqual(destinoDaTarefaDoFreela({ erro: { status: 404 } }), { tipo: 'erro' });
+  assert.deepEqual(destinoDaTarefaDoFreela({ erro: { code: '42501', message: 'sem_permissao' } }), { tipo: 'erro' });
+  assert.deepEqual(destinoDaTarefaDoFreela({ dados: { project_id: 'x/../y' } }), { tipo: 'erro' });
+  assert.deepEqual(destinoDaTarefaDoFreela({}), { tipo: 'erro' });
+  assert.match(MENSAGEM_TAREFA_ERRO_GENERICO, /Não foi possível abrir a tarefa/);
+  assert.doesNotMatch(MENSAGEM_TAREFA_ERRO_GENERICO, /não tem acesso/i);
 });
 
 test('?v= do link: só inteiro positivo', () => {
@@ -189,4 +208,12 @@ test('?v= do link: só inteiro positivo', () => {
   assert.equal(versaoDaUrl('12345'), null);
   assert.equal(versaoDaUrl(null), null);
   assert.equal(versaoDaUrl(undefined), null);
+});
+
+test('FreelaAbrirTarefa: o aviso de "sem acesso" só sai no ramo sem_acesso; o erro tem botão para /freela', () => {
+  const src = readFileSync(join(RAIZ, 'src/pages/freela/FreelaAbrirTarefa.tsx'), 'utf8');
+  assert.match(src, /else if \(destino\.tipo === 'sem_acesso'\) navigate\('\/freela', \{ replace: true, state: \{ aviso: MENSAGEM_TAREFA_SEM_ACESSO_FREELA \} \}\);\s*else setFalhou\(true\)/);
+  assert.equal((src.match(/MENSAGEM_TAREFA_SEM_ACESSO_FREELA/g) ?? []).length, 2, 'import + um único uso');
+  assert.match(src, /MENSAGEM_TAREFA_ERRO_GENERICO/);
+  assert.match(src, /navigate\('\/freela', \{ replace: true \}\)[\s\S]*Ir para o meu portal/);
 });
