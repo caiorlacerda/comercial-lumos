@@ -150,3 +150,84 @@ export function tarefasParaEntregar(tarefas: TarefaDoFreela[] | undefined, paraE
 
 export const ajudaDoEnvio = (tituloDaTarefa: string) =>
   `Envie o arquivo exportado (.mp4). Tarefa: ${tituloDaTarefa}. Use o padrão NN_Curso_H_V1.mp4; para uma nova versão do mesmo vídeo, mantenha o nome e só troque o V (V2, V3…). Tamanho máximo: 10 GB por arquivo. Não feche esta aba até chegar a 100%.`;
+
+// ---------------------------------------------------------------------------------------------------
+// Freela logado que abre um link feito para o cliente (/revisao/:token, /portal, /aprovar, /nota…).
+// As RPCs públicas recusam login de freela ('sem_permissao'); daqui ele é levado ao portal dele.
+// ---------------------------------------------------------------------------------------------------
+export const TITULO_SEM_ACESSO = 'Sem acesso';
+export const MENSAGEM_LINK_SEM_ACESSO = 'Você não tem acesso a este vídeo. Peça à equipe para liberar.';
+export const MENSAGEM_LINK_INVALIDO = 'Link inválido ou expirado.';
+export const MENSAGEM_LINK_SEM_FUNCAO = 'Você está logado como freela. Abra o vídeo pelo seu portal: /freela';
+export const MENSAGEM_LINK_SO_PARA_CLIENTE = 'Este link é para clientes. Você está logado como freela: use o seu portal.';
+export const MENSAGEM_TAREFA_SEM_ACESSO_FREELA = 'Você não tem acesso a esta tarefa';
+export const MENSAGEM_TAREFA_ERRO_GENERICO = 'Não foi possível abrir a tarefa agora. Confira sua conexão ou abra o projeto pelo seu portal.';
+
+type ErroLike = { message?: string; code?: string; status?: number } | null | undefined;
+const textoDoErro = (e: unknown) => (e as ErroLike)?.message ?? (typeof e === 'string' ? e : '');
+
+/** A RPC pública recusou porque quem abriu está logado como freela (e não é cliente nem equipe). */
+export function ehFreelaNoLinkDeCliente(erro: unknown): boolean {
+  const e = erro as ErroLike;
+  return !!e && (e.code === '42501' || /sem_permissao/.test(textoDoErro(erro)));
+}
+
+/**
+ * A função do banco ainda não existe (migration pendente). Vale o CÓDIGO do erro: PGRST202 (PostgREST não achou a
+ * função) ou 42883 (Postgres: undefined_function). Sem código, só a mensagem que cita a função PELO NOME
+ * ("Could not find the function public.<nome>…" / "function public.<nome>(…) does not exist").
+ * Não vale HTTP 404 nem "does not exist" solto: o link_invalido (P0002) também volta como 404, e outras coisas
+ * "não existem" (tabela, coluna) sem ter relação com a migration.
+ */
+export function ehFuncaoInexistente(erro: unknown, nomeDaFuncao?: string): boolean {
+  const e = erro as ErroLike;
+  if (!e) return false;
+  if (e.code === 'PGRST202' || e.code === '42883') return true;
+  if (!nomeDaFuncao) return false;
+  const nome = nomeDaFuncao.replace(/[^A-Za-z0-9_]/g, '');
+  if (!nome) return false;
+  return new RegExp(`could not find the function (public\\.)?${nome}\\b|function (public\\.)?${nome}\\(.*\\) does not exist`, 'i')
+    .test(textoDoErro(erro));
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type DestinoDoLinkDeCliente =
+  | { tipo: 'ir'; caminho: string }
+  | { tipo: 'sem_acesso' }
+  | { tipo: 'invalido' }
+  | { tipo: 'sem_funcao' };
+
+/**
+ * O que fazer com a resposta de freela_resolver_link_revisao:
+ *   { dados }  → abre /freela/revisao/<version_id>
+ *   { erro }   → sem_acesso | link_invalido | função inexistente | qualquer outro (inválido, como sempre foi)
+ */
+export function destinoDoLinkDeCliente(r: { dados?: unknown; erro?: unknown }): DestinoDoLinkDeCliente {
+  if (r.erro) {
+    const texto = textoDoErro(r.erro);
+    if (ehFuncaoInexistente(r.erro, 'freela_resolver_link_revisao')) return { tipo: 'sem_funcao' };
+    if (/sem_acesso/.test(texto)) return { tipo: 'sem_acesso' };
+    return { tipo: 'invalido' };
+  }
+  const id = (r.dados as { version_id?: unknown } | null | undefined)?.version_id;
+  return typeof id === 'string' && UUID.test(id) ? { tipo: 'ir', caminho: `/freela/revisao/${id}` } : { tipo: 'invalido' };
+}
+
+/**
+ * Destino do link de tarefa (/tarefa/:id) para o freela:
+ *   ir         → o projeto dele no portal
+ *   sem_acesso → SÓ quando o servidor disse sem_acesso (volta à home do portal com o aviso)
+ *   erro       → rede, função inexistente (migration pendente) ou resposta estranha: aviso genérico com botão para /freela
+ */
+export function destinoDaTarefaDoFreela(r: { dados?: unknown; erro?: unknown }):
+  { tipo: 'ir'; caminho: string } | { tipo: 'sem_acesso' } | { tipo: 'erro' } {
+  if (r.erro) return /sem_acesso/.test(textoDoErro(r.erro)) ? { tipo: 'sem_acesso' } : { tipo: 'erro' };
+  const id = (r.dados as { project_id?: unknown } | null | undefined)?.project_id;
+  return typeof id === 'string' && UUID.test(id) ? { tipo: 'ir', caminho: `/freela/projeto/${id}` } : { tipo: 'erro' };
+}
+
+/** `?v=3` do link: só número inteiro positivo; o resto é ignorado. */
+export function versaoDaUrl(valor: string | null | undefined): number | null {
+  return valor && /^\d{1,4}$/.test(valor) && Number(valor) > 0 ? Number(valor) : null;
+}

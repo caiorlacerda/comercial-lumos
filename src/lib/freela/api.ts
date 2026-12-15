@@ -20,6 +20,14 @@ export const detalheDoProjeto = (projectId: string) =>
 export const tarefasParaEnvio = (projectId: string) =>
   chamar<TarefaParaEnvio[]>('freela_tarefas_para_envio', { p_project_id: projectId });
 
+/** Traduz o token de um link público de revisão na versão que o portal abre (só devolve ids). */
+export const resolverLinkDeRevisao = (token: string, versao?: number | null) =>
+  chamar<{ version_id: string; project_id: string }>('freela_resolver_link_revisao', { p_token: token, p_versao: versao ?? null });
+
+/** Traduz o id de uma tarefa no projeto do portal onde ela aparece. */
+export const resolverTarefa = (taskId: string) =>
+  chamar<{ project_id: string }>('freela_resolver_tarefa', { p_task_id: taskId });
+
 export const revisaoDoVideo = (versionId: string) =>
   chamar<Revisao>('freela_get_review', { p_version_id: versionId });
 
