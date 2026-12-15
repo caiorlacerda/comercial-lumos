@@ -149,4 +149,4 @@ export function tarefasParaEntregar(tarefas: TarefaDoFreela[] | undefined, paraE
 }
 
 export const ajudaDoEnvio = (tituloDaTarefa: string) =>
-  `Envie o arquivo exportado (.mp4). Tarefa: ${tituloDaTarefa}. Use o padrão NN_Curso_H_V1.mp4; para uma nova versão do mesmo vídeo, mantenha o nome e só troque o V (V2, V3…). Não feche esta aba até chegar a 100%.`;
+  `Envie o arquivo exportado (.mp4). Tarefa: ${tituloDaTarefa}. Use o padrão NN_Curso_H_V1.mp4; para uma nova versão do mesmo vídeo, mantenha o nome e só troque o V (V2, V3…). Tamanho máximo: 10 GB por arquivo. Não feche esta aba até chegar a 100%.`;

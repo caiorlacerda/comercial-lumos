@@ -7,6 +7,36 @@
 const EXTENSAO_DE_VIDEO = /\.(mp4|mov|m4v|webm|mkv)$/i
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+/** Tamanho máximo de um arquivo enviado pelo freela: 10 GB (a tela confere antes; o servidor decide). */
+export const LIMITE_DE_TAMANHO_BYTES = 10 * 1024 * 1024 * 1024
+
+/**
+ * Status da tarefa em que o envio do freela já não vale (entrega feita ou em análise). É a MESMA lista da função do banco
+ * freela_status_fecha_envio (um teste compara as duas).
+ */
+export const STATUS_QUE_FECHAM_ENVIO = ['concluido', 'entregue', 'revisao_cliente', 'aprov_interna']
+
+/**
+ * Filtro PostgREST das tarefas que AINDA podem ir para revisão interna quando o vídeo do freela é registrado:
+ * status nulo ou fora da lista acima. Vai direto no UPDATE, então a checagem e a troca são uma só operação
+ * (o status pode mudar entre o envio e o registro do vídeo).
+ */
+export const filtroDeTarefaAindaAberta = () => `status.is.null,status.not.in.(${STATUS_QUE_FECHAM_ENVIO.join(',')})`
+
+/**
+ * O endereço de upload que o navegador devolve ao probe tem de ser do Google: https, sem usuário/senha,
+ * e o host exatamente googleapis.com ou um subdomínio dele (www.googleapis.com, upload.googleapis.com...).
+ * "xgoogleapis.com", "googleapis.com.evil.com" e "evil.com/googleapis.com/" não passam.
+ */
+export function urlDeUploadDoGoogleEhValida(valor) {
+  let u
+  try { u = new URL(String(valor ?? '')) } catch (_) { return false }
+  if (u.protocol !== 'https:' || u.username || u.password) return false
+  if (u.port && u.port !== '443') return false
+  const host = u.hostname.toLowerCase()
+  return host === 'googleapis.com' || host.endsWith('.googleapis.com')
+}
+
 export const ehUuid = (v) => typeof v === 'string' && UUID.test(v)
 
 /** O que o freela pode pedir ao drive-upload: abrir a sessão (init) e conferir se chegou inteiro (probe). */
@@ -43,6 +73,7 @@ export function validarPedidoDoFreela({ modo, nomeArquivo, mime, tamanho }) {
   if (!nome || !arquivoEhVideo(nome, mime)) return { ok: false, status: 400, error: 'arquivo_nao_e_video' }
   const bytes = Number(tamanho)
   if (!Number.isFinite(bytes) || bytes <= 0) return { ok: false, status: 400, error: 'tamanho_invalido' }
+  if (bytes > LIMITE_DE_TAMANHO_BYTES) return { ok: false, status: 413, error: 'arquivo_grande_demais' }
   return { ok: true, modo, nome, mime: mimeDeVideoSeguro(mime), tamanho: Math.floor(bytes) }
 }
 
@@ -61,13 +92,33 @@ export function propriedadesDoArquivo({ taskId, uploader, ehFreela }) {
 /** O que o freela vê quando o scan acha problema: nada de detalhe interno (pasta, id, mensagem do Drive). */
 export const PROBLEMA_GENERICO_PARA_FREELA = 'O vídeo subiu, mas não foi possível registrá-lo agora. Ele deve aparecer em até 3 minutos. Não envie de novo.'
 
-export function respostaDoScanParaFreela(corpo) {
+export function respostaDoScanParaFreela(corpo, jaRegistrados = 0) {
   const problemas = Array.isArray(corpo?.problemas) ? corpo.problemas : []
+  const ja = Math.max(0, Math.floor(Number(jaRegistrados) || 0))
   return {
     ok: corpo?.ok === true,
     found: Number(corpo?.found ?? 0),
     problemas: problemas.length ? [{ codigo: 'indisponivel', mensagem: PROBLEMA_GENERICO_PARA_FREELA }] : [],
+    // Só quando houver: o drive-watch (a cada poucos minutos) pode ter registrado o vídeo antes deste scan, e aí
+    // found = 0 NÃO quer dizer que o vídeo ainda vai aparecer.
+    ...(ja > 0 ? { ja_registrados: ja } : {}),
   }
+}
+
+/** Nomes que o navegador diz ter enviado: no máximo 20, só texto, já com o nome limpo. */
+export function nomesDoPedidoDeScan(arquivos) {
+  if (!Array.isArray(arquivos)) return []
+  return arquivos.filter(n => typeof n === 'string').slice(0, 20).map(nomeSeguroDoArquivo).filter(Boolean)
+}
+
+/**
+ * "Desde quando" procurar o vídeo já registrado: o início do envio menos 10 minutos de folga (relógio do aparelho
+ * pode estar adiantado). Valor ruim, no futuro ou com mais de 6 horas vira null: sem busca, a tela cai no aviso de sempre.
+ */
+export function desdeDoPedidoDeScan(valor, agora = Date.now()) {
+  const t = typeof valor === 'string' ? Date.parse(valor) : NaN
+  if (!Number.isFinite(t) || t > agora + 5 * 60 * 1000 || t < agora - 6 * 60 * 60 * 1000) return null
+  return new Date(t - 10 * 60 * 1000).toISOString()
 }
 
 /**

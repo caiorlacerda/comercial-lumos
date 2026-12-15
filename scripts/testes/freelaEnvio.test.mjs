@@ -13,11 +13,14 @@ import {
 import {
   ehArquivoDeVideo, separarArquivos, avisoDeIgnorados, avisoDeNome, nomeSeguro, nomeBase, motivoDeFalha, resumoDoEnvio,
   videoComMesmoNomeEmOutraTarefa, AVISO_SAIR_ENVIANDO, AVISO_SCAN_SEM_RESULTADO,
+  LIMITE_DO_FREELA_BYTES, avisoDeArquivoGrande,
 } from '../../src/lib/uploadVideoDaTarefa.ts';
 import { exigirEquipeInterna, exigirEquipeOuFreelaDaTarefa } from '../../supabase/functions/_shared/equipeInterna.ts';
 import {
   validarPedidoDoFreela, nomeSeguroDoArquivo, rotuloDoFreela, propriedadesDoArquivo, respostaDoScanParaFreela,
   escolherDestinatarios, montarAvisoDoVideoDoFreela, arquivoEhVideo, PROBLEMA_GENERICO_PARA_FREELA,
+  urlDeUploadDoGoogleEhValida, LIMITE_DE_TAMANHO_BYTES, STATUS_QUE_FECHAM_ENVIO, filtroDeTarefaAindaAberta,
+  nomesDoPedidoDeScan, desdeDoPedidoDeScan,
 } from '../../supabase/functions/_shared/envioFreela.mjs';
 
 const RAIZ = fileURLToPath(new URL('../../', import.meta.url));
@@ -369,4 +372,115 @@ test('drive-watch: só avisa quando o arquivo veio do portal do freela, e uma fa
   assert.match(src, /file\.properties\?\.app_freela === '1'/);
   const funcao = src.slice(src.indexOf('async function avisarVideoDoFreela'), src.indexOf('// --- Monitor do dropzone'));
   assert.match(funcao, /try \{[\s\S]*\} catch/);
+});
+
+// ── revisão do PR: probe, status da tarefa, limite de tamanho, aviso do scan ───────────────────────────
+test('probe: só aceita host googleapis.com ou subdomínio, em https, lido com URL', () => {
+  const bons = [
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=abc',
+    'https://upload.googleapis.com/x', 'https://googleapis.com/x', 'https://WWW.GoogleAPIs.com/x',
+    'https://www.googleapis.com:443/x',
+  ];
+  for (const u of bons) assert.equal(urlDeUploadDoGoogleEhValida(u), true, u);
+  const ruins = [
+    'https://xgoogleapis.com/x', 'https://evilgoogleapis.com/upload', 'https://googleapis.com.evil.com/x',
+    'https://evil.com/googleapis.com/x', 'https://evil.com/?u=https://www.googleapis.com/', 'https://evil.com#.googleapis.com/',
+    'https://www.googleapis.com@evil.com/x', 'https://user:pw@www.googleapis.com/x', 'https://www.googleapis.com:8443/x',
+    'http://www.googleapis.com/x', 'ftp://www.googleapis.com/x', '//www.googleapis.com/x', 'www.googleapis.com/x',
+    'https://www.googleapis.com.', 'https://www.googleapis.comx/', '', null, undefined, 42, 'javascript:alert(1)',
+  ];
+  for (const u of ruins) assert.equal(urlDeUploadDoGoogleEhValida(u), false, String(u));
+});
+
+test('drive-upload usa a função de URL no probe, sem regex solta', () => {
+  const src = ler('supabase/functions/drive-upload/index.ts');
+  assert.match(src, /urlDeUploadDoGoogleEhValida\(uploadUrl\)/);
+  assert.doesNotMatch(src, /googleapis\\\.com\\\/\/i\.test/);
+});
+
+test('status que fecham o envio: a lista do servidor é a do banco e a da tela', () => {
+  const sql = ler('supabase/migrations/2026121500_freela_envio_video.sql');
+  const bloco = /freela_status_fecha_envio[\s\S]*?ARRAY\[([^\]]*)\]/.exec(sql);
+  const doBanco = [...bloco[1].matchAll(/'([^']+)'/g)].map(m => m[1]).sort();
+  assert.deepEqual([...STATUS_QUE_FECHAM_ENVIO].sort(), doBanco);
+  assert.deepEqual([...STATUS_QUE_FECHAM_ENVIO].sort(), [...STATUS_QUE_BLOQUEIAM_ENVIO].sort());
+  assert.equal(filtroDeTarefaAindaAberta(), 'status.is.null,status.not.in.(concluido,entregue,revisao_cliente,aprov_interna)');
+});
+
+test('drive-watch: vídeo do freela NÃO muda tarefa fechada; equipe interna segue como antes', () => {
+  const src = ler('supabase/functions/drive-watch/index.ts');
+  const bloco = src.slice(src.indexOf('if (daTarefa) {'), src.indexOf('await log(proj.id, \'new_version\''));
+  // O filtro só entra quando o arquivo veio do freela, e vai no próprio UPDATE (sem ler e depois trocar).
+  assert.match(bloco, /const doFreela = file\.properties\?\.app_freela === '1'/);
+  assert.match(bloco, /if \(doFreela\) upT = upT\.or\(filtroDeTarefaAindaAberta\(\)\)/);
+  assert.match(bloco, /\.update\(\{ status: 'revisao_interna' \}\)\.eq\('id', daTarefa\)/);
+  // O vídeo é registrado ANTES e independentemente dessa troca.
+  assert.ok(src.indexOf("db.from('video_versions').insert") < src.indexOf('if (daTarefa) {'));
+});
+
+// Banco falso mínimo: aplica o filtro do jeito do PostgREST para provar o resultado de cada status.
+function aplicaFiltro(statusAtual, filtro) {
+  const m = /^status\.is\.null,status\.not\.in\.\(([^)]*)\)$/.exec(filtro);
+  assert.ok(m, 'formato do filtro');
+  return statusAtual == null || !m[1].split(',').includes(statusAtual);
+}
+test('freela: tarefa só vai para revisão interna se o status ainda permite', () => {
+  const filtro = filtroDeTarefaAindaAberta();
+  for (const fechado of ['concluido', 'entregue', 'revisao_cliente', 'aprov_interna']) assert.equal(aplicaFiltro(fechado, filtro), false, fechado);
+  for (const aberto of ['na_fila', 'iniciar', 'em_progresso', 'alteracoes', 'revisao_interna', null]) assert.equal(aplicaFiltro(aberto, filtro), true, String(aberto));
+});
+
+test('init do freela: até 10 GB; acima disso 413 arquivo_grande_demais', () => {
+  const GB10 = 10 * 1024 ** 3;
+  assert.equal(LIMITE_DE_TAMANHO_BYTES, GB10);
+  assert.equal(LIMITE_DO_FREELA_BYTES, LIMITE_DE_TAMANHO_BYTES, 'tela e servidor usam o mesmo limite');
+  const pedido = tamanho => validarPedidoDoFreela({ modo: 'init', nomeArquivo: 'a.mp4', mime: 'video/mp4', tamanho: String(tamanho) });
+  assert.equal(pedido(GB10).ok, true);
+  assert.deepEqual(pedido(GB10 + 1), { ok: false, status: 413, error: 'arquivo_grande_demais' });
+  assert.equal(pedido(50 * 1024 ** 3).status, 413);
+  // probe e o resto do init não mudam.
+  assert.equal(validarPedidoDoFreela({ modo: 'probe' }).ok, true);
+  assert.equal(validarPedidoDoFreela({ modo: 'init', nomeArquivo: 'a.mp4', mime: 'video/mp4', tamanho: '0' }).error, 'tamanho_invalido');
+});
+
+test('limite de tamanho: mensagens em português na tela e no resumo', () => {
+  const msg = avisoDeArquivoGrande('aula.mp4', 12.4 * 1024 ** 3);
+  assert.match(msg, /"aula\.mp4"/);
+  assert.match(msg, /12,4 GB/);
+  assert.match(msg, /limite de 10 GB por arquivo/);
+  assert.equal(motivoDeFalha({ status: 413, message: 'arquivo_grande_demais' }), 'o arquivo passa do limite de 10 GB por arquivo');
+  assert.equal(motivoDeFalha({ message: 'arquivo_grande_demais' }), 'o arquivo passa do limite de 10 GB por arquivo');
+  assert.match(ajudaDoEnvio('X'), /Tamanho máximo: 10 GB por arquivo/);
+});
+
+test('portal do freela passa o limite ao hook; o hook barra antes do init e segue com os outros', () => {
+  assert.match(ler('src/components/freela/PortalEnviarVideo.tsx'), /limiteDeBytes: LIMITE_DO_FREELA_BYTES/);
+  const hook = ler('src/hooks/useEnvioDeVideoDaTarefa.ts');
+  assert.match(hook, /f\.size > limiteDeBytes/);
+  assert.ok(hook.indexOf('f.size > limiteDeBytes') < hook.indexOf('mode=init'));
+  // A tela interna da equipe não passa limite: sem mudança para ela.
+  assert.doesNotMatch(ler('src/components/producao/TaskVideoReview.tsx'), /limiteDeBytes/);
+});
+
+test('scan: só avisa "deve aparecer em até 3 minutos" quando o vídeo ainda não foi registrado', () => {
+  // Servidor: ja_registrados só aparece quando > 0, e o resto da resposta não muda.
+  assert.deepEqual(respostaDoScanParaFreela({ ok: true, found: 0, problemas: [] }, 1), { ok: true, found: 0, problemas: [], ja_registrados: 1 });
+  assert.deepEqual(respostaDoScanParaFreela({ ok: true, found: 0, problemas: [] }, 0), { ok: true, found: 0, problemas: [] });
+  assert.equal(respostaDoScanParaFreela({ ok: true, found: 0 }, -3).ja_registrados, undefined);
+  assert.equal(respostaDoScanParaFreela({ ok: true, found: 0 }, 'x').ja_registrados, undefined);
+  // Pedido: nomes limpos (máx. 20) e janela de tempo segura.
+  assert.deepEqual(nomesDoPedidoDeScan(['a/b.mp4', 7, null, '']), ['a_b.mp4']);
+  assert.equal(nomesDoPedidoDeScan(Array.from({ length: 50 }, (_, i) => `v${i}.mp4`)).length, 20);
+  assert.deepEqual(nomesDoPedidoDeScan('x'), []);
+  const agora = Date.parse('2026-12-15T12:00:00Z');
+  assert.equal(desdeDoPedidoDeScan('2026-12-15T11:50:00Z', agora), '2026-12-15T11:40:00.000Z');
+  for (const ruim of [undefined, null, 'ontem', '2026-12-15T13:00:00Z', '2026-12-14T12:00:00Z', 123]) assert.equal(desdeDoPedidoDeScan(ruim, agora), null, String(ruim));
+  // Hook: só pula o aviso se o servidor contou tantos registrados quanto enviados com sucesso.
+  const hook = ler('src/hooks/useEnvioDeVideoDaTarefa.ts');
+  assert.match(hook, /!Number\(scan\.found\) && !\(Number\(scan\.ja_registrados\) >= certos\)/);
+  assert.match(hook, /arquivos: feitos\.filter/);
+  // review-scan consulta só a tarefa do freela, no banco, e só quando found = 0.
+  const rs = ler('supabase/functions/review-scan/index.ts');
+  assert.match(rs, /\.eq\('task_id', \(daTarefa\.tarefa as \{ id: string \}\)\.id\)/);
+  assert.match(rs, /Number\(bruto\?\.found \?\? 0\) === 0/);
 });

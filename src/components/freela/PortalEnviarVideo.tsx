@@ -6,7 +6,7 @@ import {
   ajudaDoEnvio, dataCurta, mensagemDoBloqueio, MENSAGEM_SEM_TAREFA_PARA_ENVIAR, motivoDoBloqueio, tarefasParaEntregar,
 } from '@/lib/freela/regras';
 import type { ProjetoDoFreela, TarefaDoFreela, TarefaParaEnvio, VideoDoFreela } from '@/lib/freela/tipos';
-import { avisoDeNome, separarArquivos, videoComMesmoNomeEmOutraTarefa } from '@/lib/uploadVideoDaTarefa';
+import { avisoDeNome, LIMITE_DO_FREELA_BYTES, separarArquivos, videoComMesmoNomeEmOutraTarefa } from '@/lib/uploadVideoDaTarefa';
 import { taskLabel } from '@/lib/taskStatus';
 import StatusChip from '@/components/ui/StatusChip';
 
@@ -26,7 +26,7 @@ function CartaoDeEnvio({ projectId, tarefa, motivo, videosDaTarefa, todosOsVideo
   const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const [arrastando, setArrastando] = useState(false);
-  const { enviando, progresso, enviar } = useEnvioDeVideoDaTarefa({ projectId, taskId: tarefa.id, onConcluido });
+  const { enviando, progresso, enviar } = useEnvioDeVideoDaTarefa({ projectId, taskId: tarefa.id, limiteDeBytes: LIMITE_DO_FREELA_BYTES, onConcluido });
 
   const escolher = (arquivos: File[]) => {
     if (enviando) return; // soltar ou clicar durante um envio é ignorado

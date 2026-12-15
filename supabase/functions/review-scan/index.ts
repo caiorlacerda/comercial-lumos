@@ -5,7 +5,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import { exigirEquipeOuFreelaDaTarefa } from '../_shared/equipeInterna.ts'
-import { respostaDoScanParaFreela } from '../_shared/envioFreela.mjs'
+import { desdeDoPedidoDeScan, nomesDoPedidoDeScan, respostaDoScanParaFreela } from '../_shared/envioFreela.mjs'
 
 const DRIVE_WATCH_URL = `${Deno.env.get('SUPABASE_URL') ?? ''}/functions/v1/drive-watch`
 const WEBHOOK_SECRET = Deno.env.get('DRIVE_WEBHOOK_SECRET') ?? ''
@@ -51,8 +51,18 @@ serve(async (req) => {
       body: JSON.stringify({ action: 'scan', project_id: daTarefa.projectId }),
     })
     const bruto = await resFreela.json().catch(() => ({}))
+    // O drive-watch (cron) pode ter registrado o vídeo antes deste scan; aí found = 0 mesmo com o vídeo já na tarefa.
+    // Conta, só NESTA tarefa e desde o início do envio, quantos dos nomes enviados já estão registrados.
+    let jaRegistrados = 0
+    const nomes = nomesDoPedidoDeScan(corpo?.arquivos)
+    const desde = desdeDoPedidoDeScan(corpo?.desde)
+    if (nomes.length && desde && Number(bruto?.found ?? 0) === 0) {
+      const { data: reg } = await db.from('video_versions').select('file_name')
+        .eq('task_id', (daTarefa.tarefa as { id: string }).id).in('file_name', nomes).gte('created_at', desde)
+      jaRegistrados = new Set((reg ?? []).map((r: { file_name: string }) => r.file_name)).size
+    }
     // Sem a lista crua de problemas (pasta, ids, mensagem do Drive): o freela recebe um aviso genérico.
-    return new Response(JSON.stringify(respostaDoScanParaFreela(bruto)), {
+    return new Response(JSON.stringify(respostaDoScanParaFreela(bruto, jaRegistrados)), {
       status: resFreela.ok ? 200 : 502, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }

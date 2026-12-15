@@ -14,7 +14,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import { ERRO_PASTA_LIXEIRA, resolverPastaRevisao } from './pasta.mjs'
-import { escolherDestinatarios, montarAvisoDoVideoDoFreela } from '../_shared/envioFreela.mjs'
+import { escolherDestinatarios, filtroDeTarefaAindaAberta, montarAvisoDoVideoDoFreela } from '../_shared/envioFreela.mjs'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -306,9 +306,15 @@ async function scanDropzones(onlyProjectId?: string): Promise<{ found: number; p
           // diferentes. Mesmo mapa do painel (STATUS_TO_TASK).
           const daTarefa = file.properties?.app_task_id
           if (daTarefa) {
-            const { error: eT } = await db.from('project_tasks')
-              .update({ status: 'revisao_interna' }).eq('id', daTarefa)
+            // O upload do FREELA não pode desfazer uma entrega: se a tarefa já está concluída, entregue, em revisão do
+            // cliente ou aprovada internamente, o status fica como está (o vídeo é registrado do mesmo jeito). O filtro
+            // vai no próprio UPDATE, então não há brecha entre ler o status e trocá-lo. Equipe interna: como sempre.
+            const doFreela = file.properties?.app_freela === '1'
+            let upT = db.from('project_tasks').update({ status: 'revisao_interna' }).eq('id', daTarefa)
+            if (doFreela) upT = upT.or(filtroDeTarefaAindaAberta())
+            const { data: movidas, error: eT } = await upT.select('id')
             if (eT) await log(proj.id, 'error', `Tarefa ${daTarefa} não mudou de etapa: ${eT.message}`, 'error')
+            else if (doFreela && !movidas?.length) await log(proj.id, 'tarefa_mantida', `Tarefa ${daTarefa} já estava fechada: o vídeo do freela foi registrado sem mudar o status dela`)
           }
           await log(proj.id, 'new_version', `Novo vídeo detectado: ${file.name}${daTarefa ? ' (da tarefa)' : ''}`)
           // Enviado pelo portal do freela: avisa a equipe (ver avisarVideoDoFreela).

@@ -12,7 +12,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import { ERRO_PASTA_LIXEIRA, resolverPastaRevisao } from './pasta.mjs'
 import { exigirEquipeOuFreelaDaTarefa } from '../_shared/equipeInterna.ts'
-import { propriedadesDoArquivo, rotuloDoFreela, validarPedidoDoFreela } from '../_shared/envioFreela.mjs'
+import { propriedadesDoArquivo, rotuloDoFreela, urlDeUploadDoGoogleEhValida, validarPedidoDoFreela } from '../_shared/envioFreela.mjs'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -110,7 +110,8 @@ serve(async (req) => {
     let uploadUrl = '', size = 0
     try { const b = await req.json(); uploadUrl = b?.upload_url ?? ''; size = Number(b?.size ?? 0) } catch (_) { /* corpo inválido */ }
     if (!uploadUrl || !size) return json({ error: 'upload_url e size obrigatórios' }, 400)
-    if (!/^https:\/\/[a-z0-9.-]*googleapis\.com\//i.test(uploadUrl)) return json({ error: 'upload_url inválida' }, 400)
+    // Host exato (googleapis.com ou *.googleapis.com), lido com URL: regex solta aceitava "xgoogleapis.com".
+    if (!urlDeUploadDoGoogleEhValida(uploadUrl)) return json({ error: 'upload_url inválida' }, 400)
     const st = await fetch(uploadUrl, {
       method: 'PUT',
       headers: { 'Content-Range': `bytes */${size}`, 'Content-Length': '0' },

@@ -80,6 +80,7 @@ export function motivoDeFalha(erro: unknown): string {
   const msg = String(e?.message ?? '');
   const code = String(e?.code ?? '');
   if (code === 'pasta_revisao_na_lixeira' || /lixeira/i.test(msg)) return 'a pasta do projeto está na lixeira do Drive';
+  if (e?.status === 413 || /arquivo_grande_demais/.test(msg)) return `o arquivo passa do limite de ${ROTULO_DO_LIMITE_DO_FREELA} por arquivo`;
   if (e?.status === 403 || /sem_permissao/.test(msg)) return 'sem permissão para enviar nesta tarefa';
   if (e?.status === 401 || /nao_autenticado/.test(msg)) return 'sua sessão expirou, entre de novo';
   if (/tarefa_fechada/.test(msg)) return 'a tarefa está fechada';
@@ -101,6 +102,16 @@ export function resumoDoEnvio(resultados: ResultadoDeEnvio[]): string {
   }
   return partes.join(', ');
 }
+
+/** 10 GB por arquivo no portal do freela (o servidor confere de novo; um teste garante que as duas constantes batem). */
+export const LIMITE_DO_FREELA_BYTES = 10 * 1024 * 1024 * 1024;
+export const ROTULO_DO_LIMITE_DO_FREELA = '10 GB';
+
+const formatarGB = (bytes: number) => `${(bytes / 1024 ** 3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} GB`;
+
+/** Mensagem da tela para um arquivo acima do limite. */
+export const avisoDeArquivoGrande = (nome: string, bytes: number) =>
+  `O arquivo "${nome}" tem ${formatarGB(bytes)} e passa do limite de ${ROTULO_DO_LIMITE_DO_FREELA} por arquivo. Exporte uma versão menor (por exemplo, com menos bitrate) ou fale com a equipe da Lumos.`;
 
 export const AVISO_SAIR_ENVIANDO = 'Você tem um vídeo sendo enviado. Se sair agora, o envio será perdido.';
 export const AVISO_SCAN_SEM_RESULTADO = 'O vídeo subiu e deve aparecer em até 3 minutos. Não envie de novo.';

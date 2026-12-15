@@ -3,7 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { useToast } from '@/context/ToastContext';
 import {
   AVISO_SAIR_ENVIANDO, AVISO_SCAN_SEM_RESULTADO, AVISO_SEM_ACESSO_NA_TAREFA,
-  avisoDeIgnorados, motivoDeFalha, nomeSeguro, resumoDoEnvio, separarArquivos,
+  avisoDeArquivoGrande, avisoDeIgnorados, motivoDeFalha, nomeSeguro, resumoDoEnvio, separarArquivos,
   type ResultadoDeEnvio,
 } from '@/lib/uploadVideoDaTarefa';
 
@@ -30,6 +30,8 @@ export interface ProgressoDoEnvio {
 interface Opcoes {
   projectId: string;
   taskId: string;
+  /** Tamanho máximo por arquivo (portal do freela). Acima disso o arquivo nem começa a subir. Sem valor: sem limite. */
+  limiteDeBytes?: number;
   /** Roda quando o lote termina (com ou sem falhas): recarregue a lista de vídeos aqui. */
   onConcluido?: () => void | Promise<void>;
 }
@@ -42,7 +44,7 @@ class FalhaDeEnvio extends Error {
 
 const MENSAGEM_DO_SCAN_FALHOU = AVISO_SCAN_SEM_RESULTADO;
 
-export function useEnvioDeVideoDaTarefa({ projectId, taskId, onConcluido }: Opcoes) {
+export function useEnvioDeVideoDaTarefa({ projectId, taskId, limiteDeBytes, onConcluido }: Opcoes) {
   const toast = useToast();
   const [progresso, setProgresso] = useState<ProgressoDoEnvio | null>(null);
   const [resultados, setResultados] = useState<ResultadoDeEnvio[]>([]);
@@ -64,10 +66,16 @@ export function useEnvioDeVideoDaTarefa({ projectId, taskId, onConcluido }: Opco
 
   const enviar = useCallback(async (arquivos: FileList | File[] | null | undefined) => {
     if (ocupado.current) return; // soltar arquivo no meio de um envio é ignorado
-    const { videos, ignorados } = separarArquivos<File>(arquivos as ArrayLike<File> | null | undefined);
+    const separados = separarArquivos<File>(arquivos as ArrayLike<File> | null | undefined);
+    const { ignorados } = separados;
     const aviso = avisoDeIgnorados(ignorados);
     if (aviso) toast.warning(aviso);
+    // Acima do limite o arquivo nem começa: diz qual e quanto, e segue com os demais.
+    const grandes = limiteDeBytes ? separados.videos.filter(f => f.size > limiteDeBytes) : [];
+    for (const f of grandes) toast.error(avisoDeArquivoGrande(nomeSeguro(f.name), f.size));
+    const videos = separados.videos.filter(f => !grandes.includes(f));
     if (!videos.length) return;
+    const inicioDoEnvio = new Date().toISOString();
 
     ocupado.current = true;
     setEnviando(true);
@@ -148,13 +156,17 @@ export function useEnvioDeVideoDaTarefa({ projectId, taskId, onConcluido }: Opco
           const r = await fetch(`${funcoes}/review-scan`, {
             method: 'POST',
             headers: { Authorization: `Bearer ${token}`, apikey: anon, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ project_id: projectId, task_id: taskId }),
+            // arquivos + desde: o servidor diz se o drive-watch já registrou estes vídeos (found = 0 não é "ainda vai aparecer").
+            body: JSON.stringify({
+              project_id: projectId, task_id: taskId,
+              arquivos: feitos.filter(f => f.ok).map(f => f.nome), desde: inicioDoEnvio,
+            }),
           });
           const scan = await r.json().catch(() => null);
           const problema = scan?.problemas?.[0]?.mensagem;
           if (!r.ok || !scan) toast.info(MENSAGEM_DO_SCAN_FALHOU);
           else if (problema) toast.error(problema);
-          else if (!Number(scan.found)) toast.info(MENSAGEM_DO_SCAN_FALHOU);
+          else if (!Number(scan.found) && !(Number(scan.ja_registrados) >= certos)) toast.info(MENSAGEM_DO_SCAN_FALHOU);
         } catch {
           toast.info(MENSAGEM_DO_SCAN_FALHOU);
         }
@@ -165,7 +177,7 @@ export function useEnvioDeVideoDaTarefa({ projectId, taskId, onConcluido }: Opco
       setProgresso(null);
       try { await onConcluido?.(); } catch { /* recarregar é conforto, não pode quebrar o fim do envio */ }
     }
-  }, [projectId, taskId, onConcluido, toast]);
+  }, [projectId, taskId, limiteDeBytes, onConcluido, toast]);
 
   return { enviando, progresso, enviar, resultados };
 }
