@@ -63,7 +63,8 @@ export function renderRichNotes(html: string): any[] {
     const el = node as HTMLElement;
     const tag = el.tagName.toLowerCase();
     if (/^h[1-5]$/.test(tag)) {
-      blocks.push(<Text key={key} style={(richStyles as any)[tag]}>{renderInline(el, key)}</Text>);
+      // minPresenceAhead: título de seção não fica sozinho no fim da página (precisa caber com o que vem depois).
+      blocks.push(<Text key={key} style={(richStyles as any)[tag]} minPresenceAhead={50}>{renderInline(el, key)}</Text>);
     } else if (tag === 'ul' || tag === 'ol') {
       Array.from(el.children).forEach((li, j) => {
         blocks.push(

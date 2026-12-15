@@ -365,6 +365,9 @@ const styles = StyleSheet.create({
 
 // Renderizador de rich text compartilhado com a OS (mesma formatação).
 
+// Acima disso a categoria pode quebrar entre páginas (abaixo, fica sempre inteira).
+const GRUPO_LONGO = 12;
+
 // 3. COMPONENTE
 interface BudgetPDFProps {
   budget: any;
@@ -467,6 +470,23 @@ export const BudgetPDF = ({ budget, version, contact, items, financials, userNam
     </View>
   );
 
+  const temEscopo = !!(version.notes_client || version.logistics_date || version.logistics_time || version.logistics_location);
+
+  // Título "Proposta financeira" + cabeçalho das colunas. Entra no primeiro bloco indivisível da tabela.
+  const tituloETabela = (
+    <>
+      <Text style={styles.sectionTitle}>{t.tituloFinanceiro}</Text>
+      <View style={styles.tableHeader}>
+        <Text style={[styles.tableHeaderCell, detalhado ? styles.colNameD : styles.colName]}>{t.colItem}</Text>
+        <Text style={[styles.tableHeaderCell, detalhado ? styles.colDescD : styles.colDesc]}>{t.colDescricao}</Text>
+        <Text style={[styles.tableHeaderCell, detalhado ? styles.colQtyD : styles.colQty]}>{t.colQtd}</Text>
+        <Text style={[styles.tableHeaderCell, detalhado ? styles.colUnitD : styles.colUnit]}>{t.colUnid}</Text>
+        {detalhado && <Text style={[styles.tableHeaderCell, styles.colValorD]}>{t.colValorUnit}</Text>}
+        {detalhado && <Text style={[styles.tableHeaderCell, styles.colTotalD]}>{t.colTotal}</Text>}
+      </View>
+    </>
+  );
+
   return (
     <Document title={t.tituloDocumento(formattedCode.replace('#', ''), detalhado)}>
       {/* PÁGINA 1: PROPOSTA FINANCEIRA */}
@@ -501,9 +521,11 @@ export const BudgetPDF = ({ budget, version, contact, items, financials, userNam
         </View>
 
         {/* Escopo e Briefing */}
-        {(version.notes_client || version.logistics_date || version.logistics_time || version.logistics_location) && (
-          <View>
-            <Text style={styles.sectionTitle}>{t.escopo}</Text>
+        {temEscopo && (
+          <>
+            {/* Fragmento (sem View-casca): o título vira filho direto da página e, por ter irmãos antes dele,
+                o minPresenceAhead funciona (não fica sozinho no fim da página). */}
+            <Text style={styles.sectionTitle} minPresenceAhead={80}>{t.escopo}</Text>
 
             {/* Bloco de Logística se preenchido */}
             {(version.logistics_date || version.logistics_time || version.logistics_location) && (
@@ -530,26 +552,21 @@ export const BudgetPDF = ({ budget, version, contact, items, financials, userNam
             )}
 
             {version.notes_client && (
-              <View style={{ marginBottom: 12 }}>{renderRichNotes(tr(version.notes_client))}</View>
+              <View>{renderRichNotes(tr(version.notes_client))}</View>
             )}
-          </View>
+          </>
         )}
 
-        {/* Proposta Financeira — sempre começa numa nova página */}
-        <View break>
-          <View wrap={false}>
-            <Text style={styles.sectionTitle}>{t.tituloFinanceiro}</Text>
-            <View style={styles.tableHeader}>
-              <Text style={[styles.tableHeaderCell, detalhado ? styles.colNameD : styles.colName]}>{t.colItem}</Text>
-              <Text style={[styles.tableHeaderCell, detalhado ? styles.colDescD : styles.colDesc]}>{t.colDescricao}</Text>
-              <Text style={[styles.tableHeaderCell, detalhado ? styles.colQtyD : styles.colQty]}>{t.colQtd}</Text>
-              <Text style={[styles.tableHeaderCell, detalhado ? styles.colUnitD : styles.colUnit]}>{t.colUnid}</Text>
-              {detalhado && <Text style={[styles.tableHeaderCell, styles.colValorD]}>{t.colValorUnit}</Text>}
-              {detalhado && <Text style={[styles.tableHeaderCell, styles.colTotalD]}>{t.colTotal}</Text>}
-            </View>
-          </View>
-
-        <View style={{ marginBottom: 12 }}>
+        {/* Proposta Financeira — segue o fluxo logo depois do escopo (sem quebra forçada).
+            ATENÇÃO (react-pdf): se o primeiro filho de um View que quebra de página é um bloco indivisível
+            (wrap={false}) que não cabe, o react-pdf deixa o View INTEIRO estourando a página atual (ele só
+            enxerga os irmãos dentro do próprio pai). Por isso: (1) o título "Proposta financeira" e o
+            cabeçalho da tabela ficam DENTRO do primeiro bloco indivisível (nunca sozinhos no fim de uma
+            página); (2) os blocos das categorias são filhos DIRETOS deste View, sem View-casca no meio. */}
+        {/* Sem marginBottom (aqui e no bloco das notas do escopo): o react-pdf soma a margem inferior ao "cabe
+            na página" e empurra para a página seguinte um bloco que cabia por menos de 12 pt (sobrava uma
+            página quase vazia, ou o título do escopo ficava sozinho). O respiro de 12 pt vem do marginTop. */}
+        <View style={temEscopo ? { marginTop: 12 } : undefined}>
           {groups.filter(g => (items || []).some(i => i.item_group === g)).map((group, groupIdx, activeGroups) => {
             const groupItems = (items || []).filter(i => i.item_group === group);
             const isLastGroup = groupIdx === activeGroups.length - 1;
@@ -578,30 +595,60 @@ export const BudgetPDF = ({ budget, version, contact, items, financials, userNam
               );
             };
 
-            return (
-              /* wrap={false} mantém o grupo inteiro numa só página, evitando divisões no meio da categoria */
-              <View key={group} wrap={false}>
-                <View style={styles.groupHeader}>
-                  <Text>{t.grupos[group]}</Text>
-                </View>
-
-                {groupItems.map((item, index) => renderItemRow(item, index))}
-
-                <View style={styles.groupSubtotalRow}>
-                  <Text style={styles.groupSubtotalText}>{t.subtotal} {t.grupos[group]}</Text>
-                  <Text style={styles.groupSubtotalValue}>{fmt(groupSum)}</Text>
-                </View>
-
-                {isLastGroup && (
-                  <View style={styles.totalContainer} wrap={false} minPresenceAhead={80}>
-                    <Text style={styles.totalLabel}>{t.totalProjeto}</Text>
-                    <Text style={styles.totalValue}>{fmt(financials.valorFinal)}</Text>
-                  </View>
-                )}
+            // Grupo curto (até GRUPO_LONGO linhas) fica inteiro numa página. Grupo longo pode quebrar,
+            // mas o título da categoria sempre vai junto com as primeiras linhas e o subtotal sempre
+            // vai junto com a última linha (nunca fica título ou subtotal solto).
+            // O título "Proposta financeira" + cabeçalho das colunas entram no primeiro bloco da
+            // primeira categoria, e o "Investimento total" no último bloco da última (nunca sozinhos).
+            const cabecalhoDaTabela = groupIdx === 0 ? tituloETabela : null;
+            const tituloDaCategoria = (
+              <View style={styles.groupHeader}>
+                <Text>{t.grupos[group]}</Text>
               </View>
             );
+            const subtotal = (
+              <View style={styles.groupSubtotalRow}>
+                <Text style={styles.groupSubtotalText}>{t.subtotal} {t.grupos[group]}</Text>
+                <Text style={styles.groupSubtotalValue}>{fmt(groupSum)}</Text>
+              </View>
+            );
+            const total = isLastGroup ? (
+              <View style={styles.totalContainer}>
+                <Text style={styles.totalLabel}>{t.totalProjeto}</Text>
+                <Text style={styles.totalValue}>{fmt(financials.valorFinal)}</Text>
+              </View>
+            ) : null;
+
+            if (groupItems.length <= GRUPO_LONGO) {
+              return (
+                <View key={group} wrap={false}>
+                  {cabecalhoDaTabela}
+                  {tituloDaCategoria}
+                  {groupItems.map((item, index) => renderItemRow(item, index))}
+                  {subtotal}
+                  {total}
+                </View>
+              );
+            }
+
+            const nInicio = 2;
+            return (
+              <Fragment key={group}>
+                <View wrap={false}>
+                  {cabecalhoDaTabela}
+                  {tituloDaCategoria}
+                  {groupItems.slice(0, nInicio).map((item, index) => renderItemRow(item, index))}
+                </View>
+                {groupItems.slice(nInicio, -1).map((item, index) => renderItemRow(item, index + nInicio))}
+                <View wrap={false}>
+                  {renderItemRow(groupItems[groupItems.length - 1], groupItems.length - 1)}
+                  {subtotal}
+                  {total}
+                </View>
+              </Fragment>
+            );
           })}
-        </View>
+          {!(items || []).length && tituloETabela}
         </View>{/* fim: Proposta Financeira */}
 
       </Page>
@@ -615,7 +662,9 @@ export const BudgetPDF = ({ budget, version, contact, items, financials, userNam
         <View style={styles.conditionsList}>
           {t.clausulas.map((c, ci) => (
             <Fragment key={ci}>
-              <View style={styles.conditionSection}>
+              {/* wrap={false}: com o cronograma do fee mensal as condições passam de uma página; a cláusula
+                  inteira vai junto (o título da cláusula não fica sozinho no fim da página). */}
+              <View style={styles.conditionSection} wrap={false}>
                 <Text style={styles.conditionTitle}>{c.titulo}</Text>
                 {c.itens.map((txt, ii) => (
                   <Text key={ii} style={styles.conditionText}>{txt.replace('{taxaRemarcacao}', () => taxaRemarcacao)}</Text>
