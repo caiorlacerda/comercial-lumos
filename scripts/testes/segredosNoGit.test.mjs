@@ -77,7 +77,10 @@ test('o teste SQL e a documentação existem e só falam em contagens e nomes', 
   assert.match(t, /authenticated NÃO executa/);
   assert.doesNotMatch(t, LITERAL_DEPOIS_DO_HEADER);
   const d = ler('docs/seguranca-segredo-cron.md');
-  for (const trecho of ['drive_webhook_secret', 'DRIVE_WEBHOOK_SECRET', 'PULL_SECRET', 'lumos-transcode', 'Voltar atrás', 'Fase 2', 'nunca cole o valor']) {
+  for (const trecho of ['drive_webhook_secret', 'DRIVE_WEBHOOK_SECRET', 'PULL_SECRET', 'lumos-transcode', 'Voltar atrás', 'Fase 2', 'nunca cole o valor',
+    // backup/rollback, aviso das URLs assinadas, filtro por horário e versão pelo painel
+    'segredo_antigo', 'rollback_banco.sql', 'cron.alter_job', 'vault.update_secret', '.env_rollback', 'URLs assinadas', '120 min', '6 h', '10 min',
+    'created >= :', 'Versão feita toda pelo painel', 'Edge Functions > Secrets', 'southamerica-east1', 'Serve this revision immediately', '100%']) {
     assert.ok(d.toLowerCase().includes(trecho.toLowerCase()), `a doc cita "${trecho}"`);
   }
   assert.ok(existsSync(join(RAIZ, 'docs/seguranca-segredo-cron.md')));
