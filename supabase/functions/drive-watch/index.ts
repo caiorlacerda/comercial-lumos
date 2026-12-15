@@ -14,6 +14,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import { ERRO_PASTA_LIXEIRA, resolverPastaRevisao } from './pasta.mjs'
+import { escolherDestinatarios, montarAvisoDoVideoDoFreela } from '../_shared/envioFreela.mjs'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -186,6 +187,37 @@ async function probeVideoMeta(driveFileId: string): Promise<VideoMeta | null> {
   return null
 }
 
+// --- Aviso de vídeo enviado por freela --------------------------------------
+// Tarefa de freela não tem responsável interno, então o aviso padrão de vídeo novo (trg_notify_video_novo)
+// quase não chega a ninguém. Aqui avisamos admin, produção e os membros do projeto, sem repetir quem já
+// recebeu o aviso padrão deste vídeo. Roda com service role (a RLS de notifications não deixa o freela inserir).
+// Qualquer falha é só registrada: nunca derruba o registro do vídeo.
+async function avisarVideoDoFreela(a: { versionId: string; projectId: string; taskId: string | null; arquivo: string; uploader: string | null }) {
+  try {
+    const [{ data: proj }, tarefa, { data: usuarios }, { data: membros }, { data: avisados }] = await Promise.all([
+      db.from('projects').select('name').eq('id', a.projectId).maybeSingle(),
+      a.taskId ? db.from('project_tasks').select('titulo').eq('id', a.taskId).maybeSingle() : Promise.resolve({ data: null }),
+      db.from('app_users').select('id, role, status').eq('status', 'ativo').neq('role', 'freela'),
+      db.from('project_members').select('user_id').eq('project_id', a.projectId),
+      db.from('notifications').select('user_id').eq('event_type', 'video_novo').eq('data->>video_version_id', a.versionId),
+    ])
+    const ids = escolherDestinatarios({
+      usuarios: usuarios ?? [],
+      membrosIds: (membros ?? []).map((m: any) => m.user_id),
+      jaAvisados: (avisados ?? []).map((n: any) => n.user_id),
+    })
+    if (!ids.length) return
+    const aviso = montarAvisoDoVideoDoFreela({
+      arquivo: a.arquivo, uploader: a.uploader, projeto: proj?.name ?? null, tarefa: (tarefa as any)?.data?.titulo ?? null,
+      versionId: a.versionId, projectId: a.projectId, taskId: a.taskId,
+    })
+    const { error } = await db.from('notifications').insert(ids.map((user_id: string) => ({ user_id, ...aviso })))
+    if (error) await log(a.projectId, 'error', `Aviso de vídeo do freela não saiu: ${error.message}`, 'error')
+  } catch (err: any) {
+    await log(a.projectId, 'error', `Aviso de vídeo do freela falhou: ${String(err?.message || err).slice(0, 200)}`, 'error')
+  }
+}
+
 // --- Monitor do dropzone --------------------------------------------------
 // A pasta existe, é pasta e não está na lixeira (o campo trashed também vale para pasta cujo pai está na lixeira).
 async function pastaViva(id: string): Promise<boolean> {
@@ -245,7 +277,7 @@ async function scanDropzones(onlyProjectId?: string): Promise<{ found: number; p
         // Drive só calcula width/height/duração um tempo DEPOIS do upload; então
         // lemos direto do cabeçalho (moov) como fonte imediata. FPS o Drive nunca dá.
         const pm = await probeVideoMeta(file.id).catch(() => null)
-        const { error } = await db.from('video_versions').insert([{
+        const { data: criada, error } = await db.from('video_versions').insert([{
           project_id: proj.id,
           versao: 1, // grupo próprio → sempre começa em v01 (group_id = DEFAULT)
           file_name: file.name,
@@ -265,7 +297,7 @@ async function scanDropzones(onlyProjectId?: string): Promise<{ found: number; p
           task_id: file.properties?.app_task_id || null,
           uploaded_at: file.createdTime ?? null,
           fps: pm?.fps ?? null,
-        }])
+        }]).select('id')
         if (!error) {
           found++; knownIds.add(file.id)
           // Veio de uma tarefa: ela entra em revisão interna junto. É o "muda
@@ -279,6 +311,13 @@ async function scanDropzones(onlyProjectId?: string): Promise<{ found: number; p
             if (eT) await log(proj.id, 'error', `Tarefa ${daTarefa} não mudou de etapa: ${eT.message}`, 'error')
           }
           await log(proj.id, 'new_version', `Novo vídeo detectado: ${file.name}${daTarefa ? ' (da tarefa)' : ''}`)
+          // Enviado pelo portal do freela: avisa a equipe (ver avisarVideoDoFreela).
+          if (file.properties?.app_freela === '1' && criada?.[0]?.id) {
+            await avisarVideoDoFreela({
+              versionId: criada[0].id, projectId: proj.id, taskId: daTarefa || null,
+              arquivo: file.name, uploader: file.properties?.app_uploader ?? null,
+            })
+          }
         }
         else if (!String(error.message).includes('duplicate')) await log(proj.id, 'error', `Insert falhou p/ ${file.name}: ${error.message}`, 'error')
       }

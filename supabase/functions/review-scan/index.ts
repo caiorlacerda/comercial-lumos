@@ -4,7 +4,8 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
-import { exigirEquipeInterna } from '../_shared/equipeInterna.ts'
+import { exigirEquipeOuFreelaDaTarefa } from '../_shared/equipeInterna.ts'
+import { respostaDoScanParaFreela } from '../_shared/envioFreela.mjs'
 
 const DRIVE_WATCH_URL = `${Deno.env.get('SUPABASE_URL') ?? ''}/functions/v1/drive-watch`
 const WEBHOOK_SECRET = Deno.env.get('DRIVE_WEBHOOK_SECRET') ?? ''
@@ -32,11 +33,31 @@ const CORS = {
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
-  const quem = await exigirEquipeInterna(req, db, CORS)
-  if (quem instanceof Response) return quem
-
+  // O corpo vem antes da porta: o freela é identificado pela tarefa (task_id), a equipe pelo login.
   let corpo: any = {}
   try { corpo = (await req.json()) ?? {} } catch (_) {}
+
+  // FREELA: só o scan do projeto DA TAREFA dele. O project_id do corpo é ignorado, e nada de faxina
+  // (dedupe) nem de scan global. A permissão na tarefa é do banco (freela_envio_permitido).
+  const daTarefa = await exigirEquipeOuFreelaDaTarefa(req, db, CORS, corpo?.task_id)
+  if (daTarefa instanceof Response) return daTarefa
+  if (daTarefa.ehFreela) {
+    if (corpo?.action != null && corpo.action !== 'scan') {
+      return new Response(JSON.stringify({ error: 'sem_permissao' }), { status: 403, headers: { ...CORS, 'Content-Type': 'application/json' } })
+    }
+    const resFreela = await fetch(DRIVE_WATCH_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-drive-secret': WEBHOOK_SECRET },
+      body: JSON.stringify({ action: 'scan', project_id: daTarefa.projectId }),
+    })
+    const bruto = await resFreela.json().catch(() => ({}))
+    // Sem a lista crua de problemas (pasta, ids, mensagem do Drive): o freela recebe um aviso genérico.
+    return new Response(JSON.stringify(respostaDoScanParaFreela(bruto)), {
+      status: resFreela.ok ? 200 : 502, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // EQUIPE INTERNA: igual a antes (a porta acima já exigiu login ativo que não é freela).
   const projectId = corpo?.project_id ?? null
 
   // Faxina das cópias duplicadas: só admin, e por padrão em modo ensaio.

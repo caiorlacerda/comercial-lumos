@@ -32,6 +32,8 @@ const PROIBIDOS = [
   ['acesso ao Storage', /\bstorage\./],
   ['chamada a outra edge function', /functions\s*\??\.\s*invoke\s*\(\s*(?!'review-stream')/],
   ['endereço de edge function escrito na mão', /\/functions\/v1\//],
+  // O envio de vídeo (rede e Drive) fica no hook compartilhado, nunca escrito dentro do portal.
+  ['requisição de rede escrita na mão', /\bfetch\s*\(|XMLHttpRequest/],
 ];
 
 test('há arquivos do portal para conferir', () => {
@@ -56,7 +58,18 @@ test('só a camada de dados usa o cliente do Supabase, e só com RPCs freela_*',
   const nomes = [...api.matchAll(/chamar<[^(]*>\(\s*'([^']+)'/g)].map(m => m[1]).sort();
   assert.deepEqual(nomes, [
     'freela_add_comment', 'freela_get_review', 'freela_marcar_resolvido', 'freela_meus_projetos', 'freela_projeto_detalhe',
+    'freela_tarefas_para_envio',
   ]);
+});
+
+test('o portal só envia vídeo pelo hook compartilhado, e só o PortalEnviarVideo o importa', () => {
+  const usam = DO_PORTAL.filter(a => /@\/hooks\/useEnvioDeVideoDaTarefa/.test(readFileSync(join(RAIZ, a), 'utf8')));
+  assert.deepEqual(usam, ['src/components/freela/PortalEnviarVideo.tsx']);
+  // Nenhum arquivo do portal escreve o endereço de upload ou o de scan.
+  for (const a of DO_PORTAL) {
+    const t = readFileSync(join(RAIZ, a), 'utf8');
+    assert.ok(!/drive-upload|review-scan|drive-watch|upload_url/.test(t.replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, '')), a);
+  }
 });
 
 // ── regras ──────────────────────────────────────────────────────────────────────────────────────────

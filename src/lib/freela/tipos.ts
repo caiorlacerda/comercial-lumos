@@ -91,6 +91,15 @@ export interface OrdemDoFreela {
   diaria_id: string | null;
 }
 
+/** Por que uma tarefa do freela não aceita envio agora (NULL no banco = pode enviar). */
+export type MotivoDeBloqueio = 'fechada' | 'projeto_inativo' | 'sem_acesso';
+
+/** Uma linha de freela_tarefas_para_envio: só as tarefas atribuídas a este freela. */
+export interface TarefaParaEnvio {
+  task_id: string;
+  motivo_bloqueio: MotivoDeBloqueio | null;
+}
+
 /** Cada chave só vem quando a permissão correspondente está ligada. */
 export interface DetalheDoProjeto {
   tarefas?: TarefaDoFreela[];
