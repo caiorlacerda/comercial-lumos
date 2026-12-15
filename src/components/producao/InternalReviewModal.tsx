@@ -8,6 +8,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
 import UserAvatar from '@/components/common/UserAvatar';
 import MenuDoComentario from '@/components/producao/MenuDoComentario';
+import { caminhoComoCliente } from '@/lib/linkDeRevisao';
 import { COLORS, SPEEDS, STREAM_BASE, timecode, estimarFps, drawShape, type Shape, type Point } from '@/lib/reviewCanvas';
 import { STATUS_UI, type ReviewStatus } from '@/lib/reviewStatus';
 import { captureVideoThumb, capaDoStream, valeCapturarCapa, capaJaFalhou, marcarCapaFalhou } from '@/lib/videoThumb';
@@ -693,6 +694,11 @@ export default function InternalReviewModal({ versionId, token, fileName, versao
           <span className="text-lumos-text-secondary font-bold normal-case tracking-normal hidden md:inline truncate min-w-0">· {atual?.file_name ?? fileName}</span>
         </span>
         <div className="flex items-center gap-1.5">
+          {/* Mesmo link do cliente, em modo "ver como o cliente" (?cliente=1 não redireciona para cá). */}
+          <a href={caminhoComoCliente(token)} target="_blank" rel="noopener noreferrer" title="Abre a página que o cliente vê, em outra aba"
+            className="h-9 lg:h-8 px-3 rounded-full border border-lumos-border text-[11px] font-bold text-lumos-text-secondary hover:text-lumos-text-primary hover:border-lumos-yellow/50 transition-colors flex items-center whitespace-nowrap">
+            Ver como o cliente
+          </a>
           <button onClick={() => setRtheme(t => t === 'dark' ? 'light' : 'dark')} title="Tema claro/escuro"
             className="p-3.5 lg:p-2 rounded-full border border-lumos-border text-lumos-text-secondary hover:text-lumos-yellow transition-colors">
             {rtheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}

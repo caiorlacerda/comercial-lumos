@@ -89,6 +89,7 @@ const FreelaLayout = lazy(() => import('@/pages/freela/FreelaLayout'));
 const FreelaInicio = lazy(() => import('@/pages/freela/FreelaInicio'));
 const FreelaProjeto = lazy(() => import('@/pages/freela/FreelaProjeto'));
 const FreelaRevisao = lazy(() => import('@/pages/freela/FreelaRevisao'));
+const FreelaAbrirTarefa = lazy(() => import('@/pages/freela/FreelaAbrirTarefa'));
 
 
 // Fallback exibido enquanto o chunk da rota está sendo baixado.
@@ -206,14 +207,15 @@ function AvisoDeInatividade({ onRenovar }: { onRenovar: () => void }) {
   );
 }
 
-function AuthWrapper({ children }: { children: React.ReactNode }) {
+// `paraFreela`: o que o freela vê no lugar do redirecionamento padrão para /freela (só o link de tarefa usa).
+function AuthWrapper({ children, paraFreela }: { children: React.ReactNode; paraFreela?: React.ReactNode }) {
   const { user, profile, signOut } = useAuth();
   const { avisar, renovar } = useInatividade(user, signOut);
   const bloqueio = usePortaoDeAcesso();
   if (bloqueio) return bloqueio;
 
   // Freela não entra em nenhuma tela interna: nada de menu, presença, sino ou comemoração.
-  if (profile?.role === 'freela') return <Navigate to="/freela" replace />;
+  if (profile?.role === 'freela') return paraFreela ? <>{paraFreela}</> : <Navigate to="/freela" replace />;
 
   // Removed old role-based redirections to allow all roles to land on the Home page (/)
 
@@ -437,7 +439,7 @@ function AppContent() {
         <Routes>
           <Route path="/login" element={<Login />} />
           {/* Link próprio de uma tarefa (só para o time logado). */}
-          <Route path="/tarefa/:taskId" element={<AuthWrapper><AbrirTarefa /></AuthWrapper>} />
+          <Route path="/tarefa/:taskId" element={<AuthWrapper paraFreela={<FreelaAbrirTarefa />}><AbrirTarefa /></AuthWrapper>} />
           <Route path="/aprovar/:token" element={<AprovacaoPublica />} />
           <Route path="/cadastro-fornecedor" element={<CadastroFornecedorPublico />} />
           <Route path="/definir-senha" element={<DefinirSenha />} />

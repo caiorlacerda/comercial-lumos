@@ -20,6 +20,7 @@ import SeletorMes from '@/components/common/SeletorMes';
 import { chaveMes } from '@/lib/filtroMes';
 import { type ReviewStatus, STATUS_UI, taskStatusToVideo } from '@/lib/reviewStatus';
 import { sincronizarTarefa } from '@/lib/reviewTransition';
+import { caminhoComoCliente } from '@/lib/linkDeRevisao';
 import { captureVideoThumb, capaDoStream, valeCapturarCapa, capaJaFalhou, marcarCapaFalhou } from '@/lib/videoThumb';
 import { moverEtapa, moverEtapaEmLote, mensagemDaEtapa, atualizacaoDeEtapa, garantirLinkDoCliente } from '@/lib/reviewTransition';
 
@@ -72,9 +73,11 @@ interface Props {
   tasks: { id: string; titulo: string; status?: string }[];
   /** Id da versão a abrir direto, vindo do link da notificação de menção. */
   abrirVersao?: string | null;
+  /** Com `abrirVersao`: abre esta versão (número) em vez da mais nova do vídeo. */
+  abrirNumeroDaVersao?: number | null;
 }
 
-export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Props) {
+export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirNumeroDaVersao }: Props) {
   const { isAdmin, profile, can } = useAuth();
   const toast = useToast();
   const canManage = isAdmin || can('ordem_do_dia');
@@ -288,7 +291,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
 
   // Abre a revisão interna (player + comentários do time). Garante um token de
   // stream (reusa o link do grupo ou cria um) para o <video> conseguir tocar.
-  const openReview = async (g: Group) => {
+  const openReview = async (g: Group, versaoPedida?: VideoVersion) => {
     setBusy(g.current.id);
     let link = linksByGroup[g.id];
     if (!link) {
@@ -299,7 +302,8 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
     }
     setBusy(null);
     if (!link) { toast.error('Não foi possível abrir a revisão.'); return; }
-    setReviewModal({ versionId: g.current.id, token: link.token, fileName: g.current.file_name, versao: g.current.versao, status: g.current.status, version: g.current });
+    const v = versaoPedida ?? g.current;
+    setReviewModal({ versionId: v.id, token: link.token, fileName: v.file_name, versao: v.versao, status: v.status, version: v });
   };
 
   const toggleSelect = (id: string) => setSelected(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); setConfirmingDelete(false); return n; });
@@ -625,7 +629,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
     const alvo = groups.find(g => g.versions.some(v => v.id === abrirVersao));
     if (!alvo) return;
     jaAbriuPorLink.current = true;
-    openReview(alvo);
+    openReview(alvo, abrirNumeroDaVersao ? alvo.versions.find(v => v.versao === abrirNumeroDaVersao) : undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abrirVersao, groups, loading]);
 
@@ -1034,13 +1038,12 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
 
                 {/* Link do cliente */}
                 {link && (<>
-                  <MenuItem icon={ExternalLink} label="Abrir link do cliente" onClick={() => { setMenuFor(null); window.open(`/revisao/${link.token}`, '_blank'); }} />
+                  <MenuItem icon={ExternalLink} label="Abrir link do cliente" onClick={() => { setMenuFor(null); window.open(caminhoComoCliente(link.token), '_blank'); }} />
                   <MenuItem icon={Droplet} label={link.watermark ? 'Marca d’água: ligada' : 'Marca d’água: desligada'} active={link.watermark} onClick={() => toggleLinkFlag(g.id, 'watermark')} />
                   <MenuItem icon={DownloadCloud} label={link.allow_download ? 'Download: liberado' : 'Download: bloqueado'} active={link.allow_download} onClick={() => toggleLinkFlag(g.id, 'allow_download')} />
                   {canManage && <MenuItem icon={Ban} label="Revogar link do cliente" danger onClick={() => revogarLink(g)} />}
                   <div className="h-px bg-lumos-border my-1" />
                 </>)}
-
                 {/* Arquivo */}
                 <MenuItem icon={ExternalLink} label="Abrir no Google Drive" onClick={() => { setMenuFor(null); window.open(v.drive_web_link || driveFileUrl(v.drive_file_id), '_blank'); }} />
                 <MenuItem icon={Pencil} label="Renomear" onClick={() => startRename(v)} />

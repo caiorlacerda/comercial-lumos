@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
+import { ehFreelaNoLinkDeCliente, MENSAGEM_LINK_SO_PARA_CLIENTE } from '@/lib/freela/regras';
 import { calcFinancials } from '@/utils/financials';
 import { formatarValorDaVersao, moedaDaVersao } from '@/utils/moeda';
 import { syncBudgetApprovalFlow } from '@/utils/financeiro';
@@ -120,6 +121,8 @@ export default function AprovacaoPublica() {
   const [approverNotes, setApproverNotes] = useState('');
   const [decision, setDecision] = useState<'aprovado' | 'reprovado' | null>(null);
   const [debugError, setDebugError] = useState('');
+  // Freela logado abriu o link do cliente: o servidor recusa; o texto manda para o portal dele.
+  const [soParaCliente, setSoParaCliente] = useState(false);
   const submittingRef = useRef(false);
 
   useEffect(() => { if (token) fetchData(); }, [token]);
@@ -127,6 +130,11 @@ export default function AprovacaoPublica() {
   async function fetchData() {
     try {
       const { data, error } = await supabase.rpc('get_public_budget_by_token', { p_token: token });
+      if (error && ehFreelaNoLinkDeCliente(error)) {
+        setSoParaCliente(true);
+        setStatus('not_found');
+        return;
+      }
       if (error || !data) {
         setDebugError(error ? `${error.code}: ${error.message}` : 'data is null');
         setStatus('not_found');
@@ -191,8 +199,13 @@ export default function AprovacaoPublica() {
       <div style={{ width: 64, height: 64, borderRadius: '50%', border: '4px solid #ef4444', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px' }}>
         <span style={{ color: '#ef4444', fontSize: 28, fontWeight: 900 }}>!</span>
       </div>
-      <h1 style={tituloStatus}>Link inválido</h1>
-      <p style={textoStatus}>Este link de aprovação não existe ou expirou.</p>
+      <h1 style={tituloStatus}>{soParaCliente ? 'Link para clientes' : 'Link inválido'}</h1>
+      <p style={textoStatus}>{soParaCliente ? MENSAGEM_LINK_SO_PARA_CLIENTE : 'Este link de aprovação não existe ou expirou.'}</p>
+      {soParaCliente && (
+        <a href="/freela" style={{ display: 'inline-block', marginTop: 20, padding: '12px 22px', background: '#EFC700', color: '#000', fontWeight: 700, fontSize: 14, textDecoration: 'none' }}>
+          Ir para o meu portal
+        </a>
+      )}
       {debugError && <p style={{ marginTop: 16, fontSize: 11, color: '#fca5a5', fontFamily: MONO, background: 'rgba(239,68,68,0.12)', padding: 12, borderRadius: 10, textAlign: 'left', wordBreak: 'break-all' }}>{debugError}</p>}
     </CenterScreen>
   );

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { FolderOpen } from 'lucide-react';
 import { meusProjetos } from '@/lib/freela/api';
 import { liberadosNoProjeto, mensagemDeErro, rotuloDoStatusDoProjeto } from '@/lib/freela/regras';
@@ -14,6 +14,8 @@ const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um :
 export default function FreelaInicio() {
   const [projetos, setProjetos] = useState<ProjetoDoFreela[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  // Aviso vindo de outra tela (ex.: link de tarefa sem acesso).
+  const aviso = (useLocation().state as { aviso?: string } | null)?.aviso;
 
   const carregar = useCallback(async () => {
     setErro(null);
@@ -28,6 +30,9 @@ export default function FreelaInicio() {
   return (
     <div className="space-y-5">
       <h1 className="text-4xl font-normal leading-none" style={{ fontFamily: SERIF }}>Meus projetos</h1>
+      {aviso && (
+        <p role="status" className="rounded-lumos border border-lumos-border bg-lumos-surface/70 px-4 py-3 text-sm text-lumos-text-secondary">{aviso}</p>
+      )}
 
       {erro ? (
         <div className="rounded-lumos border border-lumos-border bg-lumos-surface/70 p-6 text-center">

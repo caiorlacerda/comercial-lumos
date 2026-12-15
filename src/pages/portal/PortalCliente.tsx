@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
+import { ehFreelaNoLinkDeCliente, MENSAGEM_LINK_SO_PARA_CLIENTE } from '@/lib/freela/regras';
 import { LOGO_LUMOS, LOGO_LUMOS_ESCURO } from '../portalCliente.css';
 import type { Portal, AbaProjeto } from './tipos';
 import { ABAS_PROJETO } from './tipos';
@@ -37,7 +38,7 @@ function PortalClienteConteudo() {
   const [dados, setDados] = useState<Portal | null>(null);
   /** `rede`: falha de conexão, que merece "tentar de novo". Link morto não tem
    *  o que tentar, então fica só o aviso. */
-  const [erro, setErro] = useState<{ texto: string; rede: boolean } | null>(null);
+  const [erro, setErro] = useState<{ texto: string; rede: boolean; freela?: boolean } | null>(null);
   /** O que a URL pediu (`?aba=`, `?sub=`) vale só na primeira carga. Recarregar
    *  os dados depois (sessão renovada, nova tentativa) não pode puxar a pessoa
    *  de volta pra uma aba que ela já deixou. */
@@ -96,6 +97,11 @@ function PortalClienteConteudo() {
     const { data, error } = await supabase.rpc('get_client_portal_v2', { p_token: token });
     // Erro de transporte (sem internet, servidor fora) não é link inválido:
     // dizer "desativado" faria o cliente desistir de um link que está bom.
+    // Freela logado: o portal do cliente é recusado de propósito; o texto manda para o portal dele.
+    if (error && ehFreelaNoLinkDeCliente(error)) {
+      setErro({ texto: MENSAGEM_LINK_SO_PARA_CLIENTE, rede: false, freela: true });
+      return;
+    }
     if (error) {
       setErro({ texto: 'Não conseguimos abrir o portal agora. Confira sua conexão e tente de novo.', rede: true });
       return;
@@ -253,6 +259,9 @@ function PortalClienteConteudo() {
               onClick={() => { setErro(null); carregar(); }}>
               Tentar de novo
             </button>
+          )}
+          {erro.freela && (
+            <a href="/freela" className="botao" style={{ marginTop: 16, display: 'inline-block' }}>Ir para o meu portal</a>
           )}
         </div>
       </PortalFrame>

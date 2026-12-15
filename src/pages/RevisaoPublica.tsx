@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Play, Pause, Maximize, Download, Pencil, MoveUpRight,
   Square, Eraser, Send, Clock, Check, Sun, Moon, Volume2, VolumeX, Info, X,
@@ -8,6 +8,13 @@ import {
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { supabase } from '@/lib/supabase';
+import { resolverLinkDeRevisao } from '@/lib/freela/api';
+import { useAuth } from '@/hooks/useAuth';
+import { aberturaDoLink, caminhoDaRevisaoInterna, ehModoCliente } from '@/lib/linkDeRevisao';
+import {
+  destinoDoLinkDeCliente, ehFreelaNoLinkDeCliente, MENSAGEM_LINK_INVALIDO, MENSAGEM_LINK_SEM_ACESSO,
+  MENSAGEM_LINK_SEM_FUNCAO, TITULO_SEM_ACESSO, versaoDaUrl,
+} from '@/lib/freela/regras';
 import { useVideoFonte } from '@/hooks/useVideoFonte';
 import { useConfirm } from '@/components/ui/useConfirm';
 import GuiasDeEnquadramento, { PROPORCOES, type GuiaId } from '@/components/producao/GuiasDeEnquadramento';
@@ -86,6 +93,8 @@ const fmtSize = (b: number | null) => b ? `${(b / 1048576).toFixed(1)} MB` : '�
 // ---------------------------------------------------------------------------
 export default function RevisaoPublica() {
   const { token = '' } = useParams();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
   // Tema local da revisão: começa sempre no escuro (melhor pra visualizar vídeo)
   // e é independente do tema global do app.
   const [rtheme, setRtheme] = useState<'dark' | 'light'>('dark');
@@ -95,6 +104,8 @@ export default function RevisaoPublica() {
   const [data, setData] = useState<ReviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Freela logado que abriu um link feito para o cliente: o título e o botão da tela de erro mudam.
+  const [erroDeFreela, setErroDeFreela] = useState<'sem_acesso' | 'sem_funcao' | null>(null);
 
   // O identificador do espectador é POR LINK (cada link tem seus comentários),
   // mas o NOME é da pessoa, não do link. Guardando por link, cada vídeo novo
@@ -143,6 +154,11 @@ export default function RevisaoPublica() {
   // da equipe entra registrado como se fosse do cliente. Silencioso e chato de
   // desfazer, então a página avisa em vez de deixar acontecer.
   const [souDaLumos, setSouDaLumos] = useState<{ nome: string; projetoId: string | null } | null>(null);
+  // Link único: equipe interna logada vai para a revisão interna (a não ser com ?cliente=1). 'pendente' = ainda olhando a sessão.
+  const { can, profile, profileChecked } = useAuth();
+  const [quem, setQuem] = useState<'pendente' | 'externo' | 'interno'>('pendente');
+  const [esperaAcabou, setEsperaAcabou] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setEsperaAcabou(true), 3000); return () => clearTimeout(t); }, []);
   const [volta] = useState(lerBilhete);
 
   // Composição de comentário (box fixo)
@@ -247,18 +263,29 @@ export default function RevisaoPublica() {
 
   const load = useCallback(async () => {
     const { data: res, error: err } = await supabase.rpc('get_public_review', { p_token: token });
+    if (err && ehFreelaNoLinkDeCliente(err)) {
+      // Freela logado: as RPCs públicas são do cliente e recusam. O servidor diz qual versão o portal dele abre.
+      let dados: unknown; let erro: unknown;
+      try { dados = await resolverLinkDeRevisao(token, versaoDaUrl(params.get('v'))); } catch (e) { erro = e; }
+      const destino = destinoDoLinkDeCliente({ dados, erro });
+      if (destino.tipo === 'ir') { navigate(destino.caminho, { replace: true }); return; }
+      if (destino.tipo === 'sem_acesso') { setErroDeFreela('sem_acesso'); setError(MENSAGEM_LINK_SEM_ACESSO); }
+      else if (destino.tipo === 'sem_funcao') { setErroDeFreela('sem_funcao'); setError(MENSAGEM_LINK_SEM_FUNCAO); }
+      else setError(MENSAGEM_LINK_INVALIDO);
+      setLoading(false); return;
+    }
     if (err || !res || (res as any).error) {
       // Fase interna não é erro de link: é o processo. O cliente merece saber
       // que o vídeo existe e está em ajustes, sem ver o material cru.
       setError((res as any)?.error === 'em_revisao_interna'
         ? 'Este vídeo está em ajustes com a equipe da Lumos. Assim que estiver pronto, você é avisado e este mesmo link volta a funcionar.'
-        : 'Link inválido ou expirado.');
+        : MENSAGEM_LINK_INVALIDO);
       setLoading(false); return;
     }
     setData(res as ReviewData);
     setDurationMs(prev => prev || (res as ReviewData).video.duration_ms || 0);
     setLoading(false);
-  }, [token]);
+  }, [token, params, navigate]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -268,13 +295,16 @@ export default function RevisaoPublica() {
     (async () => {
       const { data: sess } = await supabase.auth.getSession();
       const uid = sess?.session?.user?.id;
-      if (!uid) return;
+      if (!uid) { if (vivo) setQuem('externo'); return; }
       const { data: perfil } = await supabase.from('app_users')
-        .select('full_name, status').eq('auth_user_id', uid).maybeSingle();
-      if (!vivo || perfil?.status !== 'ativo') return;
+        .select('full_name, status, role').eq('auth_user_id', uid).maybeSingle();
+      // Cliente do portal (logado, sem cadastro na equipe) e qualquer um sem cadastro ativo: página pública.
+      if (!vivo || perfil?.status !== 'ativo' || perfil.role === 'freela') { if (vivo) setQuem('externo'); return; }
       const { data: vv } = await supabase.from('video_versions')
         .select('project_id').eq('id', data.video.id).maybeSingle();
-      if (vivo) setSouDaLumos({ nome: perfil.full_name || 'Equipe', projetoId: vv?.project_id ?? null });
+      if (!vivo) return;
+      setSouDaLumos({ nome: perfil.full_name || 'Equipe', projetoId: vv?.project_id ?? null });
+      setQuem('interno');
     })();
     return () => { vivo = false; };
   }, [data?.video?.id]);
@@ -606,13 +636,30 @@ export default function RevisaoPublica() {
     await load();
   };
 
+  // Equipe interna com o link do cliente: vai para a revisão interna (respeita ?v=). Cliente e anônimo não passam daqui.
+  const abertura = data ? aberturaDoLink({
+    modoCliente: ehModoCliente(`?${params.toString()}`), quem, perfilPronto: profileChecked && !!profile,
+    podeRevisar: profile?.status === 'ativo' && profile.role !== 'freela' && can('ordem_do_dia'), esperaAcabou,
+    projectId: souDaLumos?.projetoId ?? null, versionId: data.video.id,
+    versao: versaoDaUrl(params.get('v')),
+  }) : null;
+  const caminhoInterno = abertura?.tipo === 'interna' ? abertura.caminho : null;
+  useEffect(() => { if (caminhoInterno) navigate(caminhoInterno, { replace: true }); }, [caminhoInterno, navigate]);
+
   // --- Render ---
-  if (loading) return <Centered className={themeClass}><div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-lumos-yellow" /></Centered>;
+  if (loading || abertura?.tipo === 'esperar' || abertura?.tipo === 'interna') return <Centered className={themeClass}><div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-lumos-yellow" /></Centered>;
   if (error) return (
     <Centered className={themeClass}>
       <div className={`${CARTAO_VIDRO} w-full max-w-md p-8`}>
-        <h1 className="mb-2 text-[34px] font-normal leading-tight" style={{ fontFamily: SERIF }}>Link indisponível</h1>
+        <h1 className="mb-2 text-[34px] font-normal leading-tight" style={{ fontFamily: SERIF }}>
+          {erroDeFreela === 'sem_acesso' ? TITULO_SEM_ACESSO : 'Link indisponível'}
+        </h1>
         <p className="text-sm leading-relaxed text-[#d5d3d0]">{error}</p>
+        {erroDeFreela && (
+          <button type="button" onClick={() => navigate('/freela')} className={`${BOTAO_AMARELO} mt-6 w-full`}>
+            Ir para o meu portal
+          </button>
+        )}
       </div>
     </Centered>
   );
@@ -703,7 +750,7 @@ export default function RevisaoPublica() {
               {souDaLumos.nome}, esta é a <b>visão do cliente</b>. O que você comentar aqui entra como comentário <b>do cliente</b>.
             </span>
           </p>
-          <a href={souDaLumos.projetoId ? `/producao/projetos?projectId=${souDaLumos.projetoId}` : '/producao'}
+          <a href={souDaLumos.projetoId ? caminhoDaRevisaoInterna({ projectId: souDaLumos.projetoId, versionId: data.video.id }) : '/producao'}
             className="h-7 px-3 rounded-lumos bg-amber-500 text-black text-[11px] font-black flex items-center gap-1.5 hover:brightness-95 flex-shrink-0">
             Revisar internamente
           </a>
