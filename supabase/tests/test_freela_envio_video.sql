@@ -60,15 +60,19 @@ UPDATE public.app_users SET fornecedor_id = '00000000-0000-4000-5000-0000000000f
 UPDATE public.app_users SET fornecedor_id = '00000000-0000-4000-5000-0000000000f4' WHERE id = '00000000-0000-4000-b000-0000000000f4';
 
 INSERT INTO public.clients (id, name) VALUES ('00000000-0000-4000-c000-00000000000a', 'Cliente Teste A');
+-- Um orçamento POR projeto: projects tem índice único em budget_id (projects_budget_id_unique).
 INSERT INTO public.budgets (id, code, project_name, category, client_id) VALUES
-  ('00000000-0000-4000-9000-00000000000a', 'TESTE-ENVIO-A', 'Orçamento A', 'filme', '00000000-0000-4000-c000-00000000000a');
+  ('00000000-0000-4000-9000-00000000000a', 'TESTE-ENVIO-A', 'Orçamento A', 'filme', '00000000-0000-4000-c000-00000000000a'),
+  ('00000000-0000-4000-9000-00000000000b', 'TESTE-ENVIO-B', 'Orçamento B', 'filme', '00000000-0000-4000-c000-00000000000a'),
+  ('00000000-0000-4000-9000-00000000000c', 'TESTE-ENVIO-C', 'Orçamento C', 'filme', '00000000-0000-4000-c000-00000000000a'),
+  ('00000000-0000-4000-9000-00000000000d', 'TESTE-ENVIO-D', 'Orçamento D', 'filme', '00000000-0000-4000-c000-00000000000a');
 
 -- PA: ativo com pasta | PB: ativo com pasta | PC: concluído | PD: ativo SEM pasta no Drive
 INSERT INTO public.projects (id, name, client_id, budget_id, production_value, status, drive_folder_id) VALUES
   ('00000000-0000-4000-d000-00000000000a', 'Projeto A', '00000000-0000-4000-c000-00000000000a', '00000000-0000-4000-9000-00000000000a', 1, 'ativo', 'pasta-a'),
-  ('00000000-0000-4000-d000-00000000000b', 'Projeto B', '00000000-0000-4000-c000-00000000000a', '00000000-0000-4000-9000-00000000000a', 1, 'ativo', 'pasta-b'),
-  ('00000000-0000-4000-d000-00000000000c', 'Projeto C', '00000000-0000-4000-c000-00000000000a', '00000000-0000-4000-9000-00000000000a', 1, 'concluido', 'pasta-c'),
-  ('00000000-0000-4000-d000-00000000000d', 'Projeto D', '00000000-0000-4000-c000-00000000000a', '00000000-0000-4000-9000-00000000000a', 1, 'ativo', NULL);
+  ('00000000-0000-4000-d000-00000000000b', 'Projeto B', '00000000-0000-4000-c000-00000000000a', '00000000-0000-4000-9000-00000000000b', 1, 'ativo', 'pasta-b'),
+  ('00000000-0000-4000-d000-00000000000c', 'Projeto C', '00000000-0000-4000-c000-00000000000a', '00000000-0000-4000-9000-00000000000c', 1, 'concluido', 'pasta-c'),
+  ('00000000-0000-4000-d000-00000000000d', 'Projeto D', '00000000-0000-4000-c000-00000000000a', '00000000-0000-4000-9000-00000000000d', 1, 'ativo', NULL);
 
 -- Tarefas (todas com o freela 1 como responsável, salvo indicação)
 INSERT INTO public.project_tasks (id, project_id, titulo, status, responsavel_freela_id) VALUES
