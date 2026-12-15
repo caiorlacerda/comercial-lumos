@@ -100,3 +100,67 @@ export function dataCurta(d: string | null | undefined): string {
 
 /** '14:00:00' → '14:00'. */
 export const horaCurta = (h: string | null | undefined) => (h ? h.slice(0, 5) : '');
+
+// ---------------------------------------------------------------------------------------------------
+// Freela logado que abre um link feito para o cliente (/revisao/:token, /portal, /aprovar, /nota…).
+// As RPCs públicas recusam login de freela ('sem_permissao'); daqui ele é levado ao portal dele.
+// ---------------------------------------------------------------------------------------------------
+export const TITULO_SEM_ACESSO = 'Sem acesso';
+export const MENSAGEM_LINK_SEM_ACESSO = 'Você não tem acesso a este vídeo. Peça à equipe para liberar.';
+export const MENSAGEM_LINK_INVALIDO = 'Link inválido ou expirado.';
+export const MENSAGEM_LINK_SEM_FUNCAO = 'Você está logado como freela. Abra o vídeo pelo seu portal: /freela';
+export const MENSAGEM_LINK_SO_PARA_CLIENTE = 'Este link é para clientes. Você está logado como freela: use o seu portal.';
+export const MENSAGEM_TAREFA_SEM_ACESSO_FREELA = 'Você não tem acesso a esta tarefa';
+
+type ErroLike = { message?: string; code?: string; status?: number } | null | undefined;
+const textoDoErro = (e: unknown) => (e as ErroLike)?.message ?? (typeof e === 'string' ? e : '');
+
+/** A RPC pública recusou porque quem abriu está logado como freela (e não é cliente nem equipe). */
+export function ehFreelaNoLinkDeCliente(erro: unknown): boolean {
+  const e = erro as ErroLike;
+  return !!e && (e.code === '42501' || /sem_permissao/.test(textoDoErro(erro)));
+}
+
+/** A função do banco ainda não existe (migration pendente): PGRST202, 404 ou texto do Postgres. */
+export function ehFuncaoInexistente(erro: unknown): boolean {
+  const e = erro as ErroLike;
+  return !!e && (e.code === 'PGRST202' || e.code === '42883' || e.status === 404
+    || /could not find the function|does not exist|schema cache/i.test(textoDoErro(erro)));
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type DestinoDoLinkDeCliente =
+  | { tipo: 'ir'; caminho: string }
+  | { tipo: 'sem_acesso' }
+  | { tipo: 'invalido' }
+  | { tipo: 'sem_funcao' };
+
+/**
+ * O que fazer com a resposta de freela_resolver_link_revisao:
+ *   { dados }  → abre /freela/revisao/<version_id>
+ *   { erro }   → sem_acesso | link_invalido | função inexistente | qualquer outro (inválido, como sempre foi)
+ */
+export function destinoDoLinkDeCliente(r: { dados?: unknown; erro?: unknown }): DestinoDoLinkDeCliente {
+  if (r.erro) {
+    const texto = textoDoErro(r.erro);
+    if (ehFuncaoInexistente(r.erro)) return { tipo: 'sem_funcao' };
+    if (/sem_acesso/.test(texto)) return { tipo: 'sem_acesso' };
+    return { tipo: 'invalido' };
+  }
+  const id = (r.dados as { version_id?: unknown } | null | undefined)?.version_id;
+  return typeof id === 'string' && UUID.test(id) ? { tipo: 'ir', caminho: `/freela/revisao/${id}` } : { tipo: 'invalido' };
+}
+
+/** Destino do link de tarefa (/tarefa/:id) para o freela: o projeto dele, ou de volta à home com aviso. */
+export function destinoDaTarefaDoFreela(r: { dados?: unknown; erro?: unknown }):
+  { tipo: 'ir'; caminho: string } | { tipo: 'sem_acesso' } {
+  const id = (r.dados as { project_id?: unknown } | null | undefined)?.project_id;
+  if (!r.erro && typeof id === 'string' && UUID.test(id)) return { tipo: 'ir', caminho: `/freela/projeto/${id}` };
+  return { tipo: 'sem_acesso' };
+}
+
+/** `?v=3` do link: só número inteiro positivo; o resto é ignorado. */
+export function versaoDaUrl(valor: string | null | undefined): number | null {
+  return valor && /^\d{1,4}$/.test(valor) && Number(valor) > 0 ? Number(valor) : null;
+}

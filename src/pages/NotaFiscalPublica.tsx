@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { CheckCircle2, FileUp, Loader2, Receipt, AlertTriangle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { ehFreelaNoLinkDeCliente, MENSAGEM_LINK_SO_PARA_CLIENTE } from '@/lib/freela/regras';
 import PaginaPublica, { MONO, SERIF, ROTULO_PUBLICO, CAMPO_PUBLICO, BOTAO_AMARELO, CARTAO_VIDRO } from '@/components/publico/PaginaPublica';
 
 /**
@@ -38,12 +39,15 @@ export default function NotaFiscalPublica() {
   const [enviando, setEnviando] = useState(false);
   const [enviado, setEnviado] = useState(false);
   const [erro, setErro] = useState('');
+  // Freela logado abriu um link de cliente/fornecedor: o servidor recusa; o texto manda para o portal dele.
+  const [soParaCliente, setSoParaCliente] = useState(false);
   const [dadosPagamento, setDadosPagamento] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!token) return;
     supabase.rpc('get_nota_request', { p_token: token }).then(({ data, error }) => {
+      if (error && ehFreelaNoLinkDeCliente(error)) setSoParaCliente(true);
       const i = error ? { ok: false, error: error.message } : (data as NotaInfo);
       setInfo(i);
       if (i?.ok && i.pix_atual) setDadosPagamento(i.pix_atual);
@@ -97,10 +101,17 @@ export default function NotaFiscalPublica() {
         ) : !info?.ok ? (
           <div className={`${CARTAO_VIDRO} p-8 text-center space-y-3`}>
             <AlertTriangle className="w-10 h-10 text-red-400 mx-auto" />
-            <h1 className="text-[34px] font-normal leading-tight" style={{ fontFamily: SERIF }}>Link inválido</h1>
-            <p className="text-sm text-white/60">
-              Este link de envio de nota não existe ou foi cancelado. Se você recebeu por e-mail, fale com a produção da Lumos.
-            </p>
+            <h1 className="text-[34px] font-normal leading-tight" style={{ fontFamily: SERIF }}>{soParaCliente ? 'Link para clientes' : 'Link inválido'}</h1>
+            {soParaCliente ? (
+              <>
+                <p className="text-sm text-white/60">{MENSAGEM_LINK_SO_PARA_CLIENTE}</p>
+                <a href="/freela" className={`${BOTAO_AMARELO} mt-2 inline-flex h-12 w-full items-center justify-center text-[15px] uppercase tracking-[2px]`}>Ir para o meu portal</a>
+              </>
+            ) : (
+              <p className="text-sm text-white/60">
+                Este link de envio de nota não existe ou foi cancelado. Se você recebeu por e-mail, fale com a produção da Lumos.
+              </p>
+            )}
           </div>
         ) : (
           <div className={`${CARTAO_VIDRO} p-7 sm:p-9 space-y-6`}>

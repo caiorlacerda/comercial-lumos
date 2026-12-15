@@ -240,6 +240,12 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
     toast.success('Link de revisão gerado e copiado ✓');
   };
   const copyLink = async (tk: string) => { await navigator.clipboard.writeText(publicUrl(tk)).catch(() => {}); toast.success('Link copiado ✓'); };
+  // Link do portal do freela: aponta para a versão mais nova do vídeo. Só funciona logado como freela com
+  // acesso (para a equipe, /freela/* volta para a home) — por isso o rótulo e a mensagem dizem "freela".
+  const copiarLinkFreela = async (g: Group) => {
+    await navigator.clipboard.writeText(`${window.location.origin}/freela/revisao/${g.current.id}`).catch(() => {});
+    toast.success('Link do freela copiado ✓ (só abre para freela logado)');
+  };
 
   // ── Portfólio ──
   const noPortfolio = (g: Group): PortfolioRow | null => (podePortfolio ? portfolioPorGrupo[g.id] || null : null);
@@ -1040,6 +1046,11 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao }: Prop
                   {canManage && <MenuItem icon={Ban} label="Revogar link do cliente" danger onClick={() => revogarLink(g)} />}
                   <div className="h-px bg-lumos-border my-1" />
                 </>)}
+                {/* Link do portal do freela (versão mais nova do vídeo). */}
+                <div title="Só abre para quem entra como freela e tem acesso a este vídeo. Para o cliente, use o link do cliente.">
+                  <MenuItem icon={Copy} label="Copiar link para freela" onClick={() => { setMenuFor(null); copiarLinkFreela(g); }} />
+                </div>
+                <div className="h-px bg-lumos-border my-1" />
 
                 {/* Arquivo */}
                 <MenuItem icon={ExternalLink} label="Abrir no Google Drive" onClick={() => { setMenuFor(null); window.open(v.drive_web_link || driveFileUrl(v.drive_file_id), '_blank'); }} />

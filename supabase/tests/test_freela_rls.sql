@@ -3,7 +3,7 @@
 --
 -- Roda inteiro dentro de uma transação e desfaz tudo no fim (ROLLBACK): não deixa dado nenhum.
 -- Pré-requisito: 2026121000_freela_enum.sql, 2026121001_freela_rls_fundacao.sql e
--- 2026121002_freela_ajustes_portal.sql aplicadas.
+-- 2026121002_freela_ajustes_portal.sql e 2026121501_freela_resolver_links.sql aplicadas.
 -- Rodar como postgres:
 --     psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_freela_rls.sql
 -- (ou colar no SQL Editor). Qualquer problema interrompe com "FALHOU: ...".
@@ -680,6 +680,160 @@ SET LOCAL ROLE authenticated;
 SELECT pg_temp.confere_contagens(0, 0, 'sem ver vídeos nem tarefas');
 
 -- Um login por fornecedor, e fornecedor_id só em freela.
+-- ============================================================================
+-- ETAPA 3 (2026121501): abrir pelo portal o link de revisão e o link de tarefa
+-- ============================================================================
+RESET ROLE;
+-- Estado conhecido: f1 vê o projeto A inteiro (vídeos e tarefas); f2 só o projeto B.
+UPDATE public.app_users SET status = 'ativo' WHERE id IN ('00000000-0000-4000-b000-0000000000f1', '00000000-0000-4000-b000-0000000000f2');
+DELETE FROM public.freela_acessos WHERE app_user_id IN ('00000000-0000-4000-b000-0000000000f1', '00000000-0000-4000-b000-0000000000f2');
+INSERT INTO public.freela_acessos (app_user_id, project_id, ver_videos, ver_tarefas) VALUES
+  ('00000000-0000-4000-b000-0000000000f1', '00000000-0000-4000-d000-00000000000a', true, true),
+  ('00000000-0000-4000-b000-0000000000f2', '00000000-0000-4000-d000-00000000000b', true, false);
+
+-- Devolve o código do erro (ou 'ok') de uma chamada, para comparar sem depender do texto do driver.
+CREATE FUNCTION pg_temp.erro_de(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  EXECUTE p_sql;
+  RETURN 'ok';
+EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE || ':' || SQLERRM;
+END $$;
+
+CREATE FUNCTION pg_temp.link(p_token text, p_versao int DEFAULT NULL) RETURNS text LANGUAGE sql AS $$
+  SELECT format('SELECT public.freela_resolver_link_revisao(%L, %s)', p_token, COALESCE(p_versao::text, 'NULL'));
+$$;
+
+SELECT pg_temp.logar('00000000-0000-4000-a000-0000000000f1');
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE r jsonb;
+BEGIN
+  -- Freela com acesso: abre a versão MAIS NOVA do grupo (v2), e só devolve version_id e project_id.
+  r := public.freela_resolver_link_revisao('teste-freela-review-a');
+  PERFORM pg_temp.confere(r->>'version_id' = '00000000-0000-4000-f000-0000000000a3', 'link: deve abrir a versão mais nova (v2): ' || r::text);
+  PERFORM pg_temp.confere(r->>'project_id' = '00000000-0000-4000-d000-00000000000a', 'link: project_id');
+  PERFORM pg_temp.confere((SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(r) k) = ARRAY['project_id', 'version_id'],
+    'link: só version_id e project_id, nada de token, arquivo ou status: ' || r::text);
+  -- Versão pedida: vale se ele vê; versão que não existe cai na mais nova.
+  r := public.freela_resolver_link_revisao('teste-freela-review-a', 1);
+  PERFORM pg_temp.confere(r->>'version_id' = '00000000-0000-4000-f000-00000000000a', 'link: p_versao = 1');
+  r := public.freela_resolver_link_revisao('teste-freela-review-a', 99);
+  PERFORM pg_temp.confere(r->>'version_id' = '00000000-0000-4000-f000-0000000000a3', 'link: versão inexistente cai na mais nova');
+
+  -- Token que não existe.
+  PERFORM pg_temp.confere(pg_temp.erro_de(pg_temp.link('token-que-nao-existe')) LIKE 'P0002:link_invalido', 'link: token inexistente = link_invalido');
+
+  -- Tarefa: com acesso ao projeto inteiro.
+  r := public.freela_resolver_tarefa('00000000-0000-4000-e000-00000000000a');
+  PERFORM pg_temp.confere(r = jsonb_build_object('project_id', '00000000-0000-4000-d000-00000000000a'), 'tarefa: project_id: ' || r::text);
+  PERFORM pg_temp.confere(pg_temp.erro_de($q$SELECT public.freela_resolver_tarefa('00000000-0000-4000-e000-00000000000b')$q$) = '42501:sem_acesso', 'tarefa de outro projeto = sem_acesso');
+  PERFORM pg_temp.confere(pg_temp.erro_de($q$SELECT public.freela_resolver_tarefa(gen_random_uuid())$q$) = '42501:sem_acesso', 'tarefa inexistente = sem_acesso (igual a sem acesso)');
+  PERFORM pg_temp.confere(pg_temp.erro_de(format($q$SELECT public.freela_resolver_tarefa(%L)$q$,
+    (SELECT id FROM public.project_tasks WHERE titulo = 'Tarefa apagada'))) = '42501:sem_acesso', 'tarefa apagada = sem_acesso');
+  RAISE NOTICE 'ok: freela com acesso resolve link e tarefa';
+END $$;
+
+-- Outro freela (só o projeto B): o token existe e é válido, mas ele recebe o mesmo sem_acesso de sempre.
+SELECT pg_temp.logar('00000000-0000-4000-a000-0000000000f2');
+DO $$
+BEGIN
+  PERFORM pg_temp.confere(pg_temp.erro_de(pg_temp.link('teste-freela-review-a')) = '42501:sem_acesso', 'freela sem acesso ao projeto: sem_acesso');
+  PERFORM pg_temp.confere(pg_temp.erro_de($q$SELECT public.freela_resolver_tarefa('00000000-0000-4000-e000-00000000000a')$q$) = '42501:sem_acesso', 'freela sem acesso: tarefa do projeto A');
+  PERFORM pg_temp.confere(pg_temp.erro_de(pg_temp.link('token-que-nao-existe')) LIKE 'P0002:link_invalido', 'token inexistente continua link_invalido');
+END $$;
+
+-- Acesso por tarefa: só a tarefa A2 liberada, então o vídeo A1 (outra tarefa) não abre, mas o do A2 sim.
+RESET ROLE;
+DELETE FROM public.freela_acessos WHERE app_user_id = '00000000-0000-4000-b000-0000000000f1';
+INSERT INTO public.freela_acessos (app_user_id, project_id, task_id, ver_videos, ver_tarefas) VALUES
+  ('00000000-0000-4000-b000-0000000000f1', '00000000-0000-4000-d000-00000000000a', '00000000-0000-4000-e000-0000000000a2', true, true);
+SELECT pg_temp.logar('00000000-0000-4000-a000-0000000000f1');
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  PERFORM pg_temp.confere(pg_temp.erro_de(pg_temp.link('teste-freela-review-a')) = '42501:sem_acesso', 'acesso só à tarefa A2: o link do A1 dá sem_acesso');
+  PERFORM pg_temp.confere(pg_temp.erro_de($q$SELECT public.freela_resolver_tarefa('00000000-0000-4000-e000-00000000000a')$q$) = '42501:sem_acesso', 'acesso só à A2: tarefa A1 = sem_acesso');
+  PERFORM pg_temp.confere(public.freela_resolver_tarefa('00000000-0000-4000-e000-0000000000a2')->>'project_id' = '00000000-0000-4000-d000-00000000000a', 'acesso só à A2: a própria tarefa resolve');
+END $$;
+
+-- Sem ver_videos, vencido, desligado, link desativado, usuário inativo.
+RESET ROLE;
+DELETE FROM public.freela_acessos WHERE app_user_id = '00000000-0000-4000-b000-0000000000f1';
+INSERT INTO public.freela_acessos (app_user_id, project_id, ver_videos, ver_tarefas) VALUES
+  ('00000000-0000-4000-b000-0000000000f1', '00000000-0000-4000-d000-00000000000a', false, true);
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  PERFORM pg_temp.confere(pg_temp.erro_de(pg_temp.link('teste-freela-review-a')) = '42501:sem_acesso', 'sem ver_videos: sem_acesso');
+  PERFORM pg_temp.confere(public.freela_resolver_tarefa('00000000-0000-4000-e000-00000000000a') IS NOT NULL, 'sem ver_videos: a tarefa ainda resolve (qualquer acesso vale)');
+END $$;
+RESET ROLE;
+UPDATE public.freela_acessos SET ver_videos = true, valido_ate = now() - interval '1 day' WHERE app_user_id = '00000000-0000-4000-b000-0000000000f1';
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  PERFORM pg_temp.confere(pg_temp.erro_de(pg_temp.link('teste-freela-review-a')) = '42501:sem_acesso', 'acesso vencido: sem_acesso');
+  PERFORM pg_temp.confere(pg_temp.erro_de($q$SELECT public.freela_resolver_tarefa('00000000-0000-4000-e000-00000000000a')$q$) = '42501:sem_acesso', 'acesso vencido: tarefa');
+END $$;
+RESET ROLE;
+UPDATE public.freela_acessos SET valido_ate = NULL, ativo = false WHERE app_user_id = '00000000-0000-4000-b000-0000000000f1';
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  PERFORM pg_temp.confere(pg_temp.erro_de(pg_temp.link('teste-freela-review-a')) = '42501:sem_acesso', 'ativo = false: sem_acesso');
+END $$;
+RESET ROLE;
+UPDATE public.freela_acessos SET ativo = true WHERE app_user_id = '00000000-0000-4000-b000-0000000000f1';
+UPDATE public.review_links SET active = false WHERE token = 'teste-freela-review-a';
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  PERFORM pg_temp.confere(pg_temp.erro_de(pg_temp.link('teste-freela-review-a')) LIKE 'P0002:link_invalido', 'link desativado: link_invalido');
+END $$;
+RESET ROLE;
+UPDATE public.review_links SET active = true WHERE token = 'teste-freela-review-a';
+UPDATE public.app_users SET status = 'inativo' WHERE id = '00000000-0000-4000-b000-0000000000f1';
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  PERFORM pg_temp.confere(pg_temp.erro_de(pg_temp.link('teste-freela-review-a')) = '42501:sem_permissao', 'freela inativo: sem_permissao');
+  PERFORM pg_temp.confere(pg_temp.erro_de($q$SELECT public.freela_resolver_tarefa('00000000-0000-4000-e000-00000000000a')$q$) = '42501:sem_permissao', 'freela inativo: tarefa');
+END $$;
+RESET ROLE;
+UPDATE public.app_users SET status = 'ativo' WHERE id = '00000000-0000-4000-b000-0000000000f1';
+
+-- Equipe (admin, produção, time) NÃO usa estas funções: sem_permissao.
+SELECT pg_temp.logar('00000000-0000-4000-a000-0000000000e1');
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  PERFORM pg_temp.confere(pg_temp.erro_de(pg_temp.link('teste-freela-review-a')) = '42501:sem_permissao', 'equipe (time): sem_permissao');
+  PERFORM pg_temp.confere(pg_temp.erro_de($q$SELECT public.freela_resolver_tarefa('00000000-0000-4000-e000-00000000000a')$q$) = '42501:sem_permissao', 'equipe (time): tarefa');
+END $$;
+RESET ROLE;
+SELECT pg_temp.logar('00000000-0000-4000-a000-0000000000d1');
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  PERFORM pg_temp.confere(pg_temp.erro_de(pg_temp.link('teste-freela-review-a')) = '42501:sem_permissao', 'produção: sem_permissao');
+END $$;
+RESET ROLE;
+
+-- Visitante: sem EXECUTE.
+SELECT pg_temp.logar(NULL);
+SET LOCAL ROLE anon;
+DO $$
+BEGIN
+  PERFORM pg_temp.deve_negar($q$SELECT public.freela_resolver_link_revisao('teste-freela-review-a')$q$, 'anon não executa freela_resolver_link_revisao');
+  PERFORM pg_temp.deve_negar($q$SELECT public.freela_resolver_tarefa('00000000-0000-4000-e000-00000000000a')$q$, 'anon não executa freela_resolver_tarefa');
+  -- Além de negar a chamada, o privilégio em si tem de estar fechado (a guarda interna é a segunda trava).
+  PERFORM pg_temp.confere(NOT has_function_privilege('anon', 'public.freela_resolver_link_revisao(text, int)', 'EXECUTE'), 'anon sem EXECUTE (link)');
+  PERFORM pg_temp.confere(NOT has_function_privilege('anon', 'public.freela_resolver_tarefa(uuid)', 'EXECUTE'), 'anon sem EXECUTE (tarefa)');
+  PERFORM pg_temp.confere(has_function_privilege('authenticated', 'public.freela_resolver_link_revisao(text, int)', 'EXECUTE'), 'authenticated com EXECUTE (link)');
+  RAISE NOTICE 'ok: links de revisão e de tarefa no portal do freela';
+END $$;
+RESET ROLE;
+
 RESET ROLE;
 DO $$
 DECLARE forn uuid; outro uuid;
