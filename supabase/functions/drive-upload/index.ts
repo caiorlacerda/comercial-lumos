@@ -10,7 +10,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
-import { ERRO_PASTA_LIXEIRA, resolverPastaRevisao } from './pasta.mjs'
+import { ERRO_PASTA_INDETERMINADA, ERRO_PASTA_LIXEIRA, classificarPasta, classificarStatus, resolverPastaRevisao } from './pasta.mjs'
 import { exigirEquipeOuFreelaDaTarefa } from '../_shared/equipeInterna.ts'
 import { propriedadesDoArquivo, rotuloDoFreela, urlDeUploadDoGoogleEhValida, validarPedidoDoFreela } from '../_shared/envioFreela.mjs'
 
@@ -54,16 +54,20 @@ async function googleToken(): Promise<string> {
 async function findChildFolder(parentId: string, name: string, token: string): Promise<string | null> {
   const q = encodeURIComponent(`'${parentId}' in parents and trashed=false and mimeType='${FOLDER_MIME}' and name='${name.replace(/'/g, "\\'")}'`)
   const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true&corpora=drive&driveId=${DRIVE_ID}`, { headers: { Authorization: `Bearer ${token}` } })
+  // Erro do Drive não é "não achei": lança, e o resolvedor trata como indeterminado (sem concluir "lixeira").
+  if (!res.ok) throw new Error(`Drive ${res.status} ao procurar a pasta ${name}`)
   const body = await res.json()
   return body.files?.[0]?.id ?? null
 }
 
-// A pasta existe, é pasta e não está na lixeira (o campo trashed também vale para pasta cujo pai está na lixeira).
-async function pastaViva(id: string, token: string): Promise<boolean> {
-  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=id,mimeType,trashed&supportsAllDrives=true`, { headers: { Authorization: `Bearer ${token}` } })
-  if (!res.ok) return false
-  const f = await res.json().catch(() => ({}))
-  return f?.mimeType === FOLDER_MIME && f?.trashed === false
+// Estado da pasta: 'viva', 'morta' (404, trashed:true ou não é pasta) ou 'indeterminada' (403, 5xx, rede...). O campo
+// trashed também vale para pasta cujo pai está na lixeira. Só 'morta' deixa trocar de pasta (ver pasta.mjs).
+async function pastaViva(id: string, token: string): Promise<string> {
+  try {
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=id,mimeType,trashed&supportsAllDrives=true`, { headers: { Authorization: `Bearer ${token}` } })
+    if (!res.ok) return classificarStatus(res.status)
+    return classificarPasta(await res.json().catch(() => null))
+  } catch (_) { return classificarStatus(0) }
 }
 
 serve(async (req) => {
@@ -167,7 +171,7 @@ serve(async (req) => {
         achar: (paiId: string, nome: string) => findChildFolder(paiId, nome, token),
       },
     })
-    if (!pasta.ok) return json({ error: pasta.mensagem, code: pasta.codigo }, pasta.codigo === ERRO_PASTA_LIXEIRA ? 409 : 400)
+    if (!pasta.ok) return json({ error: pasta.mensagem, code: pasta.codigo }, pasta.codigo === ERRO_PASTA_LIXEIRA ? 409 : pasta.codigo === ERRO_PASTA_INDETERMINADA ? 503 : 400)
     const folderId = pasta.folderId as string
     if (pasta.mudou && pasta.gravar) {
       const { error: eGrava } = await db.from('projects').update(pasta.gravar).eq('id', projectId)

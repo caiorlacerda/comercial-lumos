@@ -177,6 +177,12 @@ test('motivos de falha legíveis (nunca http 502 cru)', () => {
   assert.equal(motivoDeFalha({ status: 403, message: 'sem_permissao' }), 'sem permissão para enviar nesta tarefa');
   assert.equal(motivoDeFalha({ status: 409, code: 'pasta_revisao_na_lixeira', message: 'x' }), 'a pasta do projeto está na lixeira do Drive');
   assert.equal(motivoDeFalha({ status: 502, message: 'init falhou 502' }), 'não foi possível enviar');
+  // Drive não respondeu (o servidor devolve 503 + code): mensagem própria, sem culpar a pessoa nem o arquivo
+  const semDrive = 'o Drive não respondeu agora, tente de novo em alguns minutos';
+  assert.equal(motivoDeFalha({ status: 503, code: 'pasta_revisao_indeterminada', message: 'Não consegui confirmar a pasta de revisão no Drive agora (erro passageiro). Tente de novo em instantes.' }), semDrive);
+  assert.equal(motivoDeFalha({ status: 503, message: 'init' }), semDrive);
+  assert.equal(motivoDeFalha({ status: 0, code: 'pasta_revisao_indeterminada', message: 'x' }), semDrive);
+  assert.doesNotMatch(semDrive, /lixeira|503|http/i);
   assert.doesNotMatch(motivoDeFalha({ status: 502, message: 'http 502' }), /http|502/);
   assert.equal(motivoDeFalha({ status: 400, message: 'arquivo_nao_e_video' }), 'não é um arquivo de vídeo');
 });

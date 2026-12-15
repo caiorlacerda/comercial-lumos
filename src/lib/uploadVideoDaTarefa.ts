@@ -79,6 +79,8 @@ export function motivoDeFalha(erro: unknown): string {
   const e = erro as { status?: number; code?: string; message?: string } | null;
   const msg = String(e?.message ?? '');
   const code = String(e?.code ?? '');
+  // Erro passageiro ao conferir a pasta no Drive (o servidor responde 503): não é culpa do arquivo nem da pessoa.
+  if (code === 'pasta_revisao_indeterminada' || e?.status === 503) return 'o Drive não respondeu agora, tente de novo em alguns minutos';
   if (code === 'pasta_revisao_na_lixeira' || /lixeira/i.test(msg)) return 'a pasta do projeto está na lixeira do Drive';
   if (e?.status === 413 || /arquivo_grande_demais/.test(msg)) return `o arquivo passa do limite de ${ROTULO_DO_LIMITE_DO_FREELA} por arquivo`;
   if (e?.status === 403 || /sem_permissao/.test(msg)) return 'sem permissão para enviar nesta tarefa';
