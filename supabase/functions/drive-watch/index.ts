@@ -13,7 +13,9 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
-import { ERRO_PASTA_LIXEIRA, resolverPastaRevisao } from './pasta.mjs'
+import { ERRO_PASTA_INDETERMINADA, ERRO_PASTA_LIXEIRA, classificarPasta, classificarStatus, resolverPastaRevisao } from './pasta.mjs'
+import { ACAO_PASTA_LIXEIRA, detalheDaPastaNaLixeira, logarUmaVezPorDia } from './avisos.mjs'
+import { emConcorrencia } from './concorrencia.mjs'
 import { escolherDestinatarios, filtroDeTarefaAindaAberta, montarAvisoDoVideoDoFreela } from '../_shared/envioFreela.mjs'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
@@ -64,17 +66,26 @@ async function googleAccessToken(): Promise<string> {
   return data.access_token
 }
 
+// Medição da rodada (vai na resposta como `tempos_ms`): quantas chamadas ao Drive e quanto tempo elas somam. Com chamadas
+// em paralelo a soma passa do tempo real da rodada; a comparação serve para ver ONDE o tempo vai.
+const medida = { chamadas: 0, ms: 0 }
+
 async function driveFetch(path: string, init: RequestInit = {}, attempt = 1): Promise<any> {
+  const t0 = Date.now()
+  try { return await driveFetchSemMedir(path, init, attempt) } finally { medida.chamadas++; medida.ms += Date.now() - t0 }
+}
+
+async function driveFetchSemMedir(path: string, init: RequestInit = {}, attempt = 1): Promise<any> {
   const token = await googleAccessToken()
   const sep = path.includes('?') ? '&' : '?'
   const res = await fetch(`https://www.googleapis.com/drive/v3/${path}${sep}supportsAllDrives=true`, {
     ...init, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
   })
   if ((res.status === 429 || res.status >= 500) && attempt <= 3) {
-    await new Promise(r => setTimeout(r, attempt * 1000)); return driveFetch(path, init, attempt + 1)
+    await new Promise(r => setTimeout(r, attempt * 1000)); return driveFetchSemMedir(path, init, attempt + 1)
   }
   const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(`Drive ${res.status}: ${JSON.stringify(body.error?.message || body).slice(0, 200)}`)
+  if (!res.ok) throw Object.assign(new Error(`Drive ${res.status}: ${JSON.stringify(body.error?.message || body).slice(0, 200)}`), { status: res.status })
   return body
 }
 
@@ -219,15 +230,19 @@ async function avisarVideoDoFreela(a: { versionId: string; projectId: string; ta
 }
 
 // --- Monitor do dropzone --------------------------------------------------
-// A pasta existe, é pasta e não está na lixeira (o campo trashed também vale para pasta cujo pai está na lixeira).
-async function pastaViva(id: string): Promise<boolean> {
+// Estado da pasta: 'viva' (existe, é pasta, fora da lixeira; trashed também vale para pasta cujo pai está na lixeira),
+// 'morta' (404, trashed:true ou não é pasta) ou 'indeterminada' (403, 429, 5xx, rede: não dá para saber). Só 'morta'
+// deixa procurar substituta e trocar a pasta; erro passageiro do Google não pode virar "pasta na lixeira".
+async function pastaViva(id: string): Promise<string> {
   try {
-    const f = await driveFetch(`files/${encodeURIComponent(id)}?fields=id,mimeType,trashed`)
-    return f?.mimeType === FOLDER_MIME && f?.trashed === false
-  } catch (_) { return false }
+    return classificarPasta(await driveFetch(`files/${encodeURIComponent(id)}?fields=id,mimeType,trashed`))
+  } catch (e: any) { return classificarStatus(e?.status) }
 }
 
-async function scanDropzones(onlyProjectId?: string): Promise<{ found: number; problemas: { project_id: string; codigo: string; mensagem: string }[] }> {
+// Quantos projetos o scan confere ao mesmo tempo (cada um faz 1 a 2 chamadas ao Drive; antes era um de cada vez).
+const CONCORRENCIA_DO_SCAN = 4
+
+async function scanDropzones(onlyProjectId?: string): Promise<{ found: number; problemas: { project_id: string; codigo: string; mensagem: string }[]; pulados: string[] }> {
   // Banco sem as colunas v2 (migration pendente): cai no select antigo.
   const montar = (cols: string) => {
     let q = db.from('projects').select(cols).eq('status', 'ativo').not('drive_folder_id', 'is', null)
@@ -241,7 +256,8 @@ async function scanDropzones(onlyProjectId?: string): Promise<{ found: number; p
 
   let found = 0
   const problemas: { project_id: string; codigo: string; mensagem: string }[] = []
-  for (const proj of projects || []) {
+  const pulados: string[] = []
+  await emConcorrencia(projects || [], CONCORRENCIA_DO_SCAN, async (proj: any) => {
     try {
       // Pasta de revisão VIVA: nunca registra (nem segue) pasta na lixeira. Se a salva morreu, procura a viva no layout
       // do projeto e atualiza o banco; sem substituta, registra o problema (antes era um `continue` silencioso).
@@ -251,10 +267,17 @@ async function scanDropzones(onlyProjectId?: string): Promise<{ found: number; p
       })
       if (!pasta.ok) {
         if (pasta.codigo === ERRO_PASTA_LIXEIRA) {
+          // O problema continua na resposta a cada rodada, mas o registro no log é no máximo um por projeto por dia.
           problemas.push({ project_id: proj.id, codigo: pasta.codigo, mensagem: pasta.mensagem })
-          await log(proj.id, 'error', `Pasta de revisão ${pasta.salvo} está na lixeira e não há substituta: uploads não serão registrados`, 'error')
+          await logarUmaVezPorDia(db, { entityId: proj.id, action: ACAO_PASTA_LIXEIRA, detail: detalheDaPastaNaLixeira(pasta.salvo) })
+        } else if (pasta.codigo === ERRO_PASTA_INDETERMINADA) {
+          // Erro passageiro do Drive: pula o projeto nesta rodada (sem concluir "lixeira", sem trocar pasta, sem log).
+          pulados.push(proj.id)
+          // Pedido manual (botão "Verificar agora"): avisa a pessoa em vez de dizer "tudo em dia".
+          if (onlyProjectId) problemas.push({ project_id: proj.id, codigo: pasta.codigo, mensagem: pasta.mensagem })
+          console.warn(`drive-watch: não consegui confirmar a pasta de revisão do projeto ${proj.id}; fica para a próxima rodada`)
         }
-        continue
+        return
       }
       if (pasta.mudou && pasta.gravar) {
         const { error: eGrava } = await db.from('projects').update(pasta.gravar).eq('id', proj.id)
@@ -270,7 +293,7 @@ async function scanDropzones(onlyProjectId?: string): Promise<{ found: number; p
         // "colados" na versão original (proxy_file_id), não são vídeos próprios.
         .filter((f: any) => f.mimeType !== FOLDER_MIME && !SYSTEM_FILES.has(f.name) && !knownIds.has(f.id) && !String(f.name || '').includes('__proxy') && isVideoFile(f))
         .sort((a: any, b: any) => String(a.createdTime || '').localeCompare(String(b.createdTime || '')))
-      if (!novos.length) continue
+      if (!novos.length) return
 
       for (const file of novos) {
         const vmm = file.videoMediaMetadata || {}
@@ -330,8 +353,8 @@ async function scanDropzones(onlyProjectId?: string): Promise<{ found: number; p
     } catch (err: any) {
       await log(proj.id, 'error', `Scan falhou: ${err.message}`, 'error')
     }
-  }
-  return { found, problemas }
+  })
+  return { found, problemas, pulados }
 }
 
 // --- Finalizar (copiar vFINAL para 02_APROVADO) ---------------------------
@@ -605,10 +628,17 @@ serve(async (req) => {
       return new Response(JSON.stringify({ ok: true, ...res, finalized }), { status: 200 })
     }
     // Varredura periódica: detecta novos vídeos + finaliza aprovados + backfill
+    medida.chamadas = 0; medida.ms = 0 // a instância pode ser reaproveitada entre rodadas: mede só esta
+    const t0 = Date.now()
     const res = await scanDropzones()
+    const t1 = Date.now()
     const finalized = await finalizePending()
+    const t2 = Date.now()
     const filled = await backfillMeta()
-    return new Response(JSON.stringify({ ok: true, ...res, finalized, filled }), { status: 200 })
+    const t3 = Date.now()
+    const tempos_ms = { scan: t1 - t0, finalize: t2 - t1, backfill: t3 - t2, total: t3 - t0, chamadas_drive: medida.chamadas, soma_das_chamadas: medida.ms }
+    console.log('drive-watch tempos_ms', JSON.stringify(tempos_ms))
+    return new Response(JSON.stringify({ ok: true, ...res, finalized, filled, tempos_ms }), { status: 200 })
   } catch (err: any) {
     console.error('drive-watch falhou:', err)
     await log(null, 'error', String(err?.message || err), 'error')
