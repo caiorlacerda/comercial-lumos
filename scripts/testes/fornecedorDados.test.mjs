@@ -655,3 +655,15 @@ test('lista de bancos: "Ita" acha o Itaú, com ou sem acento e pelo código', ()
   assert.deepEqual(filtrarBancos('itau').map(b => b.nome), ['Itaú']);
   assert.deepEqual(filtrarBancos('341').map(b => b.nome), ['Itaú']);
 });
+
+test('sugerirDominio cobre os erros comuns da tela "Esqueci minha senha" e deixa domínio próprio em paz', () => {
+  for (const [errado, certo] of [
+    ['teste@gmial.com', 'teste@gmail.com'],
+    ['teste@gamil.com', 'teste@gmail.com'],
+    ['teste@gmail.con', 'teste@gmail.com'],
+    ['teste@hotmail.con', 'teste@hotmail.com'],
+    ['teste@outlook.con', 'teste@outlook.com'],
+  ]) assert.equal(sugerirDominio(errado), certo, errado);
+  assert.equal(sugerirDominio('teste@gmail.com'), null);
+  assert.equal(sugerirDominio('ana@meetfilms.com.br'), null);
+});
