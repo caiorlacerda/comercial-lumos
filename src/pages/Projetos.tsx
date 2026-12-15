@@ -3621,7 +3621,7 @@ export default function Projetos() {
 
                 {/* ================= ABA: ENTREGAS (revisão de vídeo) ================= */}
                 {projTab === 'entregas' && (
-                  <VideoReviewPanel projectId={selectedProject.id} tasks={projectTasks} abrirVersao={searchParams.get('review')} />
+                  <VideoReviewPanel projectId={selectedProject.id} tasks={projectTasks} abrirVersao={searchParams.get('review')} abrirNumeroDaVersao={Number(searchParams.get('rv')) || null} />
                 )}
 
 
