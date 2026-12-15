@@ -12,9 +12,9 @@
 -- disparou. Se o Stream estiver fora do ar, o vídeo cai no "Migrar acervo"
 -- como plano B, que continua existindo pra isso e pros que derem erro.
 --
--- ⚠️ ANTES DE RODAR: troque <SEGREDO> pelo MESMO valor do secret
---    DRIVE_WEBHOOK_SECRET que você já colou quando configurou o Drive. Não é
---    segredo novo, é o mesmo, reusado.
+-- (HISTÓRICO) Placeholder <SEGREDO>. Em produção o valor hoje vem do Supabase
+--    Vault: NÃO cole segredo em SQL versionado e NÃO rode esta migration de novo;
+--    veja docs/seguranca-segredo-cron.md e 2026121502_cron_segredo_no_vault.sql.
 --
 -- ⚠️ TAMBÉM: a função stream-ingest precisa estar redeployada com a ação
 --    'auto' antes de rodar isto (a IA cuida do deploy, SQL é só você).

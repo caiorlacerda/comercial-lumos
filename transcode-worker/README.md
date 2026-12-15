@@ -27,7 +27,9 @@ volume de um estúdio (cabe no tier gratuito do Cloud Run).
 ```bash
 openssl rand -hex 24
 ```
-Guarde esse valor — ele vai no `TRANSCODE_SECRET` (abaixo) e no `<SEGREDO>` da migration.
+Guarde esse valor — ele vai no `TRANSCODE_SECRET` (abaixo) e no `<SEGREDO>` da migration. Guarde fora do Git (nunca cole o valor em migration, README ou commit).
+
+> **Segredos do worker:** o `PULL_SECRET` do serviço `lumos-transcode` é o **mesmo valor** do `DRIVE_WEBHOOK_SECRET` das edge functions e do segredo `drive_webhook_secret` do Supabase Vault (é com ele que a URL temporária do Cloudflare Stream é assinada e validada). Se esse valor for rotacionado, o `PULL_SECRET` troca junto: veja `docs/seguranca-segredo-cron.md`.
 
 ## 2) Crie o arquivo de variáveis `env.yaml` (NÃO comitar)
 

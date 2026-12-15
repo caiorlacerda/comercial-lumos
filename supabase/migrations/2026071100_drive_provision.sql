@@ -25,8 +25,10 @@ CREATE POLICY "authenticated read drive log"
 
 -- 3) Webhook de banco via pg_net: todo INSERT em projects chama a edge
 --    function drive-provision, que cria as pastas no Drive (cliente+projeto).
---    ⚠️ TROQUE <SEGREDO> pelo MESMO valor do secret DRIVE_WEBHOOK_SECRET da
---       edge function (ex.: saída de `openssl rand -hex 24`).
+--    (HISTÓRICO) Esta migration nasceu com o placeholder <SEGREDO>. Em produção o
+--    valor hoje vem do Supabase Vault: NÃO cole segredo em SQL versionado e NÃO
+--    rode esta migration de novo; veja docs/seguranca-segredo-cron.md e
+--    2026121502_cron_segredo_no_vault.sql.
 --    Usa pg_net diretamente (o schema supabase_functions dos Database
 --    Webhooks do painel pode não existir no projeto).
 CREATE EXTENSION IF NOT EXISTS pg_net;
