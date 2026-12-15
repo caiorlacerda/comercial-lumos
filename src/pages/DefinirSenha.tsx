@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import PaginaPublica, { MONO, SERIF, ROTULO_PUBLICO, CAMPO_PUBLICO, BOTAO_AMARELO, CARTAO_VIDRO } from '@/components/publico/PaginaPublica';
 import { notify, getAdminUserIds } from '@/lib/notifications/notify';
 import { NOTIFICATION_EVENTS } from '@/lib/notifications/events';
+import { destinoAposDefinirSenha, limparMarca } from '@/lib/definirSenha';
 
 // Avisa os admins que a pessoa concluiu o cadastro. Roda em segundo plano e nunca
 // bloqueia a entrada — nesse ponto a sessão já é a do usuário recém-cadastrado, então
@@ -34,6 +35,17 @@ async function notifyAdminsNewSignup() {
   } catch (err) {
     console.error('Falha ao notificar admins do novo cadastro:', err);
   }
+}
+
+// Papel de quem acabou de definir a senha (só para decidir o destino). Qualquer falha cai na home, que já encaminha por papel.
+async function papelDeQuemEntrou(): Promise<string | null> {
+  try {
+    const { data: auth } = await supabase.auth.getUser();
+    const authId = auth?.user?.id;
+    if (!authId) return null;
+    const { data } = await supabase.from('app_users').select('role').eq('auth_user_id', authId).maybeSingle();
+    return (data as { role?: string } | null)?.role ?? null;
+  } catch { return null; }
 }
 
 export default function DefinirSenha() {
@@ -103,7 +115,9 @@ export default function DefinirSenha() {
     // Notifica os admins em segundo plano (não trava a entrada). Só no primeiro
     // acesso — redefinição de senha não é "fulano entrou na Lumos".
     if (!isReset) void notifyAdminsNewSignup();
-    navigate('/');
+    // Senha salva: o pedido de definir senha acaba aqui. Freela vai para o portal dele; o resto, para a home.
+    limparMarca();
+    navigate(destinoAposDefinirSenha(await papelDeQuemEntrou()), { replace: true });
   };
 
   return (

@@ -1,3 +1,5 @@
+// Primeiro de todos: guarda o pedido de definir senha (link de convite/recuperação) antes de o supabase-js limpar o hash da URL.
+import '@/lib/capturaDeConvite'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.tsx'
