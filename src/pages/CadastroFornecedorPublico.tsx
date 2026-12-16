@@ -3,8 +3,6 @@ import { Trash2, CheckCircle2, Send } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import PaginaPublica, { MONO, SERIF, ROTULO_PUBLICO, CAMPO_PUBLICO, BOTAO_AMARELO, BOTAO_CONTORNO, CARTAO_VIDRO_FORTE } from '@/components/publico/PaginaPublica';
 import { useToast } from '@/context/ToastContext';
-import { notify, getAdminUserIds } from '@/lib/notifications/notify';
-import { NOTIFICATION_EVENTS } from '@/lib/notifications/events';
 import ServicosDatalist from '@/components/common/ServicosDatalist';
 import CamposDadosCadastrais, { CADASTRO_VAZIO, type DadosCadastro } from '@/components/fornecedor/CamposDadosCadastrais';
 import PagamentoGuiado from '@/components/fornecedor/PagamentoGuiado';
@@ -150,16 +148,6 @@ export default function CadastroFornecedorPublico() {
 
         if (sError) throw sError;
       }
-
-      // Trigger notification FORNECEDOR_AUTOCADASTRO
-      const admins = await getAdminUserIds();
-      await notify({
-        userIds: admins,
-        event: NOTIFICATION_EVENTS.FORNECEDOR_AUTOCADASTRO,
-        title: 'Novo autocadastro de fornecedor',
-        body: `Fornecedor "${dados.nome}" preencheu o cadastro público.`,
-        link: '/producao/fornecedores'
-      });
 
       setSuccess(true);
       toast.success('Cadastro enviado com sucesso!');

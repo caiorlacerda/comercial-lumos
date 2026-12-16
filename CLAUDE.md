@@ -75,8 +75,9 @@ Notificações in-app são criadas por **dois caminhos**. Antes de adicionar uma
   - `projeto_encerrado` (UPDATE `projects.status` → `concluido`)
   - `orcamento_aprovado` (UPDATE `budgets.status` → `aprovado`)
   - `mencao_comentario` (menções `@nome`)
+  - `fornecedor_autocadastro` (INSERT em `fornecedores` com `origem='autocadastro'` e `status_cadastro='pendente'`; avisa admin e produção ativos)
 - **Cliente** via helper `notify()` (`src/lib/notifications/notify.ts`) — chamado nas páginas:
-  - `orcamento_criado`, `ordem_dia_publicada`, `pagamento_recebido`, `reembolso_pendente_aprovacao`, `fornecedor_autocadastro`, `novo_usuario_acesso`, `permissao_alterada`
+  - `orcamento_criado`, `ordem_dia_publicada`, `pagamento_recebido`, `reembolso_pendente_aprovacao`, `novo_usuario_acesso`, `permissao_alterada`
 
 **Regra:** eventos com trigger de banco **não** devem também chamar `notify()` no cliente (isso já causou notificação duplicada de orçamento aprovado — corrigido). Além disso, chamadas `notify()` em páginas públicas (contexto `anon`) falham por RLS — para esses casos, use trigger.
 
