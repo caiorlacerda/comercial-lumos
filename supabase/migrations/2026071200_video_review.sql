@@ -36,7 +36,9 @@ CREATE POLICY "authenticated update video versions"
   ON public.video_versions FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
 
 -- 3) Polling do dropzone via pg_cron (a cada 3 min chama a edge function drive-watch).
---    ⚠️ TROQUE <SEGREDO> pelo mesmo DRIVE_WEBHOOK_SECRET das funções de Drive.
+--    (HISTÓRICO) Placeholder <SEGREDO>. Em produção o valor hoje vem do Supabase Vault: NÃO cole segredo em SQL
+--    versionado e NÃO rode esta migration de novo (ela recria o cron com o placeholder); veja
+--    docs/seguranca-segredo-cron.md e 2026121502_cron_segredo_no_vault.sql.
 CREATE EXTENSION IF NOT EXISTS pg_cron;
 CREATE EXTENSION IF NOT EXISTS pg_net;
 

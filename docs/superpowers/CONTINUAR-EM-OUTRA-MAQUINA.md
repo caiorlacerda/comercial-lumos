@@ -70,7 +70,9 @@ Vale copiar a pasta inteira.
   "Migrar acervo" manual). O código já está mergeado e a edge function
   `stream-ingest` já foi redeployada, então só falta a migração em si. Antes
   de rodar, trocar `<SEGREDO>` pelo mesmo valor de `DRIVE_WEBHOOK_SECRET` que
-  já foi usado antes (não é segredo novo).
+  já foi usado antes (não é segredo novo). *(Histórico: hoje o valor vive no
+  Supabase Vault e nenhuma migration leva o segredo; ver
+  `docs/seguranca-segredo-cron.md`. Não rode essa migration de novo.)*
 - As specs e o plano, em `docs/superpowers/specs/` e `docs/superpowers/plans/`.
 - Os relatórios de cada agente, em `docs/superpowers/relatorios/`, incluindo a
   revisão da Ordem do Dia com os 26 achados, que é a lista de onde saem as
