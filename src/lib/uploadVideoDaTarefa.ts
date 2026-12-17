@@ -130,3 +130,16 @@ export function videoComMesmoNomeEmOutraTarefa<V extends { file_name: string; ta
   if (!base) return null;
   return videosDoProjeto.find(v => v.task_id !== taskId && nomeBase(v.file_name) === base) ?? null;
 }
+
+/**
+ * Envio SEM tarefa: se o nome-base já existe no projeto, o gatilho autolink empilha o arquivo como NOVA VERSÃO desse
+ * vídeo (e na tarefa dele, se tiver). Devolve esse vídeo para a tela avisar; nunca bloqueia nem renomeia.
+ */
+export function videoComMesmoNomeNoProjeto<V extends { file_name: string }>(nome: string, videosDoProjeto: V[]): V | null {
+  const base = nomeBase(nome);
+  if (!base) return null;
+  return videosDoProjeto.find(v => nomeBase(v.file_name) === base) ?? null;
+}
+
+export const AVISO_NOME_JA_EXISTE_NO_PROJETO =
+  'Já existe um vídeo com este nome no projeto: ele vai entrar como nova versão dele (e na tarefa dele, se tiver). Confira o nome.';

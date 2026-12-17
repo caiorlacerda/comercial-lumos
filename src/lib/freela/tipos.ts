@@ -100,6 +100,12 @@ export interface TarefaParaEnvio {
   motivo_bloqueio: MotivoDeBloqueio | null;
 }
 
+/** As flags do acesso do freela ao PROJETO INTEIRO (linha sem tarefa em freela_acessos). */
+export interface FlagsDoAcesso {
+  ver_videos: boolean;
+  ver_tarefas: boolean;
+}
+
 /** Cada chave só vem quando a permissão correspondente está ligada. */
 export interface DetalheDoProjeto {
   tarefas?: TarefaDoFreela[];

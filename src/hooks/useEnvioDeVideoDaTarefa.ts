@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useToast } from '@/context/ToastContext';
+import { AVISO_SEM_ACESSO_NO_PROJETO } from '@/lib/freela/regras';
 import {
   AVISO_SAIR_ENVIANDO, AVISO_SCAN_SEM_RESULTADO, AVISO_SEM_ACESSO_NA_TAREFA,
   avisoDeArquivoGrande, avisoDeIgnorados, motivoDeFalha, nomeSeguro, resumoDoEnvio, separarArquivos,
@@ -29,7 +30,8 @@ export interface ProgressoDoEnvio {
 
 interface Opcoes {
   projectId: string;
-  taskId: string;
+  /** Tarefa de destino. `null` = envio SEM tarefa, para o projeto (só o portal do freela; o servidor decide se pode). */
+  taskId: string | null;
   /** Tamanho máximo por arquivo (portal do freela). Acima disso o arquivo nem começa a subir. Sem valor: sem limite. */
   limiteDeBytes?: number;
   /** Roda quando o lote termina (com ou sem falhas): recarregue a lista de vídeos aqui. */
@@ -96,7 +98,7 @@ export function useEnvioDeVideoDaTarefa({ projectId, taskId, limiteDeBytes, onCo
         setProgresso({ nome, pct: 0, indice: i + 1, total: videos.length, fase: 'enviando' });
         const base = `${funcoes}/drive-upload`
           + `?project_id=${encodeURIComponent(projectId)}&file_name=${encodeURIComponent(nome)}`
-          + `&mime_type=${encodeURIComponent(mime)}&task_id=${encodeURIComponent(taskId)}`;
+          + `&mime_type=${encodeURIComponent(mime)}${taskId ? `&task_id=${encodeURIComponent(taskId)}` : ''}`;
         try {
           const r = await fetch(`${base}&mode=init&size=${file.size}`, {
             method: 'POST', headers: { Authorization: `Bearer ${token}`, apikey: anon },
@@ -141,9 +143,11 @@ export function useEnvioDeVideoDaTarefa({ projectId, taskId, limiteDeBytes, onCo
       setResultados(feitos);
 
       if (semAcesso) {
-        toast.error(AVISO_SEM_ACESSO_NA_TAREFA);
+        toast.error(taskId ? AVISO_SEM_ACESSO_NA_TAREFA : AVISO_SEM_ACESSO_NO_PROJETO);
       } else if (!feitos.some(f => !f.ok)) {
-        toast.success(`${certos} vídeo(s) enviado(s) ✓ Vinculando à tarefa…`);
+        toast.success(taskId
+          ? `${certos} vídeo(s) enviado(s) ✓ Vinculando à tarefa…`
+          : `${certos} vídeo(s) enviado(s) ✓ A equipe vai vincular à tarefa.`);
       } else if (certos) {
         toast.warning(resumoDoEnvio(feitos));
       } else {

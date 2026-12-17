@@ -275,8 +275,10 @@ test('exigirEquipeInterna continua barrando o freela (todas as outras funções)
 
 test('só drive-upload e review-scan usam a porta do freela; as demais continuam só equipe interna', () => {
   const usam = ['drive-upload', 'review-scan', 'drive-delete', 'drive-rename', 'drive-bruto', 'drive-os-upload', 'review-stream']
-    .filter(f => { try { return /exigirEquipeOuFreelaDaTarefa/.test(ler(`supabase/functions/${f}/index.ts`)); } catch { return false; } });
+    .filter(f => { try { return /exigirEquipeOuFreela(DaTarefa|ParaEnvio)/.test(ler(`supabase/functions/${f}/index.ts`)); } catch { return false; } });
   assert.deepEqual(usam, ['drive-upload', 'review-scan']);
+  // As duas passam pela porta do envio (com ou sem tarefa), que delega à da tarefa quando vem task_id.
+  for (const f of usam) assert.match(ler(`supabase/functions/${f}/index.ts`), /exigirEquipeOuFreelaParaEnvio\(req, db, CORS, \{/, f);
 });
 
 // ── drive-upload: validação do pedido do freela ─────────────────────────────────────────────────────
@@ -356,6 +358,13 @@ test('destinatários: admin, produção e membros do projeto; sem freela, sem in
 
 test('texto, link e dados do aviso do freela', () => {
   const a = montarAvisoDoVideoDoFreela({ arquivo: '03_Etica_H_V1.mp4', uploader: 'Maria Souza (freela)', projeto: 'Vitru', tarefa: '03 Ética', versionId: 'v1', projectId: UUID_P, taskId: UUID_T });
+  // Sem tarefa: o resto do texto, o link e os dados são os mesmos; só ganha o lembrete do vínculo no fim do corpo.
+  const sem = montarAvisoDoVideoDoFreela({ arquivo: '03_Etica_H_V1.mp4', uploader: 'Maria Souza (freela)', projeto: 'Vitru', tarefa: null, versionId: 'v2', projectId: UUID_P, taskId: null });
+  assert.equal(sem.body, '03_Etica_H_V1.mp4 de Maria Souza (freela) entrou em Vitru. · sem tarefa escolhida — confira o vínculo na Revisão de Vídeos');
+  assert.equal(sem.link, `/producao/projetos?projectId=${UUID_P}`);
+  assert.deepEqual(sem.data, { video_version_id: 'v2', project_id: UUID_P, task_id: null });
+  assert.equal(sem.title, a.title);
+  assert.doesNotMatch(a.body, /sem tarefa escolhida/);
   assert.equal(a.event_type, 'video_freela');
   assert.equal(a.category, 'producao');
   assert.equal(a.priority, 'normal');
@@ -487,6 +496,6 @@ test('scan: só avisa "deve aparecer em até 3 minutos" quando o vídeo ainda n�
   assert.match(hook, /arquivos: feitos\.filter/);
   // review-scan consulta só a tarefa do freela, no banco, e só quando found = 0.
   const rs = ler('supabase/functions/review-scan/index.ts');
-  assert.match(rs, /\.eq\('task_id', \(daTarefa\.tarefa as \{ id: string \}\)\.id\)/);
+  assert.match(rs, /consulta\.eq\('task_id', daTarefa\.tarefa\.id\)/);
   assert.match(rs, /Number\(bruto\?\.found \?\? 0\) === 0/);
 });

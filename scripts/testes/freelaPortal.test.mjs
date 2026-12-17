@@ -60,7 +60,7 @@ test('só a camada de dados usa o cliente do Supabase, e só com RPCs freela_*',
   assert.equal((api.match(/supabase\.rpc\s*\(/g) ?? []).length, 1, 'toda RPC passa por chamar()');
   const nomes = [...api.matchAll(/chamar<[^(]*>\(\s*'([^']+)'/g)].map(m => m[1]).sort();
   assert.deepEqual(nomes, [
-    'freela_add_comment', 'freela_get_review', 'freela_marcar_resolvido', 'freela_meus_projetos', 'freela_projeto_detalhe',
+    'freela_acesso_para', 'freela_add_comment', 'freela_get_review', 'freela_marcar_resolvido', 'freela_meus_projetos', 'freela_projeto_detalhe',
     'freela_resolver_link_revisao', 'freela_resolver_tarefa', 'freela_tarefas_para_envio',
   ]);
 });

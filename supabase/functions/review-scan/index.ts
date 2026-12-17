@@ -4,7 +4,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
-import { exigirEquipeOuFreelaDaTarefa } from '../_shared/equipeInterna.ts'
+import { exigirEquipeOuFreelaParaEnvio } from '../_shared/equipeInterna.ts'
 import { desdeDoPedidoDeScan, nomesDoPedidoDeScan, respostaDoScanParaFreela } from '../_shared/envioFreela.mjs'
 
 const DRIVE_WATCH_URL = `${Deno.env.get('SUPABASE_URL') ?? ''}/functions/v1/drive-watch`
@@ -33,13 +33,14 @@ const CORS = {
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
-  // O corpo vem antes da porta: o freela é identificado pela tarefa (task_id), a equipe pelo login.
+  // O corpo vem antes da porta: o freela é identificado pela tarefa (task_id) ou, sem tarefa, pelo projeto.
   let corpo: any = {}
   try { corpo = (await req.json()) ?? {} } catch (_) {}
 
-  // FREELA: só o scan do projeto DA TAREFA dele. O project_id do corpo é ignorado, e nada de faxina
-  // (dedupe) nem de scan global. A permissão na tarefa é do banco (freela_envio_permitido).
-  const daTarefa = await exigirEquipeOuFreelaDaTarefa(req, db, CORS, corpo?.task_id)
+  // FREELA: só o scan do projeto DA TAREFA dele (ou, sem tarefa, do projeto em que a porta validou o acesso inteiro).
+  // Dentro do bloco só vale o projeto que a porta devolveu; nada de faxina (dedupe) nem de scan global.
+  // A permissão na tarefa é do banco (freela_envio_permitido).
+  const daTarefa = await exigirEquipeOuFreelaParaEnvio(req, db, CORS, { taskId: corpo?.task_id, projectId: corpo?.project_id })
   if (daTarefa instanceof Response) return daTarefa
   if (daTarefa.ehFreela) {
     if (corpo?.action != null && corpo.action !== 'scan') {
@@ -52,13 +53,17 @@ serve(async (req) => {
     })
     const bruto = await resFreela.json().catch(() => ({}))
     // O drive-watch (cron) pode ter registrado o vídeo antes deste scan; aí found = 0 mesmo com o vídeo já na tarefa.
-    // Conta, só NESTA tarefa e desde o início do envio, quantos dos nomes enviados já estão registrados.
+    // Conta, só NESTA tarefa (ou, sem tarefa, neste projeto) e desde o início do envio, quantos dos nomes enviados já
+    // estão registrados. Sem tarefa NÃO exige task_id nulo: o gatilho autolink pode ter vinculado o vídeo a uma tarefa.
     let jaRegistrados = 0
     const nomes = nomesDoPedidoDeScan(corpo?.arquivos)
     const desde = desdeDoPedidoDeScan(corpo?.desde)
     if (nomes.length && desde && Number(bruto?.found ?? 0) === 0) {
-      const { data: reg } = await db.from('video_versions').select('file_name')
-        .eq('task_id', (daTarefa.tarefa as { id: string }).id).in('file_name', nomes).gte('created_at', desde)
+      let consulta = db.from('video_versions').select('file_name')
+      consulta = daTarefa.tarefa
+        ? consulta.eq('task_id', daTarefa.tarefa.id)
+        : consulta.eq('project_id', daTarefa.projectId)
+      const { data: reg } = await consulta.in('file_name', nomes).gte('created_at', desde)
       jaRegistrados = new Set((reg ?? []).map((r: { file_name: string }) => r.file_name)).size
     }
     // Sem a lista crua de problemas (pasta, ids, mensagem do Drive): o freela recebe um aviso genérico.

@@ -2,7 +2,8 @@
 // Quem usa: drive-upload, review-scan e drive-watch.
 //
 // A regra de PERMISSÃO (quem pode enviar em qual tarefa) mora no banco: freela_envio_permitido().
-// Aqui ficam só a validação do pedido, as propriedades que viajam no arquivo do Drive e o aviso.
+// Exceção: o envio SEM tarefa (projeto inteiro) é decidido aqui, em podeEnviarSemTarefa().
+// Aqui ficam também a validação do pedido, as propriedades que viajam no arquivo do Drive e o aviso.
 
 const EXTENSAO_DE_VIDEO = /\.(mp4|mov|m4v|webm|mkv)$/i
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -38,6 +39,29 @@ export function urlDeUploadDoGoogleEhValida(valor) {
 }
 
 export const ehUuid = (v) => typeof v === 'string' && UUID.test(v)
+
+/**
+ * Envio de vídeo SEM tarefa (para o projeto). Espelha freela_envio_permitido (migration 2026121500) para o caso
+ * "acesso ao PROJETO INTEIRO, sem tarefa": o que o banco confere por tarefa vira conferência do projeto.
+ * Decide só em cima dos objetos já lidos (quem chama os busca com o service role) e FECHA POR PADRÃO:
+ *   perfil   { status, role }                       ativo e freela
+ *   projeto  { status, drive_folder_id } | null     ativo e com pasta no Drive
+ *   acesso   { task_id, ativo, valido_ate, ver_videos, ver_tarefas } | null
+ *            linha de projeto inteiro (task_id nulo), ativa, não vencida, com vídeos E tarefas liberados.
+ * Acesso só por tarefa (task_id preenchido) NUNCA vale aqui.
+ */
+export function podeEnviarSemTarefa({ perfil, projeto, acesso, agora = Date.now() } = {}) {
+  if (!perfil || perfil.status !== 'ativo' || perfil.role !== 'freela') return false
+  if (!projeto || projeto.status !== 'ativo' || !projeto.drive_folder_id) return false
+  if (!acesso || acesso.task_id != null) return false
+  if (acesso.ativo !== true) return false
+  if (acesso.valido_ate != null) {
+    const vence = Date.parse(acesso.valido_ate)
+    // Data ilegível conta como vencida (fecha por padrão).
+    if (!Number.isFinite(vence) || vence <= agora) return false
+  }
+  return acesso.ver_videos === true && acesso.ver_tarefas === true
+}
 
 /** O que o freela pode pedir ao drive-upload: abrir a sessão (init) e conferir se chegou inteiro (probe). */
 export const MODOS_DO_FREELA = ['init', 'probe']
@@ -149,7 +173,7 @@ export function montarAvisoDoVideoDoFreela({ arquivo, uploader, projeto, tarefa,
     category: 'producao',
     priority: 'normal',
     title: 'Freela enviou um vídeo 📤',
-    body: `${arquivo || 'Um vídeo'} de ${uploader || 'um freela'} entrou em ${projeto || 'um projeto'}${tarefa ? ` · ${tarefa}` : ''}.`,
+    body: `${arquivo || 'Um vídeo'} de ${uploader || 'um freela'} entrou em ${projeto || 'um projeto'}${tarefa ? ` · ${tarefa}` : ''}.${taskId ? '' : ' · sem tarefa escolhida — confira o vínculo na Revisão de Vídeos'}`,
     link: `/producao/projetos?projectId=${projectId}${taskId ? `&taskId=${taskId}` : ''}`,
     data: { video_version_id: versionId, project_id: projectId, task_id: taskId },
   }

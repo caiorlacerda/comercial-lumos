@@ -4,11 +4,14 @@
 // cliente que entra no portal por link no e-mail. Aqui conferimos o cadastro: passa quem está ativo
 // em app_users e não é freela.
 //
-// Exceção controlada: o FREELA pode enviar vídeo para a tarefa dele (exigirEquipeOuFreelaDaTarefa, usada só
-// por drive-upload e review-scan). A regra de quem pode enviar em qual tarefa é do banco
-// (freela_envio_permitido); aqui só se pergunta a ela.
+// Exceção controlada: o FREELA pode enviar vídeo (exigirEquipeOuFreelaParaEnvio, usada só por drive-upload e
+// review-scan). Dois casos:
+//   - para a tarefa dele (exigirEquipeOuFreelaDaTarefa): a regra de quem pode enviar em qual tarefa é do banco
+//     (freela_envio_permitido); aqui só se pergunta a ela;
+//   - para o PROJETO INTEIRO, sem tarefa: quem tem acesso ao projeto inteiro (com vídeos e tarefas) envia sem escolher
+//     tarefa; a regra é podeEnviarSemTarefa (envioFreela.mjs), aplicada aqui sobre o que o service role leu.
 
-import { ehUuid } from './envioFreela.mjs'
+import { ehUuid, podeEnviarSemTarefa } from './envioFreela.mjs'
 
 export type PerfilInterno = {
   id: string
@@ -57,6 +60,8 @@ export type QuemEnvia = {
   /** Para freela: o projeto da tarefa, lido do BANCO (nunca o que o navegador mandou). Para a equipe: null. */
   projectId: string | null
   tarefa: { id: string; titulo: string | null; project_id: string } | null
+  /** Freela que enviou para o projeto inteiro, sem tarefa (projectId já validado; tarefa = null). */
+  semTarefa?: boolean
 }
 
 /**
@@ -101,4 +106,58 @@ export async function exigirEquipeOuFreelaDaTarefa(
   const { data: tarefa } = await db.from('project_tasks').select('id, titulo, project_id').eq('id', taskId).maybeSingle()
   if (!tarefa) return responder('sem_permissao', 403)
   return { perfil, ehFreela: true, projectId: tarefa.project_id, tarefa }
+}
+
+/**
+ * Porta do ENVIO de vídeo (drive-upload e review-scan).
+ *   - com taskId: idêntica a exigirEquipeOuFreelaDaTarefa (sem fallback: freela que manda tarefa que não é dele
+ *     toma 403 mesmo tendo acesso ao projeto inteiro);
+ *   - sem taskId: equipe interna passa; freela só passa com projeto ativo e com pasta, e com acesso ao PROJETO
+ *     INTEIRO (ativo, não vencido, vídeos e tarefas liberados). Qualquer erro de consulta nega.
+ *   401 { error: 'nao_autenticado' }  sem login válido
+ *   403 { error: 'sem_permissao' }    inativo, sem cadastro, ou freela sem permissão
+ */
+export async function exigirEquipeOuFreelaParaEnvio(
+  req: Request,
+  // deno-lint-ignore no-explicit-any
+  db: any,
+  cors: Record<string, string>,
+  { taskId, projectId }: { taskId?: string | null; projectId?: string | null },
+): Promise<QuemEnvia | Response> {
+  if (taskId) return exigirEquipeOuFreelaDaTarefa(req, db, cors, taskId)
+
+  const responder = (error: string, status: number) =>
+    new Response(JSON.stringify({ error }), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
+
+  const jwt = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim()
+  if (!jwt) return responder('nao_autenticado', 401)
+
+  const { data: auth, error: erroLogin } = await db.auth.getUser(jwt)
+  if (erroLogin || !auth?.user) return responder('nao_autenticado', 401)
+
+  const { data: perfil } = await db.from('app_users')
+    .select('id, role, status, custom_permissions, full_name, fornecedor_id')
+    .eq('auth_user_id', auth.user.id)
+    .maybeSingle()
+  if (!perfil || perfil.status !== 'ativo') return responder('sem_permissao', 403)
+
+  if (perfil.role !== 'freela') return { perfil, ehFreela: false, projectId: null, tarefa: null }
+
+  if (!projectId || !ehUuid(projectId)) return responder('sem_permissao', 403)
+  try {
+    const { data: projeto, error: erroProjeto } = await db.from('projects')
+      .select('status, drive_folder_id').eq('id', projectId).maybeSingle()
+    if (erroProjeto) throw erroProjeto
+    // Só a linha de PROJETO INTEIRO (task_id nulo): o acesso por tarefa não vale para enviar sem tarefa.
+    const { data: acesso, error: erroAcesso } = await db.from('freela_acessos')
+      .select('task_id, ativo, valido_ate, ver_videos, ver_tarefas')
+      .eq('app_user_id', perfil.id).eq('project_id', projectId).is('task_id', null)
+      .maybeSingle()
+    if (erroAcesso) throw erroAcesso
+    if (!podeEnviarSemTarefa({ perfil, projeto, acesso })) return responder('sem_permissao', 403)
+  } catch (e) {
+    console.error('envio sem tarefa: consulta falhou:', (e as { message?: string })?.message ?? e)
+    return responder('sem_permissao', 403)
+  }
+  return { perfil, ehFreela: true, projectId, tarefa: null, semTarefa: true }
 }
