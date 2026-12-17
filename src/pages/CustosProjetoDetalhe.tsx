@@ -17,6 +17,7 @@ import Modal from '@/components/common/Modal';
 import { useToast } from '@/context/ToastContext';
 import { MobileCardList, MobileCard, MobileCardEmpty } from '@/components/ui/MobileCards';
 import { TITULO_LABEL, LABEL_ATRASO } from '@/lib/statusRecebimento';
+import { icpLabel, ICP_OPTIONS } from '@/lib/icp';
 
 const CurrencyInput = ({ value, onChange, className, disabled }: any) => {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1525,7 +1526,7 @@ export default function CustosProjetoDetalhe() {
                   <div className="space-y-2">
                     <label className="text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">ICP</label>
                     <Select className="input-lumos w-full" value={financeForm.icp} onChange={v => setFinanceForm({ ...financeForm, icp: v })} placeholder="Selecione"
-                      options={[{ value: '', label: 'Selecione' }, { value: 'icp_1', label: 'ICP 1' }, { value: 'icp_2', label: 'ICP 2' }]} />
+                      options={[{ value: '', label: 'Selecione' }, ...ICP_OPTIONS]} />
                   </div>
 
                   <div className="space-y-2">
@@ -1586,7 +1587,7 @@ export default function CustosProjetoDetalhe() {
                     <div>
                       <p className="text-[10px] font-bold text-lumos-text-secondary uppercase tracking-wider mb-0.5">ICP</p>
                       <p className="font-bold text-lumos-text-primary">
-                        {projectFinanceiro.icp ? projectFinanceiro.icp.toUpperCase().replace('_', ' ') : '—'}
+                        {icpLabel(projectFinanceiro.icp)}
                       </p>
                     </div>
                     <div>

@@ -37,6 +37,7 @@ import {
   Pie
 } from 'recharts';
 import { dataDoProjeto } from '@/lib/periodoFinanceiro';
+import { icpLabel, ICP_OPTIONS } from '@/lib/icp';
 
 interface ProjetoRentabilidade {
   id: string;
@@ -236,7 +237,7 @@ export default function FinanceiroRelatorios() {
         name = item.tipo_servico?.nome || 'Sem Serviço';
       } else if (activeTab === 'icp') {
         key = item.icp || 'unmapped';
-        name = item.icp === 'icp_1' ? 'ICP 1 (Principal)' : item.icp === 'icp_2' ? 'ICP 2 (Secundário)' : 'Sem Classificação';
+        name = item.icp ? icpLabel(item.icp) : 'Sem Classificação';
       } else {
         return; // 'projetos' does not group
       }
@@ -383,7 +384,7 @@ export default function FinanceiroRelatorios() {
           <div className="space-y-1.5">
             <label className="text-[10px] font-bold text-lumos-text-secondary uppercase tracking-wider block">ICP</label>
             <Select className="input-lumos w-full h-9 text-xs" value={selectedICP} onChange={setSelectedICP}
-              options={[{ value: '', label: 'Todos' }, { value: 'icp_1', label: 'ICP 1 (Principal)' }, { value: 'icp_2', label: 'ICP 2 (Secundário)' }]} />
+              options={[{ value: '', label: 'Todos' }, ...ICP_OPTIONS]} />
           </div>
 
           {/* Status NF */}
@@ -590,7 +591,7 @@ export default function FinanceiroRelatorios() {
                             </span>
                             {proj.icp && (
                               <span className="inline-block text-[9px] bg-lumos-yellow/10 text-lumos-yellow px-2 py-0.5 rounded uppercase font-bold">
-                                {proj.icp === 'icp_1' ? 'ICP 1' : 'ICP 2'}
+                                {icpLabel(proj.icp)}
                               </span>
                             )}
                           </td>
@@ -671,7 +672,7 @@ export default function FinanceiroRelatorios() {
                 <div className="space-y-4">
                   {/* ICP 1 */}
                   <div className="p-4 bg-lumos-yellow/5 border border-lumos-yellow/20 rounded-lumos">
-                    <p className="text-[10px] font-black text-lumos-yellow uppercase tracking-widest">ICP 1 (Principal)</p>
+                    <p className="text-[10px] font-black text-lumos-yellow uppercase tracking-widest">Parceiro</p>
                     <div className="grid grid-cols-2 gap-4 mt-3">
                       <div>
                         <p className="text-[9px] text-lumos-text-secondary uppercase font-bold">Lucro Líquido</p>
@@ -686,7 +687,7 @@ export default function FinanceiroRelatorios() {
 
                   {/* ICP 2 */}
                   <div className="p-4 bg-blue-500/5 border border-blue-500/20 rounded-lumos">
-                    <p className="text-[10px] font-black text-blue-400 uppercase tracking-widest">ICP 2 (Secundário)</p>
+                    <p className="text-[10px] font-black text-blue-400 uppercase tracking-widest">360</p>
                     <div className="grid grid-cols-2 gap-4 mt-3">
                       <div>
                         <p className="text-[9px] text-lumos-text-secondary uppercase font-bold">Lucro Líquido</p>
