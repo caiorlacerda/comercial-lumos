@@ -18,6 +18,9 @@ import { useViewPrefs } from '@/hooks/useViewPrefs';
 import { notify, getAdminUserIds } from '@/lib/notifications/notify';
 import { NOTIFICATION_EVENTS } from '@/lib/notifications/events';
 import { TITULO_LABEL, LABEL_ATRASO, dataRecebimentoExibida } from '@/lib/statusRecebimento';
+import { BadgesConciliacao, ordemDoResumo, TEXTO_AJUDA_CONCILIACAO } from '@/components/financeiro/ConciliacaoUi';
+import { AVISO_CONCILIACAO_INDISPONIVEL, carregarResumoDosProjetos } from '@/lib/conciliacao';
+import type { ResumoDoProjeto } from '@/lib/conciliacaoCore';
 
 const CurrencyInput = ({ value, onChange, className }: any) => {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -97,6 +100,9 @@ const COLUNAS: Coluna[] = [
         className={clsx(p.vencido ? 'text-red-500' : p.status_titulo === 'pagamento_recebido' ? 'text-green-500' : 'text-lumos-text-primary')}
       >{fmtDia(p.data_recebimento_exibida)}</span>
     ) },
+  // Conciliação com o extrato (só admin; fora do padrão). Os dados vêm da vw_conciliacao_projeto, numa consulta só.
+  { key: 'conciliacao', label: 'Conciliação', sort: 'conc_ordem',
+    render: p => <BadgesConciliacao resumo={p.conc} estado={p.conc_estado} /> },
 ];
 
 const COLUNAS_PADRAO = ['vendido', 'custos', 'saldo', 'lucro', 'margem'];
@@ -153,6 +159,11 @@ export default function CustosProjeto() {
     'custos_projeto', { colunas: COLUNAS_PADRAO }
   );
   const colunasVisiveis = COLUNAS.filter(c => (viewPrefs.colunas || COLUNAS_PADRAO).includes(c.key));
+  // Conciliação: só consulta quando a coluna está ligada E a pessoa é admin (para os demais a RLS devolveria vazio e tudo
+  // pareceria "sem extrato"); roda depois da lista, sem atrasar a carga dela.
+  const querConciliacao = isAdmin && (viewPrefs.colunas || COLUNAS_PADRAO).includes('conciliacao');
+  const [concMapa, setConcMapa] = useState<Map<string, ResumoDoProjeto> | null>(null);
+  const [concEstado, setConcEstado] = useState<'carregando' | 'pronta' | 'indisponivel'>('carregando');
   const toggleColuna = async (key: string) => {
     const atuais = viewPrefs.colunas || COLUNAS_PADRAO;
     const novas = atuais.includes(key) ? atuais.filter((k: string) => k !== key) : [...atuais, key];
@@ -192,6 +203,22 @@ export default function CustosProjeto() {
   // Tempo real: custos/projetos alterados por outros usuários aparecem sem spinner
   // (vw_rentabilidade é uma view — assinamos as tabelas base)
   useRealtimeRefetch(['projetos_financeiro', 'project_costs', 'projects'], () => fetchProjects(true));
+
+  useEffect(() => {
+    if (!querConciliacao || loading) return;
+    let vivo = true;
+    carregarResumoDosProjetos().then(({ data, error }) => {
+      if (!vivo) return;
+      if (error || !data) {
+        setConcMapa(null);
+        setConcEstado('indisponivel'); // sem a migration: a coluna fica em "—" e aparece o aviso
+        return;
+      }
+      setConcMapa(data);
+      setConcEstado('pronta');
+    });
+    return () => { vivo = false; };
+  }, [querConciliacao, loading, projects]);
 
   async function fetchClients() {
     const { data } = await supabase.from('clients').select('id, name').order('name');
@@ -425,7 +452,13 @@ export default function CustosProjeto() {
     setEncerrando(p);
   };
 
-  const filtered = projects.filter(p => {
+  // Com a coluna Conciliação ligada, cada projeto leva o resumo dele (e a ordem para classificar a coluna).
+  const projetosVista = React.useMemo(() => !querConciliacao ? projects : projects.map(p => {
+    const conc = concMapa?.get(p.project_id) ?? null;
+    return { ...p, conc, conc_estado: concEstado, conc_ordem: ordemDoResumo(conc) };
+  }), [projects, querConciliacao, concMapa, concEstado]);
+
+  const filtered = projetosVista.filter(p => {
     const term = searchTerm.toLowerCase();
     const matchSearch =
       !term ||
@@ -958,6 +991,11 @@ export default function CustosProjeto() {
               Limpar filtros e ordenação
             </button>
           </div>
+        )}
+        {querConciliacao && view === 'list' && (
+          <p className="text-[11px] text-lumos-text-secondary">
+            {concEstado === 'indisponivel' ? AVISO_CONCILIACAO_INDISPONIVEL : TEXTO_AJUDA_CONCILIACAO}
+          </p>
         )}
       </div>
 

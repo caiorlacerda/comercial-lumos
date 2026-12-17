@@ -18,6 +18,8 @@ import { useToast } from '@/context/ToastContext';
 import { MobileCardList, MobileCard, MobileCardEmpty } from '@/components/ui/MobileCards';
 import { TITULO_LABEL, LABEL_ATRASO } from '@/lib/statusRecebimento';
 import { icpLabel, ICP_OPTIONS } from '@/lib/icp';
+import { CartaoConciliacao, ChipSituacaoItem } from '@/components/financeiro/ConciliacaoUi';
+import { useConciliacaoDoProjeto } from '@/hooks/useConciliacaoDoProjeto';
 
 const CurrencyInput = ({ value, onChange, className, disabled }: any) => {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -46,6 +48,8 @@ export default function CustosProjetoDetalhe() {
   const [encerrandoProj, setEncerrandoProj] = useState(false);
   const [parcelando, setParcelando] = useState(false);
   const [costs, setCosts] = useState<any[]>([]);
+  // Conciliação com o extrato: só admin consulta (para os demais a RLS devolveria vazio e tudo pareceria "sem extrato").
+  const conciliacao = useConciliacaoDoProjeto(id, profile?.role === 'admin', costs);
   const [appUsers, setAppUsers] = useState<any[]>([]);
   const [clients, setClients] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -231,12 +235,15 @@ export default function CustosProjetoDetalhe() {
         </div>
         <div className="flex items-center justify-between gap-2 mt-2" onClick={e => e.stopPropagation()}>
           {paid ? (
-            <button
-              onClick={() => handleTogglePaid(c.id, false)}
-              className="inline-flex items-center text-[9px] font-black text-green-500 uppercase bg-green-500/10 border border-green-500/20 px-2.5 py-1 rounded-full"
-            >
-              Pago · desfazer
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => handleTogglePaid(c.id, false)}
+                className="inline-flex items-center text-[9px] font-black text-green-500 uppercase bg-green-500/10 border border-green-500/20 px-2.5 py-1 rounded-full"
+              >
+                Pago · desfazer
+              </button>
+              {conciliacao.estado === 'pronta' && <ChipSituacaoItem item={conciliacao.custos.get(c.id)} />}
+            </div>
           ) : (
             <button
               onClick={() => handleTogglePaid(c.id, true)}
@@ -1188,6 +1195,7 @@ export default function CustosProjetoDetalhe() {
                               <span className="inline-flex items-center text-[9px] font-black text-green-500 uppercase bg-green-500/10 border border-green-500/20 px-2.5 py-0.5 rounded-full">
                                 Pago
                               </span>
+                              {conciliacao.estado === 'pronta' && <ChipSituacaoItem item={conciliacao.custos.get(c.id)} />}
                               {c.paid_at && (
                                 <span className="text-[8px] text-lumos-text-secondary font-bold tracking-wide mt-0.5">
                                   {new Date(c.paid_at).toLocaleDateString('pt-BR')}
@@ -1364,6 +1372,7 @@ export default function CustosProjetoDetalhe() {
                               <span className="inline-flex items-center text-[9px] font-black text-green-500 uppercase bg-green-500/10 border border-green-500/20 px-2.5 py-0.5 rounded-full">
                                 Pago
                               </span>
+                              {conciliacao.estado === 'pronta' && <ChipSituacaoItem item={conciliacao.custos.get(c.id)} />}
                               {c.paid_at && (
                                 <span className="text-[8px] text-lumos-text-secondary font-bold tracking-wide mt-0.5">
                                   {new Date(c.paid_at).toLocaleDateString('pt-BR')}
@@ -1749,6 +1758,7 @@ export default function CustosProjetoDetalhe() {
                 </div>
               )}
             </div>
+            <CartaoConciliacao dados={conciliacao} />
           </div>
         )}
       </div>
