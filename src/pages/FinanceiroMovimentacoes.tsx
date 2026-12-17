@@ -13,6 +13,7 @@ import Modal from '@/components/common/Modal';
 import Select from '@/components/ui/Select';
 import { MobileCardList, MobileCard } from '@/components/ui/MobileCards';
 import { PERIODO_LABELS, intervaloDoPreset, type PeriodoPreset } from '@/lib/periodos';
+import { buscarMovimentacoes } from '@/lib/movimentacoesConsulta';
 import { parseCsvExtrato, parsePdfExtrato, type ResultadoExtrato } from '@/lib/extrato';
 import { CATEGORIAS_MOV, ICP_OPTIONS, icpLabel, type Icp } from '@/lib/icp';
 import { erroDeColunaIcp, montarMapaDeProjetos, patchDeVinculo, type DadosDoProjeto } from '@/lib/movimentacaoHeranca';
@@ -102,16 +103,14 @@ export default function FinanceiroMovimentacoes() {
   };
 
   const load = useCallback(async () => {
-    const consultar = (comIcp: boolean) => {
-      let q = supabase.from('bank_transactions')
-        .select(`id, data, descricao, tipo, identificacao, valor, categoria, ${comIcp ? 'icp, ' : ''}project_id, origem, projeto:projects(name)`)
-        .order('data', { ascending: false })
-        .order('created_at', { ascending: false })
-        .limit(1500);
-      if (intervalo.inicio) q = q.gte('data', intervalo.inicio);
-      if (intervalo.fim) q = q.lte('data', intervalo.fim);
-      return q;
-    };
+    // Pagina de 1000 em 1000 (o PostgREST corta em 1000 por requisição, mesmo com .limit maior).
+    // A ordem termina no id para a paginação ser estável; no resto, a mesma de antes (data e cadastro, mais novos primeiro).
+    const consultar = (comIcp: boolean) => buscarMovimentacoes<Movimentacao>({
+      inicio: intervalo.inicio,
+      fim: intervalo.fim,
+      campos: `id, data, descricao, tipo, identificacao, valor, categoria, ${comIcp ? 'icp, ' : ''}project_id, origem, projeto:projects(name)`,
+      ordem: [{ coluna: 'data', asc: false }, { coluna: 'created_at', asc: false }, { coluna: 'id', asc: false }],
+    });
     let comIcp = icpDisponivelRef.current;
     let { data, error } = await consultar(comIcp);
     if (error && comIcp && erroDeColunaIcp(error)) {
@@ -123,7 +122,7 @@ export default function FinanceiroMovimentacoes() {
     if (error) { setIndisponivel(true); setLoading(false); return; }
     setIndisponivel(false);
     setIcpDisponivel(comIcp);
-    setMovs(((data as unknown as Movimentacao[]) || []).map(m => ({ ...m, icp: m.icp ?? null })));
+    setMovs((data || []).map(m => ({ ...m, icp: m.icp ?? null })));
     setLoading(false);
   }, [intervalo.inicio, intervalo.fim]);
   useEffect(() => { load(); }, [load]);
@@ -311,12 +310,12 @@ export default function FinanceiroMovimentacoes() {
       categoria: editando.categoria || null,
       ...(icpDisponivel ? { icp: editando.icp || null } : {}),
       project_id: editando.project_id || null,
-      origem: 'manual',
-      created_by: profile?.id || null,
     };
+    // Editar não muda a origem nem quem criou: uma linha importada do extrato continua 'extrato'.
+    // Só o lançamento NOVO nasce como 'manual', com o autor.
     const { error } = editando.id
       ? await supabase.from('bank_transactions').update(payload).eq('id', editando.id)
-      : await supabase.from('bank_transactions').insert(payload);
+      : await supabase.from('bank_transactions').insert({ ...payload, origem: 'manual', created_by: profile?.id || null });
     if (error) { toast.error(`Erro ao salvar: ${error.message}`); return; }
     setEditando(null);
     toast.success('Lançamento salvo ✓');

@@ -1,281 +1,236 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBarraDeCarregamento } from '@/lib/progressoDeCarregamento';
 import { EsqueletoItens } from '@/components/ui/Esqueleto';
-import { ChevronRight, Lightbulb, Loader2, Pencil, Target, TrendingUp, X } from 'lucide-react';
-import { clsx } from 'clsx';
-import {
-  CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
-} from 'recharts';
+import { AlertTriangle, Info, Loader2, Save } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
-import Modal from '@/components/common/Modal';
+import Select from '@/components/ui/Select';
+import { hojeLocalISO } from '@/lib/dataSemHora';
+import {
+  HORIZONTES, INDICADORES, INDICADOR_LABEL, gradeVazia, gradeParaLinhas, janelaDoHorizonte, listarReferencias,
+  margemEsperada, montarGrade, primeiroDiaDoMes, referenciaAnterior, rotuloMes, ehTabelaInexistente,
+  type Grade, type Horizonte, type Indicador, type LinhaMeta,
+} from '@/lib/metasHorizonte';
 
 /**
- * METAS — no modelo do benchmark: cards de meta, e a Meta de Lucro por Mês
- * abre o gráfico Meta vs Previsto vs Realizado do ano.
- * · Meta: o valor que você define mês a mês.
- * · Previsto: o que está agendado (a receber menos a pagar por vencimento).
- * · Realizado: o resultado de caixa das Movimentações (extrato importado).
+ * METAS — quadro independente (reforma do Financeiro: "Meta > nenhum").
+ * Não lê Movimentações, Contas nem Projetos: é a expectativa da Lumos para os próximos 3, 6 e 12 meses em três
+ * indicadores (nº de projetos, faturamento e lucro), digitada à mão e guardada em metas_horizonte.
  */
 
-const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const brl = (v: number) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }).format(v);
 
+// Campo de moeda em reais: digita só números e a máscara cuida das casas (mesmo padrão de Contas).
+function CampoMoeda({ value, onChange, disabled }: { value: number; onChange: (v: number) => void; disabled?: boolean }) {
+  const formatado = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
+  return (
+    <input
+      type="text" inputMode="numeric" disabled={disabled}
+      className="input-lumos w-full h-10 text-right font-bold disabled:opacity-50"
+      value={formatado}
+      onChange={e => {
+        const digitos = e.target.value.replace(/\D/g, '');
+        onChange(digitos ? parseInt(digitos, 10) / 100 : 0);
+      }}
+    />
+  );
+}
+
 export default function FinanceiroMetas() {
-  const [aberta, setAberta] = useState(false);
+  const toast = useToast();
+  // O objeto do toast muda a cada render do provider; a ref evita refazer a consulta quando um aviso aparece.
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const { profile } = useAuth();
+  const hoje = hojeLocalISO();
+  const [loading, setLoading] = useState(true);
+  useBarraDeCarregamento(loading);
+  const [indisponivel, setIndisponivel] = useState(false);
+  const [linhas, setLinhas] = useState<LinhaMeta[]>([]);
+  const [referencia, setReferencia] = useState(primeiroDiaDoMes(hoje));
+  const [grade, setGrade] = useState<Grade>(gradeVazia());
+  const [copiadoDe, setCopiadoDe] = useState<string | null>(null);
+  const [sujo, setSujo] = useState(false);
+  const [salvando, setSalvando] = useState(false);
+
+  const load = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('metas_horizonte')
+      .select('referencia, horizonte_meses, indicador, valor');
+    if (error) {
+      if (ehTabelaInexistente(error)) {
+        // Migration 2026121700 ainda não aplicada neste ambiente: quadro vazio e desabilitado, com aviso.
+        console.warn('[Metas] metas_horizonte ainda não existe neste ambiente (migration 2026121700 pendente).');
+        setIndisponivel(true);
+        setLinhas([]);
+      } else {
+        console.error('[Metas] erro ao carregar metas_horizonte:', error.message);
+        toastRef.current.error('Não consegui carregar as metas.');
+      }
+      setLoading(false);
+      return;
+    }
+    setIndisponivel(false);
+    setLinhas((data as LinhaMeta[]) || []);
+    setLoading(false);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const referenciasComDados = useMemo(() => [...new Set(linhas.map(l => primeiroDiaDoMes(l.referencia)))], [linhas]);
+  const opcoes = useMemo(
+    () => listarReferencias(referenciasComDados, primeiroDiaDoMes(hoje)).map(r => ({ value: r, label: rotuloMes(r) })),
+    [referenciasComDados, hoje],
+  );
+
+  // Ao trocar de referência (ou recarregar do banco): mostra o que está salvo; se a referência está vazia,
+  // pré-preenche com a anterior mais recente (sem gravar) e avisa.
+  useEffect(() => {
+    const dela = linhas.filter(l => primeiroDiaDoMes(l.referencia) === referencia);
+    if (dela.length > 0) {
+      setGrade(montarGrade(dela));
+      setCopiadoDe(null);
+    } else {
+      const anterior = referenciaAnterior(referenciasComDados, referencia);
+      if (anterior) {
+        setGrade(montarGrade(linhas.filter(l => primeiroDiaDoMes(l.referencia) === anterior)));
+        setCopiadoDe(anterior);
+      } else {
+        setGrade(gradeVazia());
+        setCopiadoDe(null);
+      }
+    }
+    setSujo(false);
+  }, [linhas, referencia, referenciasComDados]);
+
+  const mudar = (indicador: Indicador, h: Horizonte, valor: number) => {
+    setGrade(g => ({ ...g, [indicador]: { ...g[indicador], [h]: valor } }));
+    setSujo(true);
+  };
+
+  const salvar = async () => {
+    if (indisponivel) return;
+    setSalvando(true);
+    const { error } = await supabase
+      .from('metas_horizonte')
+      .upsert(gradeParaLinhas(referencia, grade, profile?.id ?? null), { onConflict: 'referencia,horizonte_meses,indicador' });
+    setSalvando(false);
+    if (error) {
+      if (ehTabelaInexistente(error)) { setIndisponivel(true); return; }
+      toast.error(`Não foi possível salvar: ${error.message}`);
+      return;
+    }
+    toast.success('Metas salvas ✓');
+    await load();
+  };
+
+  const desabilitado = indisponivel || loading;
+
   return (
     <div className="space-y-5 font-work-sans">
       <div>
         <h1 className="text-2xl font-bold text-lumos-text-primary tracking-tight">Metas</h1>
-        <p className="text-lumos-text-secondary text-sm">Metas claras e mensuráveis pra acompanhar a saúde financeira da produtora.</p>
+        <p className="text-lumos-text-secondary text-sm">
+          O que a Lumos espera para os próximos 3, 6 e 12 meses. É um quadro à parte: não se mistura com Movimentações nem com Projetos.
+        </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        <button onClick={() => setAberta(true)}
-          className="card p-5 text-left hover:border-lumos-yellow/40 transition-colors group relative">
-          <ChevronRight className="w-4 h-4 text-lumos-text-secondary absolute top-4 right-4 group-hover:translate-x-0.5 transition-transform" />
-          <div className="w-10 h-10 rounded-lumos bg-green-500/15 text-green-500 flex items-center justify-center mb-3">
-            <TrendingUp className="w-5 h-5" />
-          </div>
-          <p className="font-bold text-lumos-text-primary">Meta de Lucro por Mês</p>
-          <p className="text-xs text-lumos-text-secondary mt-1 leading-relaxed">
-            Defina metas mensais de lucro e acompanhe em tempo real se a produtora está dentro ou fora da meta.
-          </p>
-          <span className="inline-block mt-3 text-[9px] font-black uppercase tracking-wider text-green-500 bg-green-500/10 border border-green-500/30 rounded-full px-2 py-0.5">Ativa</span>
-        </button>
-
-        <div className="card p-5 border-dashed relative">
-          <div className="w-10 h-10 rounded-lumos bg-sky-500/15 text-sky-500 flex items-center justify-center mb-3">
-            <Lightbulb className="w-5 h-5" />
-          </div>
-          <p className="font-bold text-lumos-text-primary">Sugerir nova meta</p>
-          <p className="text-xs text-lumos-text-secondary mt-1 leading-relaxed">
-            Tem uma métrica importante pra acompanhar? Fala com o Caio que a gente coloca aqui.
+      {indisponivel && (
+        <div className="card p-4 flex items-start gap-3 border-amber-500/30 bg-amber-500/5">
+          <AlertTriangle className="w-4 h-4 text-amber-500 mt-0.5 flex-shrink-0" />
+          <p className="text-sm text-lumos-text-primary">
+            Metas indisponíveis: a migration 2026121700 ainda não foi aplicada neste ambiente.
           </p>
         </div>
-      </div>
-
-      {aberta && <MetaLucroModal onClose={() => setAberta(false)} />}
-    </div>
-  );
-}
-
-// ── Meta de Lucro Mensal: gráfico Meta vs Previsto vs Realizado ────────────
-function MetaLucroModal({ onClose }: { onClose: () => void }) {
-  const toast = useToast();
-  const { profile } = useAuth();
-  const [ano, setAno] = useState(new Date().getFullYear());
-  const [loading, setLoading] = useState(true);
-  useBarraDeCarregamento(loading);
-  const [indisponivel, setIndisponivel] = useState(false);
-  const [metas, setMetas] = useState<number[]>(Array(12).fill(0));
-  const [realizado, setRealizado] = useState<(number | null)[]>(Array(12).fill(null));
-  const [previsto, setPrevisto] = useState<number[]>(Array(12).fill(0));
-  const [editandoMetas, setEditandoMetas] = useState(false);
-  const [mesSel, setMesSel] = useState<number | null>(new Date().getMonth());
-  const [lancamentosMes, setLancamentosMes] = useState<{ data: string; identificacao: string | null; valor: number }[]>([]);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    const ini = `${ano}-01-01`, fim = `${ano}-12-31`;
-    const [metasQ, txQ, recQ, pagQ] = await Promise.all([
-      supabase.from('metas_financeiras').select('mes, valor').eq('tipo', 'lucro').eq('ano', ano),
-      supabase.from('bank_transactions').select('data, valor').gte('data', ini).lte('data', fim).limit(5000),
-      supabase.from('receivables').select('due_date, total_amount, received_amount, status')
-        .gte('due_date', ini).lte('due_date', fim).not('status', 'eq', 'cancelado'),
-      supabase.from('payables').select('due_date, amount, paid_at').gte('due_date', ini).lte('due_date', fim),
-    ]);
-    if (metasQ.error && /metas_financeiras|schema/i.test(metasQ.error.message)) {
-      setIndisponivel(true); setLoading(false); return;
-    }
-    setIndisponivel(false);
-
-    const m = Array(12).fill(0);
-    for (const r of (metasQ.data as any[]) || []) m[r.mes - 1] = Number(r.valor);
-    setMetas(m);
-
-    // Realizado: resultado de caixa por mês (só meses com movimentação)
-    const rz: (number | null)[] = Array(12).fill(null);
-    for (const t of (txQ.data as any[]) || []) {
-      const mes = Number(t.data.slice(5, 7)) - 1;
-      rz[mes] = (rz[mes] ?? 0) + Number(t.valor);
-    }
-    setRealizado(rz);
-
-    // Previsto: a receber menos a pagar, por vencimento
-    const pv = Array(12).fill(0);
-    for (const r of (recQ.data as any[]) || []) {
-      const mes = Number(String(r.due_date).slice(5, 7)) - 1;
-      pv[mes] += Number(r.total_amount || 0);
-    }
-    for (const pgt of (pagQ.data as any[]) || []) {
-      const mes = Number(String(pgt.due_date).slice(5, 7)) - 1;
-      pv[mes] -= Number(pgt.amount || 0);
-    }
-    setPrevisto(pv);
-    setLoading(false);
-  }, [ano]);
-  useEffect(() => { load(); }, [load]);
-
-  useEffect(() => {
-    if (mesSel == null) { setLancamentosMes([]); return; }
-    const ini = `${ano}-${String(mesSel + 1).padStart(2, '0')}-01`;
-    const fim = `${ano}-${String(mesSel + 1).padStart(2, '0')}-${String(new Date(ano, mesSel + 1, 0).getDate()).padStart(2, '0')}`;
-    supabase.from('bank_transactions').select('data, identificacao, valor')
-      .gte('data', ini).lte('data', fim).order('data', { ascending: false }).limit(200)
-      .then(({ data }) => setLancamentosMes((data as any[]) || []));
-  }, [mesSel, ano]);
-
-  const dados = useMemo(() => MESES.map((nome, i) => ({
-    nome,
-    Meta: metas[i] || null,
-    Previsto: previsto[i] || null,
-    Realizado: realizado[i],
-  })), [metas, previsto, realizado]);
-
-  const salvarMetas = async (valores: number[]) => {
-    const linhas = valores.map((valor, i) => ({
-      tipo: 'lucro', ano, mes: i + 1, valor,
-      created_by: profile?.id || null, updated_at: new Date().toISOString(),
-    }));
-    const { error } = await supabase.from('metas_financeiras')
-      .upsert(linhas, { onConflict: 'tipo,ano,mes' });
-    if (error) { toast.error(`Erro ao salvar: ${error.message}`); return; }
-    setEditandoMetas(false);
-    toast.success('Metas salvas ✓');
-    load();
-  };
-
-  return (
-    <Modal isOpen onClose={onClose} title="Meta de Lucro Mensal" maxWidth="max-w-3xl">
-      <div className="space-y-4">
-        <div className="flex items-center gap-2">
-          <select value={ano} onChange={e => setAno(Number(e.target.value))} className="input-lumos h-9 text-xs w-24">
-            {[ano - 2, ano - 1, ano, ano + 1].filter((v, i, a) => a.indexOf(v) === i).sort().map(a => (
-              <option key={a} value={a}>{a}</option>
-            ))}
-          </select>
-          <button onClick={() => setEditandoMetas(true)} className="btn-secondary h-9 px-3 text-xs flex items-center gap-1.5">
-            <Pencil className="w-3.5 h-3.5" /> Editar metas
-          </button>
-        </div>
-
-        {loading ? (
-          <EsqueletoItens n={4} />
-        ) : indisponivel ? (
-          <div className="h-40 flex flex-col items-center justify-center gap-2 text-center">
-            <Target className="w-7 h-7 text-lumos-text-secondary" />
-            <p className="text-xs text-lumos-text-secondary">Falta rodar a migration da reforma do financeiro no Supabase.</p>
-          </div>
-        ) : (
-          <>
-            <div className="rounded-lumos border border-lumos-border p-3">
-              <p className="text-[10px] font-black uppercase tracking-widest text-lumos-text-secondary mb-2">
-                Meta vs Previsto vs Realizado, {ano}
-              </p>
-              <div className="h-60">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={dados} onClick={(e: any) => {
-                    if (e?.activeTooltipIndex != null) setMesSel(e.activeTooltipIndex);
-                  }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(127,127,127,0.15)" />
-                    <XAxis dataKey="nome" tick={{ fontSize: 10 }} stroke="currentColor" />
-                    <YAxis tick={{ fontSize: 10 }} stroke="currentColor" tickFormatter={(v: number) => `${Math.round(v / 1000)}k`} />
-                    <Tooltip formatter={(v) => brl(Number(v))} labelStyle={{ fontWeight: 700 }} />
-                    <Line type="monotone" dataKey="Meta" stroke="#38bdf8" strokeDasharray="6 4" strokeWidth={2} dot={false} />
-                    <Line type="monotone" dataKey="Previsto" stroke="#a855f7" strokeWidth={2} dot={{ r: 2.5 }} />
-                    <Line type="monotone" dataKey="Realizado" stroke="#22c55e" strokeWidth={2.5} dot={{ r: 3 }} />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-              <div className="flex items-center justify-between flex-wrap gap-2 mt-2">
-                <div className="flex items-center gap-4 text-[10.5px] font-bold">
-                  <span className="flex items-center gap-1.5"><span className="w-4 border-t-2 border-dashed border-sky-400" /> Meta</span>
-                  <span className="flex items-center gap-1.5 text-purple-500"><span className="w-4 border-t-2 border-purple-500" /> Previsto (contas agendadas)</span>
-                  <span className="flex items-center gap-1.5 text-green-500"><span className="w-4 border-t-2 border-green-500" /> Realizado (movimentações)</span>
-                </div>
-                <p className="text-[10px] text-lumos-text-secondary italic">Clique num mês pra ver a composição.</p>
-              </div>
-            </div>
-
-            {mesSel != null && (
-              <div className="rounded-lumos border border-lumos-border p-3">
-                <div className="flex items-center justify-between mb-2">
-                  <p className="text-xs font-bold text-lumos-text-primary">
-                    Composição, {MESES[mesSel]}/{ano}
-                    <span className="text-lumos-text-secondary font-semibold"> · {lancamentosMes.length} lançamento{lancamentosMes.length === 1 ? '' : 's'}</span>
-                    {realizado[mesSel] != null && (
-                      <span className={clsx('ml-2 font-black', (realizado[mesSel] || 0) >= (metas[mesSel] || 0) ? 'text-green-500' : 'text-red-500')}>
-                        {brl(realizado[mesSel] || 0)} de {brl(metas[mesSel] || 0)}
-                      </span>
-                    )}
-                  </p>
-                  <button onClick={() => setMesSel(null)} className="p-1 text-lumos-text-secondary hover:text-lumos-text-primary rounded-full">
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                {lancamentosMes.length === 0 ? (
-                  <p className="text-xs text-lumos-text-secondary italic text-center py-4">Nenhum lançamento neste mês.</p>
-                ) : (
-                  <div className="max-h-44 overflow-y-auto custom-scrollbar divide-y divide-lumos-border/40">
-                    {lancamentosMes.map((l, i) => (
-                      <div key={i} className="flex items-center justify-between gap-3 py-1.5 text-[11.5px]">
-                        <span className="text-lumos-text-secondary flex-shrink-0">{l.data.slice(8, 10)}/{l.data.slice(5, 7)}</span>
-                        <span className="truncate flex-1 text-lumos-text-primary">{l.identificacao || '—'}</span>
-                        <span className={clsx('font-bold tabular-nums flex-shrink-0', Number(l.valor) >= 0 ? 'text-green-500' : 'text-red-500')}>
-                          {brl(Number(l.valor))}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </>
-        )}
-      </div>
-
-      {editandoMetas && (
-        <EditarMetasModal ano={ano} metas={metas} onClose={() => setEditandoMetas(false)} onSave={salvarMetas} />
       )}
-    </Modal>
-  );
-}
 
-function EditarMetasModal({ ano, metas, onClose, onSave }: {
-  ano: number; metas: number[]; onClose: () => void; onSave: (valores: number[]) => void;
-}) {
-  const [valores, setValores] = useState<string[]>(metas.map(m => (m ? String(m).replace('.', ',') : '')));
-  const [replicar, setReplicar] = useState('');
-  return (
-    <Modal isOpen onClose={onClose} title={`Editar metas de ${ano}`} maxWidth="max-w-md">
-      <div className="space-y-3">
-        <div className="flex items-center gap-2">
-          <input value={replicar} onChange={e => setReplicar(e.target.value)} inputMode="decimal"
-            placeholder="Ex: 30000" className="input-lumos h-9 flex-1 text-xs" />
-          <button onClick={() => {
-            const v = replicar.trim();
-            if (v) setValores(Array(12).fill(v));
-          }} className="btn-secondary h-9 px-3 text-xs whitespace-nowrap">Aplicar em todos</button>
-        </div>
-        <div className="grid grid-cols-3 gap-2">
-          {MESES.map((nome, i) => (
-            <div key={nome} className="space-y-0.5">
-              <label className="text-[9px] font-black uppercase text-lumos-text-secondary tracking-wider block">{nome}</label>
-              <input value={valores[i]} inputMode="decimal"
-                onChange={e => setValores(vs => vs.map((v, j) => (j === i ? e.target.value : v)))}
-                className="input-lumos w-full h-9 text-xs" placeholder="0" />
-            </div>
-          ))}
-        </div>
-        <div className="flex gap-3 pt-1">
-          <button onClick={onClose} className="btn-secondary flex-1">Cancelar</button>
-          <button onClick={() => onSave(valores.map(v => Number(v.replace(/\./g, '').replace(',', '.')) || 0))}
-            className="btn-primary flex-1">Salvar metas</button>
-        </div>
+      <div className="flex items-center gap-3 flex-wrap">
+        <span className="text-xs font-bold uppercase tracking-widest text-lumos-text-secondary">Plano de</span>
+        <Select
+          className="input-lumos h-10 px-4 text-sm min-w-[140px]"
+          value={referencia}
+          onChange={v => setReferencia(v)}
+          options={opcoes}
+          disabled={desabilitado}
+          ariaLabel="Mês em que o plano começa"
+        />
+        <span className="text-[11px] text-lumos-text-secondary">mês em que o plano começa</span>
       </div>
-    </Modal>
+
+      {copiadoDe && !indisponivel && (
+        <div className="flex items-center gap-2 text-xs text-lumos-text-secondary bg-lumos-yellow/10 border border-lumos-yellow/30 rounded-lumos px-3 py-2">
+          <Info className="w-3.5 h-3.5 text-lumos-yellow flex-shrink-0" />
+          Copiado de {rotuloMes(copiadoDe)}; salve para confirmar.
+        </div>
+      )}
+
+      {loading ? (
+        <EsqueletoItens n={3} />
+      ) : (
+        <div className="card overflow-x-auto">
+          <table className="w-full text-left min-w-[640px]">
+            <thead>
+              <tr className="bg-lumos-text-primary/5 border-b border-lumos-border text-[10px] font-bold text-lumos-text-secondary uppercase">
+                <th className="px-5 py-4 w-[200px]">Indicador</th>
+                {HORIZONTES.map(h => (
+                  <th key={h} className="px-5 py-4 text-right">
+                    <div className="text-lumos-text-primary text-xs">{h} meses</div>
+                    <div className="normal-case font-semibold tracking-normal">{janelaDoHorizonte(referencia, h).rotulo}</div>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-lumos-border">
+              {INDICADORES.map(ind => (
+                <tr key={ind}>
+                  <td className="px-5 py-3 text-sm font-bold text-lumos-text-primary">{INDICADOR_LABEL[ind]}</td>
+                  {HORIZONTES.map(h => (
+                    <td key={h} className="px-5 py-3">
+                      {ind === 'projetos' ? (
+                        <input
+                          type="number" min={0} step={1} inputMode="numeric" disabled={desabilitado}
+                          className="input-lumos w-full h-10 text-right font-bold disabled:opacity-50"
+                          value={grade.projetos[h] || ''}
+                          placeholder="0"
+                          onChange={e => mudar('projetos', h, e.target.value === '' ? 0 : Math.max(0, Math.round(Number(e.target.value))))}
+                        />
+                      ) : (
+                        <CampoMoeda value={grade[ind][h]} disabled={desabilitado} onChange={v => mudar(ind, h, v)} />
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+              <tr className="bg-lumos-text-primary/[0.03]">
+                <td className="px-5 py-3 text-xs font-bold text-lumos-text-secondary uppercase tracking-wider">Margem esperada</td>
+                {HORIZONTES.map(h => {
+                  const m = margemEsperada(grade.lucro[h], grade.faturamento[h]);
+                  return (
+                    <td key={h} className="px-5 py-3 text-right text-sm font-bold text-lumos-text-primary">
+                      {m == null ? <span className="text-lumos-text-secondary/50">—</span> : `${m.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`}
+                    </td>
+                  );
+                })}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <p className="text-[11px] text-lumos-text-secondary">
+          A margem é lucro ÷ faturamento, calculada só com os números digitados aqui
+          {grade.faturamento[12] > 0 ? ` (faturamento de 12 meses: ${brl(grade.faturamento[12])}).` : '.'}
+        </p>
+        <button
+          onClick={salvar}
+          disabled={desabilitado || salvando || (!sujo && !copiadoDe)}
+          className="btn-primary h-10 px-6 flex items-center gap-2 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {salvando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Salvar
+        </button>
+      </div>
+    </div>
   );
 }
