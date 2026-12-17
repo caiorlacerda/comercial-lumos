@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ExternalLink, Film } from 'lucide-react';
-import { detalheDoProjeto, meusProjetos, tarefasParaEnvio } from '@/lib/freela/api';
+import { acessoAoProjetoInteiro, detalheDoProjeto, meusProjetos, tarefasParaEnvio } from '@/lib/freela/api';
 import {
-  agruparVideosPorTarefa, dataCurta, ehSemAcesso, horaCurta, linkSeguro, mensagemDeErro,
+  agruparVideosPorTarefa, dataCurta, ehSemAcesso, horaCurta, linkSeguro, mensagemDeErro, podeEnviarSemTarefaNaTela,
   rotuloDaVersao, rotuloDoStatusDoVideo,
 } from '@/lib/freela/regras';
-import type { DetalheDoProjeto, ProjetoDoFreela, TarefaDoFreela, TarefaParaEnvio, VideoDoFreela } from '@/lib/freela/tipos';
+import type { DetalheDoProjeto, FlagsDoAcesso, ProjetoDoFreela, TarefaDoFreela, TarefaParaEnvio, VideoDoFreela } from '@/lib/freela/tipos';
 import { taskLabel } from '@/lib/taskStatus';
 import PortalTextoRico from '@/components/freela/PortalTextoRico';
 import PortalOrdemDoDia from '@/components/freela/PortalOrdemDoDia';
@@ -74,6 +74,7 @@ export default function FreelaProjeto() {
   const [projeto, setProjeto] = useState<ProjetoDoFreela | null>(null);
   const [detalhe, setDetalhe] = useState<DetalheDoProjeto | null>(null);
   const [paraEnvio, setParaEnvio] = useState<TarefaParaEnvio[]>([]);
+  const [acessoInteiro, setAcessoInteiro] = useState<FlagsDoAcesso | null>(null);
   const [erro, setErro] = useState<{ texto: string; semAcesso: boolean } | null>(null);
 
   const carregar = useCallback(async (silencioso = false) => {
@@ -82,13 +83,16 @@ export default function FreelaProjeto() {
     if (!silencioso) setDetalhe(null);
     try {
       // O detalhe não traz o nome do projeto; ele vem da lista.
-      const [d, todos, envio] = await Promise.all([
+      const [d, todos, envio, inteiro] = await Promise.all([
         detalheDoProjeto(projectId), meusProjetos(),
         // Sem a função nova no banco (migration pendente) a tela segue sem o bloco de envio, em vez de quebrar.
         tarefasParaEnvio(projectId).catch(() => [] as TarefaParaEnvio[]),
+        // Falha aqui = não mostra o cartão do envio sem tarefa (o servidor decide de qualquer jeito).
+        acessoAoProjetoInteiro(projectId).catch(() => null),
       ]);
       setProjeto(todos.find(p => p.id === projectId) ?? null);
       setParaEnvio(envio);
+      setAcessoInteiro(inteiro);
       setDetalhe(d);
     } catch (e) {
       setErro({ texto: mensagemDeErro(e, 'Não foi possível carregar o projeto.'), semAcesso: ehSemAcesso(e) });
@@ -127,7 +131,8 @@ export default function FreelaProjeto() {
       {/* Só quem enxerga vídeos e tarefas do projeto pode entregar; a regra de verdade é do banco. */}
       {detalhe.videos && detalhe.tarefas && (
         <PortalEnviarVideo projectId={projectId} projeto={projeto} tarefas={detalhe.tarefas} videos={detalhe.videos}
-          paraEnvio={paraEnvio} renderVideo={v => <CartaoDoVideo video={v} />} onConcluido={recarregarSilencioso} />
+          paraEnvio={paraEnvio} podeEnviarSemTarefa={podeEnviarSemTarefaNaTela({ projeto, acessoInteiro })}
+          renderVideo={v => <CartaoDoVideo video={v} />} onConcluido={recarregarSilencioso} />
       )}
 
       {detalhe.videos && (

@@ -3,7 +3,7 @@
  * Só pode ter `import type` aqui: o teste em scripts/testes/freelaPortal.test.mjs carrega este
  * arquivo direto no Node.
  */
-import type { AutorTipo, ComentarioDaRevisao, MotivoDeBloqueio, ProjetoDoFreela, TarefaDoFreela, TarefaParaEnvio, VideoDoFreela } from './tipos';
+import type { AutorTipo, ComentarioDaRevisao, FlagsDoAcesso, MotivoDeBloqueio, ProjetoDoFreela, TarefaDoFreela, TarefaParaEnvio, VideoDoFreela } from './tipos';
 
 export const SEM_ACESSO = 'Você não tem mais acesso a este conteúdo';
 
@@ -114,6 +114,26 @@ export const MENSAGEM_PROJETO_INATIVO = 'Este projeto não está ativo para novo
 export const MENSAGEM_SEM_ACESSO_ENVIO = 'Seu acesso a esta tarefa não está liberado para envio. Fale com a equipe da Lumos.';
 export const MENSAGEM_SEM_TAREFA_PARA_ENVIAR =
   'Você ainda não foi escalado para nenhuma tarefa deste projeto. Peça para a equipe da Lumos te atribuir à tarefa; quando isso acontecer, o botão de enviar vídeo aparece aqui.';
+
+/** Quando já há o cartão "sem tarefa" na tela, o estado vazio não pode mandar ele esperar a equipe. */
+export const MENSAGEM_SEM_TAREFA_MAS_PODE_ENVIAR_NO_PROJETO =
+  'Você não tem tarefa atribuída neste projeto, mas pode enviar o vídeo pelo cartão "Enviar vídeo para o projeto (sem tarefa)" abaixo.';
+
+// Envio SEM tarefa (para o projeto). Quem decide é o servidor (podeEnviarSemTarefa, no Edge); a tela só mostra ou esconde.
+export const TITULO_ENVIO_SEM_TAREFA = 'Enviar vídeo para o projeto (sem tarefa)';
+export const AJUDA_ENVIO_SEM_TAREFA =
+  'Use quando o vídeo não está numa tarefa sua. Ele entra no projeto e a equipe da Lumos vincula à tarefa certa. Envie o arquivo exportado (.mp4) no padrão NN_Curso_H_V1.mp4 — se o nome bater com um vídeo ou tarefa que já existe, ele pode ser vinculado automaticamente. Tamanho máximo: 10 GB por arquivo. Não feche esta aba até chegar a 100%.';
+export const CONFIRMACAO_ENVIO_SEM_TAREFA =
+  'Recebemos! A equipe da Lumos vai vincular à tarefa certa. O vídeo aparece em "Entregas e revisões" em até 3 minutos — não precisa enviar de novo.';
+export const AVISO_SEM_ACESSO_NO_PROJETO = 'Seu acesso a este projeto não está liberado para envio. Fale com a equipe da Lumos.';
+export const ROTULO_VIDEOS_SEM_TAREFA = 'Vídeos do projeto ainda sem tarefa';
+
+/** Mostra o cartão do envio sem tarefa: projeto ativo e acesso ao projeto inteiro com vídeos e tarefas. */
+export function podeEnviarSemTarefaNaTela(
+  { projeto, acessoInteiro }: { projeto: Pick<ProjetoDoFreela, 'status'> | null | undefined; acessoInteiro: Partial<FlagsDoAcesso> | null | undefined },
+): boolean {
+  return projeto?.status === 'ativo' && !!acessoInteiro?.ver_videos && !!acessoInteiro?.ver_tarefas;
+}
 
 export const statusFechaEnvio = (status: string | null | undefined) =>
   (STATUS_QUE_BLOQUEIAM_ENVIO as readonly string[]).includes(status ?? '');

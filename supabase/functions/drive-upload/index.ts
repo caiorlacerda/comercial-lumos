@@ -11,7 +11,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import { ERRO_PASTA_INDETERMINADA, ERRO_PASTA_LIXEIRA, classificarPasta, classificarStatus, resolverPastaRevisao } from './pasta.mjs'
-import { exigirEquipeOuFreelaDaTarefa } from '../_shared/equipeInterna.ts'
+import { exigirEquipeOuFreelaParaEnvio } from '../_shared/equipeInterna.ts'
 import { propriedadesDoArquivo, rotuloDoFreela, urlDeUploadDoGoogleEhValida, validarPedidoDoFreela } from '../_shared/envioFreela.mjs'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
@@ -77,8 +77,9 @@ serve(async (req) => {
   // propriedade DO ARQUIVO: o registro no banco só nasce depois, no scan, e
   // amarrar por nome de arquivo seria frágil.
   let taskId = url.searchParams.get('task_id') || ''
-  // Equipe interna passa como sempre. FREELA só passa para a tarefa atribuída a ele (o banco decide).
-  const quem = await exigirEquipeOuFreelaDaTarefa(req, db, CORS, taskId)
+  // Equipe interna passa como sempre. FREELA só passa para a tarefa atribuída a ele (o banco decide) ou, sem
+  // tarefa, para o projeto em que tem acesso ao projeto inteiro (podeEnviarSemTarefa).
+  const quem = await exigirEquipeOuFreelaParaEnvio(req, db, CORS, { taskId, projectId: url.searchParams.get('project_id') })
   if (quem instanceof Response) return quem
   if (req.method !== 'POST') return json({ error: 'use POST' }, 405)
 
@@ -93,7 +94,8 @@ serve(async (req) => {
     })
     if (!pedido.ok) return json({ error: pedido.error }, pedido.status)
     projectId = quem.projectId as string
-    taskId = (quem.tarefa as { id: string }).id
+    // Sem tarefa: nenhum app_task_id vai no arquivo (a equipe vincula depois na Revisão de Vídeos).
+    taskId = quem.tarefa ? quem.tarefa.id : ''
     if (pedido.modo === 'init') { fileName = pedido.nome as string; mimeType = pedido.mime as string }
   }
   // mode=init: não recebe o arquivo, só abre a sessão no Drive e devolve o
