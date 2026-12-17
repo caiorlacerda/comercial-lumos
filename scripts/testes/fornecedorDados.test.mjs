@@ -10,12 +10,15 @@ import {
   mascararTelefone, telefoneParaE164, telefoneValido, telefoneParaGravar,
   emailValido, normalizarEmail, sugerirDominio,
   validarChavePix, mascararChavePix, montarPaymentInfo, lerPaymentInfo, PAGAMENTO_VAZIO,
-  inferirAtuacao, tipoDaAtuacao, avaliarNome, avaliarDocumento, avisoDoTelefone, normalizarParaGravar, linkDoWhatsApp,
+  avaliarNome, avaliarDocumento, avisoDoTelefone, normalizarParaGravar, linkDoWhatsApp,
+  CADASTRO_VAZIO, tipoDaUrl, errosDoCadastro, primeiroCampoComErro, erroDoCpf, erroDaDataDeNascimento, colunasDoCadastro,
+  faltaColunaNova, semColunasNovas, tipoDoFornecedor, cpfDoFornecedor, cnpjDaEmpresa, cpfPendente, pendenciasDoProfissional,
+  documentosParaEdicao, mudancasDosDocumentos,
 } from '../../src/lib/fornecedorDados.ts';
 import { BANCOS, acharBanco, filtrarBancos } from '../../src/lib/bancos.ts';
 import {
   consultarCnpj, consultarCep, mapearCnpj, mapearCep, nomeSugeridoDaReceita, montarCidade,
-  limparCacheDeConsultas,
+  limparCacheDeConsultas, patchDaReceita,
 } from '../../src/lib/consultaExterna.ts';
 
 const HIFEN_INVISIVEL = String.fromCharCode(0xad);
@@ -419,20 +422,6 @@ test('bancos: lista, busca e normalização de nome', () => {
 
 // ───────────────────────── atuação e avisos ─────────────────────────
 
-test('inferirAtuacao', () => {
-  assert.equal(inferirAtuacao({ tipo: 'empresa', documento: '' }), 'empresa');
-  assert.equal(inferirAtuacao({ documento: CNPJ_OK, nome: 'Ana Souza' }), 'mei');
-  assert.equal(inferirAtuacao({ documento: CNPJ_OK, nome: 'Alfa Produções Ltda' }), 'empresa');
-  assert.equal(inferirAtuacao({ documento: CNPJ_OK, nome: 'Beta Eireli' }), 'empresa');
-  assert.equal(inferirAtuacao({ documento: CNPJ_OK, nome: 'Gama S.A.' }), 'empresa');
-  assert.equal(inferirAtuacao({ documento: CPF_OK, nome: 'Ana' }), 'pf');
-  assert.equal(inferirAtuacao({ documento: '', nome: 'Ana' }), 'pf');
-  assert.equal(inferirAtuacao({}), 'pf');
-  assert.equal(tipoDaAtuacao('pf'), 'profissional');
-  assert.equal(tipoDaAtuacao('mei'), 'profissional');
-  assert.equal(tipoDaAtuacao('empresa'), 'empresa');
-});
-
 test('avaliarNome: número no nome oferece "Tirar do nome" e "Usar como CPF"', () => {
   const [a] = avaliarNome({ nome: '59.393.283 Sofia Ribeiro', atuacao: 'mei' });
   assert.equal(a.id, 'numero');
@@ -666,4 +655,152 @@ test('sugerirDominio cobre os erros comuns da tela "Esqueci minha senha" e deixa
   ]) assert.equal(sugerirDominio(errado), certo, errado);
   assert.equal(sugerirDominio('teste@gmail.com'), null);
   assert.equal(sugerirDominio('ana@meetfilms.com.br'), null);
+});
+
+// ───────────────────────── Pessoa × Empresa ─────────────────────────
+
+const HOJE = '2026-12-17';
+const PESSOA = { ...CADASTRO_VAZIO, tipo: 'profissional', nome: 'Ana Souza Lima', cpf: '529.982.247-25', rg: '12.345.678-9', dataNascimento: '1990-03-05', email: 'ana@exemplo.com' };
+const EMPRESA = { ...CADASTRO_VAZIO, tipo: 'empresa', nome: 'Estúdio Alfa', cnpj: '11.222.333/0001-81', razaoSocial: 'ALFA PRODUCOES LTDA', contatoNome: 'Bia Lima', email: 'contato@alfa.exemplo.com' };
+
+test('link direto: ?tipo=pessoa|profissional|empresa pré-seleciona; o resto não escolhe nada', () => {
+  assert.equal(tipoDaUrl('pessoa'), 'profissional');
+  assert.equal(tipoDaUrl('Profissional'), 'profissional');
+  assert.equal(tipoDaUrl('empresa'), 'empresa');
+  for (const v of [null, undefined, '', 'mei', 'x']) assert.equal(tipoDaUrl(v), null);
+});
+
+test('Pessoa: cadastro completo não tem erro, e cada obrigatório vazio bloqueia no próprio campo', () => {
+  assert.deepEqual(errosDoCadastro(PESSOA, HOJE), {});
+  for (const campo of ['nome', 'cpf', 'rg', 'dataNascimento', 'email']) {
+    const erros = errosDoCadastro({ ...PESSOA, [campo]: '  ' }, HOJE);
+    assert.deepEqual(Object.keys(erros), [campo]);
+    assert.ok(erros[campo].length > 5, campo);
+  }
+});
+
+test('Pessoa: CPF é conferido pelos dígitos verificadores, e CNPJ no campo de CPF não passa', () => {
+  assert.equal(erroDoCpf(CPF_OK), null);
+  assert.match(erroDoCpf('529.982.247-26'), /inválido/i);
+  assert.match(erroDoCpf('111.111.111-11'), /inválido/i);
+  assert.match(erroDoCpf('5299822472'), /inválido/i);
+  assert.match(erroDoCpf(CNPJ_OK), /CNPJ/);
+});
+
+test('Pessoa: data de nascimento precisa existir e não pode ser futura', () => {
+  assert.equal(erroDaDataDeNascimento('1990-03-05', HOJE), null);
+  assert.equal(erroDaDataDeNascimento(HOJE, HOJE), null);
+  assert.match(erroDaDataDeNascimento('2026-12-18', HOJE), /futuro/);
+  for (const v of ['1990-02-30', '0090-01-01', '05/03/1990', 'abc']) assert.match(erroDaDataDeNascimento(v, HOJE), /inválida/i, v);
+});
+
+test('Pessoa: CNPJ só é exigido (e conferido) para quem recebe por PJ; razão social é opcional', () => {
+  assert.deepEqual(errosDoCadastro({ ...PESSOA, cnpj: '123' }, HOJE), {});
+  assert.deepEqual(Object.keys(errosDoCadastro({ ...PESSOA, recebePorEmpresa: true }, HOJE)), ['cnpj']);
+  assert.deepEqual(Object.keys(errosDoCadastro({ ...PESSOA, recebePorEmpresa: true, cnpj: '11222333000180' }, HOJE)), ['cnpj']);
+  assert.deepEqual(errosDoCadastro({ ...PESSOA, recebePorEmpresa: true, cnpj: CNPJ_OK }, HOJE), {});
+});
+
+test('Empresa: CNPJ, razão social, nome, contato e e-mail bloqueiam; CPF, RG e nascimento não', () => {
+  assert.deepEqual(errosDoCadastro(EMPRESA, HOJE), {});
+  for (const campo of ['cnpj', 'razaoSocial', 'nome', 'contatoNome', 'email']) {
+    assert.deepEqual(Object.keys(errosDoCadastro({ ...EMPRESA, [campo]: '' }, HOJE)), [campo]);
+  }
+  assert.deepEqual(Object.keys(errosDoCadastro({ ...EMPRESA, cnpj: CPF_OK }, HOJE)), ['cnpj']);
+});
+
+test('o foco vai para o primeiro campo com erro na ordem da tela', () => {
+  assert.equal(primeiroCampoComErro(errosDoCadastro({ ...PESSOA, rg: '', nome: '' }, HOJE), 'profissional'), 'nome');
+  assert.equal(primeiroCampoComErro(errosDoCadastro({ ...EMPRESA, nome: '', cnpj: '' }, HOJE), 'empresa'), 'cnpj');
+  assert.equal(primeiroCampoComErro({}, 'empresa'), null);
+});
+
+test('colunas gravadas: pessoa sem PJ não leva CNPJ nem razão social; empresa não leva CPF, RG nem nascimento', () => {
+  const sobras = { cnpj: CNPJ_OK, razaoSocial: 'Sobra Ltda', contatoNome: 'Sobra' };
+  const pessoa = colunasDoCadastro({ ...PESSOA, ...sobras });
+  assert.deepEqual(
+    [pessoa.tipo, pessoa.cpf, pessoa.rg, pessoa.data_nascimento, pessoa.cnpj, pessoa.razao_social, pessoa.contato_nome],
+    ['profissional', '52998224725', '12.345.678-9', '1990-03-05', null, null, null],
+  );
+  const pj = colunasDoCadastro({ ...PESSOA, ...sobras, recebePorEmpresa: true });
+  assert.deepEqual([pj.cnpj, pj.razao_social, pj.nome], [CNPJ_OK, 'Sobra Ltda', 'Ana Souza Lima']);
+  const emp = colunasDoCadastro({ ...EMPRESA, cpf: CPF_OK, rg: '1', dataNascimento: '1990-01-01' });
+  assert.deepEqual(
+    [emp.tipo, emp.cpf, emp.rg, emp.data_nascimento, emp.cnpj, emp.razao_social, emp.contato_nome],
+    ['empresa', null, null, null, CNPJ_OK, 'ALFA PRODUCOES LTDA', 'Bia Lima'],
+  );
+});
+
+test('Receita: na pessoa só preenche a razão social, nunca o nome nem a cidade', () => {
+  const dados = { cnpj: CNPJ_OK, razaoSocial: '59.393.283 SOFIA RIBEIRO', nomeFantasia: 'SOFIA FILMES', mei: true, cidade: 'São Paulo, SP' };
+  const atual = { tipo: 'profissional', nome: '', razaoSocial: '', cidade: '' };
+  assert.deepEqual(patchDaReceita(atual, dados), { razaoSocial: '59.393.283 SOFIA RIBEIRO' });
+  assert.deepEqual(patchDaReceita({ ...atual, nome: 'Ana Souza' }, dados, { trocar: true }), { razaoSocial: '59.393.283 SOFIA RIBEIRO' });
+  // razão social digitada fica; a que veio de outro CNPJ é substituída
+  assert.deepEqual(patchDaReceita({ ...atual, razaoSocial: 'Minha PJ' }, dados), {});
+  assert.deepEqual(patchDaReceita({ ...atual, razaoSocial: 'Antiga Ltda' }, dados, { razaoAnterior: 'Antiga Ltda' }), { razaoSocial: '59.393.283 SOFIA RIBEIRO' });
+});
+
+test('Receita: na empresa preenche razão social, sugere o nome se vazio e a cidade', () => {
+  const dados = { cnpj: CNPJ_OK, razaoSocial: 'ALFA PRODUCOES LTDA', nomeFantasia: 'ESTUDIO ALFA', mei: false, cidade: 'Rio de Janeiro, RJ' };
+  assert.deepEqual(patchDaReceita({ tipo: 'empresa', nome: '', razaoSocial: '', cidade: '' }, dados),
+    { razaoSocial: 'ALFA PRODUCOES LTDA', nome: 'Estudio Alfa', cidade: 'Rio de Janeiro, RJ' });
+  assert.deepEqual(patchDaReceita({ tipo: 'empresa', nome: 'Alfa', razaoSocial: 'Alfa', cidade: 'Niterói, RJ' }, dados), {});
+});
+
+test('banco sem a migration: reconhece o erro de coluna nova e não confunde com outros erros', () => {
+  assert.equal(faltaColunaNova({ code: 'PGRST204', message: "Could not find the 'cpf' column of 'fornecedores' in the schema cache" }), true);
+  assert.equal(faltaColunaNova({ code: '42703', message: 'column fornecedores_1.rg does not exist' }), true);
+  assert.equal(faltaColunaNova({ code: '42501', message: 'new row violates row-level security policy for table "fornecedores"' }), false);
+  assert.equal(faltaColunaNova({ code: '23514', message: 'violates check constraint "fornecedores_tipo_check"' }), false);
+  assert.equal(faltaColunaNova({ code: '42703', message: 'column fornecedores.outra does not exist' }), false);
+  assert.equal(faltaColunaNova(null), false);
+});
+
+test('banco sem a migration: nada se perde (CPF volta para cnpj; o resto vai para as observações)', () => {
+  const semPj = semColunasNovas(colunasDoCadastro(PESSOA));
+  assert.equal(semPj.payload.cnpj, '52998224725');
+  assert.equal(semPj.payload.notes, '[RG: 12.345.678-9]\n[Data de nascimento: 05/03/1990]');
+  for (const k of ['cpf', 'rg', 'data_nascimento', 'razao_social', 'contato_nome']) assert.equal(k in semPj.payload, false, k);
+
+  const comPj = semColunasNovas({ ...colunasDoCadastro({ ...PESSOA, recebePorEmpresa: true, cnpj: CNPJ_OK }), notes: 'obs' });
+  assert.equal(comPj.payload.cnpj, CNPJ_OK);
+  assert.match(comPj.payload.notes, /^obs\n\[CPF: 529\.982\.247-25\]/);
+
+  // edição: a linha já tem a PJ em cnpj e observações; não repete linha
+  const edicao = semColunasNovas({ cpf: '52998224725' }, { cnpj: CNPJ_OK, notes: 'x\n[CPF: 529.982.247-25]' });
+  assert.deepEqual(edicao, { payload: {}, foiParaAsNotas: false });
+});
+
+test('CPF pendente: profissional sem 11 dígitos em cpf (ou no cnpj antigo); empresa nunca', () => {
+  assert.equal(cpfPendente({ tipo: 'profissional', cpf: '52998224725' }), false);
+  assert.equal(cpfPendente({ tipo: 'profissional', cpf: null, cnpj: '529.982.247-25' }), false);   // ainda sem migration
+  assert.equal(cpfPendente({ tipo: 'profissional', cnpj: CNPJ_OK }), true);
+  assert.equal(cpfPendente({ tipo: 'profissional' }), true);
+  assert.equal(cpfPendente({ tipo: 'empresa', cnpj: CNPJ_OK }), false);
+  assert.equal(cpfDoFornecedor({ cnpj: CNPJ_OK }), null);
+  assert.equal(cnpjDaEmpresa({ cnpj: CPF_OK }), null);
+  assert.equal(cnpjDaEmpresa({ cnpj: '11.222.333/0001-81' }), CNPJ_OK);
+  // sem a coluna tipo, a heurística antiga continua valendo
+  assert.equal(tipoDoFornecedor({ nome: 'Alfa Produções Ltda', cnpj: CNPJ_OK }), 'empresa');
+  assert.equal(tipoDoFornecedor({ nome: 'Ana Souza', cnpj: CNPJ_OK }), 'profissional');
+});
+
+test('pendências do editor listam o que falta', () => {
+  assert.deepEqual(pendenciasDoProfissional({ cnpj: CNPJ_OK }), ['CPF', 'RG', 'data de nascimento']);
+  assert.deepEqual(pendenciasDoProfissional({ cpf: CPF_OK, rg: '1', data_nascimento: '1990-01-01' }), []);
+});
+
+test('editor: CPF antigo guardado em cnpj aparece no CPF e nunca se perde ao salvar', () => {
+  const antigo = { cnpj: CPF_OK, cpf: null };
+  assert.deepEqual(documentosParaEdicao(antigo), { cpf: CPF_OK, cnpj: '', cpfNoCnpj: true });
+  // salvar sem mexer em documento não grava nada
+  assert.deepEqual(mudancasDosDocumentos(antigo, { cpf: '529.982.247-25', cnpj: '' }), {});
+  // informar a PJ grava os dois, senão o CPF seria sobrescrito
+  assert.deepEqual(mudancasDosDocumentos(antigo, { cpf: CPF_OK, cnpj: CNPJ_OK }), { cpf: CPF_OK, cnpj: CNPJ_OK });
+  // trocar o CPF move para a coluna certa
+  assert.deepEqual(mudancasDosDocumentos(antigo, { cpf: CPF_OK_2, cnpj: '' }), { cpf: CPF_OK_2, cnpj: null });
+  // cadastro só com a PJ: completar o CPF não toca no CNPJ
+  assert.deepEqual(mudancasDosDocumentos({ cnpj: CNPJ_OK }, { cpf: CPF_OK, cnpj: CNPJ_OK }), { cpf: CPF_OK });
+  assert.deepEqual(mudancasDosDocumentos(null, { cpf: '', cnpj: '' }), {});
 });

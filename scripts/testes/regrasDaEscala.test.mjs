@@ -171,7 +171,7 @@ test('data nova: o aviso conta quem estava confirmado para a data antiga', () =>
 });
 
 // ── dados do time (credenciamento) ────────────────────────────────────
-import { montarDadosDoTime, pessoaDoTimeDaEscala, SELECT_DADOS_DO_TIME, localSemRepetir, funcaoNoProjetoPorPessoa, PRESETS_DE_DADOS_DO_TIME } from '../../src/lib/regrasDaEscala.ts';
+import { montarDadosDoTime, pessoaDoTimeDaEscala, SELECT_DADOS_DO_TIME, SELECT_DADOS_DO_TIME_ANTIGO, localSemRepetir, funcaoNoProjetoPorPessoa, PRESETS_DE_DADOS_DO_TIME } from '../../src/lib/regrasDaEscala.ts';
 
 const baseTime = { nome: 'Diária 1', projeto: 'Campanha X', data: '2026-11-27', horaInicio: '08:00:00', horaFim: '18:00:00', local: 'Estúdio Central', endereco: 'Rua A, 10, São Paulo' };
 
@@ -180,7 +180,7 @@ test('dados do time: cabeçalho, data, horário, local e uma linha numerada por 
     ...baseTime,
     equipe: [
       { nome: 'Ana Souza', funcao: 'Direção', cpf: '111.222.333-44', rg: '12.345.678-9', telefone: '(11) 99999-0000', email: 'ana@x.com' },
-      { nome: 'Bruno Lima', funcao: 'Câmera', fornecedor: true, cnpj: '12.345.678/0001-90', cpf: 'NAO', rg: 'NAO', telefone: '(11) 98888-0000', email: 'bruno@y.com' },
+      pessoaDoTimeDaEscala({ funcao: 'Câmera', freela: { nome: 'Bruno Lima', cpf: '52998224725', rg: '98.765.432-1', cnpj: '11222333000181', telefone: '(11) 98888-0000', email: 'bruno@y.com' } }),
     ],
   });
   assert.equal(msg, [
@@ -190,7 +190,7 @@ test('dados do time: cabeçalho, data, horário, local e uma linha numerada por 
     'Local: Estúdio Central – Rua A, 10, São Paulo',
     '',
     '1. Ana Souza – Direção – CPF 111.222.333-44 – RG 12.345.678-9 – Tel. (11) 99999-0000 – ana@x.com',
-    '2. Bruno Lima (fornecedor) – Câmera – CNPJ 12.345.678/0001-90 – Tel. (11) 98888-0000 – bruno@y.com',
+    '2. Bruno Lima (fornecedor) – Câmera – CPF 529.982.247-25 – RG 98.765.432-1 – Tel. (11) 98888-0000 – bruno@y.com',
   ].join('\n'));
 });
 
@@ -198,7 +198,7 @@ test('dados do time: campo vazio é omitido, sem traço no lugar', () => {
   const msg = montarDadosDoTime({ nome: 'D', equipe: [
     { nome: 'Ana', funcao: '  ', cpf: '', rg: null, telefone: '   ', email: 'a@x.com' },
     { nome: 'Caio', funcao: 'Som' },
-    { nome: 'Forn', fornecedor: true, cnpj: null, telefone: '1' },
+    { nome: 'Forn', fornecedor: true, cpf: null, rg: '  ', telefone: '1' },
   ] });
   const linhas = msg.split('\n');
   assert.equal(linhas[linhas.length - 3], '1. Ana – a@x.com');
@@ -226,10 +226,10 @@ test('dados do time: pessoa da casa usa team_members e cai no app_users quando f
   assert.equal(parcial.cpf, '9');
 });
 
-test('dados do time: fornecedor vira "(fornecedor)" com CNPJ, telefone e e-mail dele', () => {
-  const f = pessoaDoTimeDaEscala({ funcao: 'Drone', freela: { nome: 'Forn LTDA', cnpj: '12', telefone: '34', email: 'f@x.com' } });
+test('dados do time: fornecedor vira "(fornecedor)" com CPF, RG, telefone e e-mail dele', () => {
+  const f = pessoaDoTimeDaEscala({ funcao: 'Drone', freela: { nome: 'Forn LTDA', cpf: '52998224725', rg: 'MG-1', cnpj: '11222333000181', telefone: '34', email: 'f@x.com' } });
   // O nome do fornecedor passa pelo formatName (nome de cadastro costuma vir em CAIXA ALTA).
-  assert.deepEqual(f, { nome: 'Forn Ltda', funcao: 'Drone', fornecedor: true, cnpj: '12', telefone: '34', email: 'f@x.com' });
+  assert.deepEqual(f, { nome: 'Forn Ltda', funcao: 'Drone', fornecedor: true, cpf: '52998224725', rg: 'MG-1', telefone: '34', email: 'f@x.com' });
 });
 
 test('dados do time: nome de fornecedor em caixa alta sai formatado, sem partícula em maiúsculas', () => {
@@ -237,17 +237,24 @@ test('dados do time: nome de fornecedor em caixa alta sai formatado, sem partíc
   assert.equal(f.nome, 'Sofia Ribeiro Lopes de Araujo');
 });
 
-test('dados do time: fornecedor com documento mascarado ou só dígitos, e rótulo CPF/CNPJ pelo número de dígitos', () => {
-  const linhasDe = (cnpj, telefone) => montarDadosDoTime({
-    nome: 'D',
-    equipe: [{ nome: 'Forn', fornecedor: true, cnpj, cpf: 'NAO', telefone, email: '' }],
-  }).split('\n').pop();
-  assert.equal(linhasDe('11222333000181', '+5511999999999'), '1. Forn (fornecedor) – CNPJ 11.222.333/0001-81 – Tel. (11) 99999-9999');
-  assert.equal(linhasDe('11.222.333/0001-81', '11999999999'), '1. Forn (fornecedor) – CNPJ 11.222.333/0001-81 – Tel. (11) 99999-9999');
-  assert.equal(linhasDe('52998224725', '(11) 3333-4444'), '1. Forn (fornecedor) – CPF 529.982.247-25 – Tel. (11) 3333-4444');
-  assert.equal(linhasDe('529.982.247-25', ''), '1. Forn (fornecedor) – CPF 529.982.247-25');
-  assert.equal(linhasDe('', '996240906'), '1. Forn (fornecedor) – Tel. 996240906');
-  assert.equal(linhasDe(null, null), '1. Forn (fornecedor)');
+test('dados do time: CPF do fornecedor vem da coluna cpf (ou do CPF antigo em cnpj); CNPJ nunca sai no lugar do CPF', () => {
+  const linhaDe = (freela) => montarDadosDoTime({ nome: 'D', equipe: [pessoaDoTimeDaEscala({ freela: { nome: 'Forn', ...freela } })] }).split('\n').pop();
+  assert.equal(linhaDe({ cpf: '52998224725', telefone: '+5511999999999' }), '1. Forn (fornecedor) – CPF 529.982.247-25 – Tel. (11) 99999-9999');
+  // cadastro antigo: o CPF ainda está na coluna cnpj (mascarado ou não)
+  assert.equal(linhaDe({ cnpj: '52998224725' }), '1. Forn (fornecedor) – CPF 529.982.247-25');
+  assert.equal(linhaDe({ cpf: '', cnpj: '529.982.247-25' }), '1. Forn (fornecedor) – CPF 529.982.247-25');
+  // só o CNPJ da PJ (ou da empresa): não há CPF para mostrar
+  for (const cnpj of ['11222333000181', '11.222.333/0001-81', '12', '', null]) {
+    assert.equal(linhaDe({ cnpj }), '1. Forn (fornecedor)', String(cnpj));
+  }
+  // coluna cpf com lixo (14 dígitos) também não sai
+  assert.equal(linhaDe({ cpf: '11222333000181', cnpj: '11222333000181' }), '1. Forn (fornecedor)');
+  assert.equal(linhaDe({ cpf: '52998224725', cnpj: '11222333000181', rg: '12.345' }), '1. Forn (fornecedor) – CPF 529.982.247-25 – RG 12.345');
+});
+
+test('dados do time: o select do fornecedor tem as colunas novas, e há um sem elas para banco sem a migration', () => {
+  assert.match(SELECT_DADOS_DO_TIME, /freela:fornecedores\(id, nome, cpf, rg, data_nascimento, cnpj, telefone, email\)/);
+  assert.match(SELECT_DADOS_DO_TIME_ANTIGO, /freela:fornecedores\(id, nome, cnpj, telefone, email\)/);
 });
 
 test('dados do time: PIX, endereço, nascimento, emergência e valores nunca saem, mesmo que venham na linha', () => {
@@ -257,7 +264,7 @@ test('dados do time: PIX, endereço, nascimento, emergência e valores nunca sae
       team_members: [{ cpf: '1', rg: '2', whatsapp: '3', email: 'e@x.com', pix_key: 'CHAVE-PIX-SECRETA', address: 'RUA-SECRETA', birth_date: '1990-01-01', emergency_contact: 'EMERGENCIA-SECRETA' }] },
     payment_info: 'PIX-DA-DIARIA', valor: 'R$ 9999', cache: 1234,
   };
-  const forn = { funcao: 'X', freela: { nome: 'F', cnpj: '1', telefone: '2', email: 'f@x.com', pix: 'PIX-FORN', payment_info: 'PIX-FORN', endereco: 'RUA-FORN' } };
+  const forn = { funcao: 'X', freela: { nome: 'F', cnpj: '1', telefone: '2', email: 'f@x.com', data_nascimento: '1990-01-01', razao_social: 'RAZAO-SECRETA', pix: 'PIX-FORN', payment_info: 'PIX-FORN', endereco: 'RUA-FORN' } };
   const msg = montarDadosDoTime({ ...baseTime, equipe: [pessoaDoTimeDaEscala(linha), pessoaDoTimeDaEscala(forn)] });
   assert.doesNotMatch(msg, /SECRET|PIX|9999|1234|1990|RUA-FORN/);
   assert.doesNotMatch(SELECT_DADOS_DO_TIME, /pix|payment|address|birth|emergency|valor|cache/i);
@@ -315,7 +322,7 @@ const timePreset = {
   equipe: [
     { nome: 'Ana Souza', funcao: 'Direção', cpf: '111', rg: '222', telefone: '9999', email: 'ana@x.com' },
     { nome: 'Bruno', funcao: 'Câmera', cpf: '333', rg: '', telefone: '', email: '' },
-    { nome: 'Forn LTDA', funcao: 'Drone', fornecedor: true, cnpj: '55', cpf: 'NAO', rg: 'NAO', telefone: '8888', email: 'f@x.com' },
+    { nome: 'Forn LTDA', funcao: 'Drone', fornecedor: true, cpf: '52998224725', rg: '444', telefone: '8888', email: 'f@x.com' },
     { nome: 'Sem Nada' },
   ],
 };
@@ -327,25 +334,25 @@ test('preset completo é o padrão e não muda o formato atual', () => {
   assert.deepEqual(pessoasDe(undefined), [
     '1. Ana Souza – Direção – CPF 111 – RG 222 – Tel. 9999 – ana@x.com',
     '2. Bruno – Câmera – CPF 333',
-    '3. Forn LTDA (fornecedor) – Drone – CNPJ 55 – Tel. 8888 – f@x.com',
+    '3. Forn LTDA (fornecedor) – Drone – CPF 529.982.247-25 – RG 444 – Tel. 8888 – f@x.com',
     '4. Sem Nada',
   ]);
 });
 
 test('Nome + CPF: só nome e CPF (sem função, telefone nem e-mail)', () => {
-  assert.deepEqual(pessoasDe('nome_cpf'), ['1. Ana Souza – CPF 111', '2. Bruno – CPF 333', '3. Forn LTDA (fornecedor) – CNPJ 55', '4. Sem Nada']);
+  assert.deepEqual(pessoasDe('nome_cpf'), ['1. Ana Souza – CPF 111', '2. Bruno – CPF 333', '3. Forn LTDA (fornecedor) – CPF 529.982.247-25', '4. Sem Nada']);
 });
 
 test('Nome + E-mail + CPF: nessa ordem, vazio pulado', () => {
-  assert.deepEqual(pessoasDe('nome_email_cpf'), ['1. Ana Souza – ana@x.com – CPF 111', '2. Bruno – CPF 333', '3. Forn LTDA (fornecedor) – f@x.com – CNPJ 55', '4. Sem Nada']);
+  assert.deepEqual(pessoasDe('nome_email_cpf'), ['1. Ana Souza – ana@x.com – CPF 111', '2. Bruno – CPF 333', '3. Forn LTDA (fornecedor) – f@x.com – CPF 529.982.247-25', '4. Sem Nada']);
 });
 
-test('Nome + E-mail + CPF + RG: RG só para quem tem; fornecedor sem RG', () => {
-  assert.deepEqual(pessoasDe('nome_email_cpf_rg'), ['1. Ana Souza – ana@x.com – CPF 111 – RG 222', '2. Bruno – CPF 333', '3. Forn LTDA (fornecedor) – f@x.com – CNPJ 55', '4. Sem Nada']);
+test('Nome + E-mail + CPF + RG: RG só para quem tem, inclusive fornecedor', () => {
+  assert.deepEqual(pessoasDe('nome_email_cpf_rg'), ['1. Ana Souza – ana@x.com – CPF 111 – RG 222', '2. Bruno – CPF 333', '3. Forn LTDA (fornecedor) – f@x.com – CPF 529.982.247-25 – RG 444', '4. Sem Nada']);
 });
 
-test('Nome + CPF + RG: fornecedor com CNPJ e sem RG', () => {
-  assert.deepEqual(pessoasDe('nome_cpf_rg'), ['1. Ana Souza – CPF 111 – RG 222', '2. Bruno – CPF 333', '3. Forn LTDA (fornecedor) – CNPJ 55', '4. Sem Nada']);
+test('Nome + CPF + RG: fornecedor com CPF e RG', () => {
+  assert.deepEqual(pessoasDe('nome_cpf_rg'), ['1. Ana Souza – CPF 111 – RG 222', '2. Bruno – CPF 333', '3. Forn LTDA (fornecedor) – CPF 529.982.247-25 – RG 444', '4. Sem Nada']);
 });
 
 test('presets parciais mantêm o cabeçalho e a numeração, e nunca imprimem campo em branco', () => {

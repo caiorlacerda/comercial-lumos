@@ -31,15 +31,22 @@ interface Props {
   variante: Variante;
   valor: DadosPagamento;
   onChange: (patch: Partial<DadosPagamento>) => void;
-  /** CPF/CNPJ do cadastro, para avisar quando a chave PIX for de outro documento. */
+  /** CPF/CNPJ de quem recebe, para avisar quando a chave PIX for de outro documento. */
   documentoCadastro: string;
+  titulo?: string;
+  /** Texto do botão "o titular é o próprio" (pessoa, PJ ou empresa). */
+  titularProprio?: { titulo: string; descricao: string };
 }
 
 /**
  * "Como você quer receber?": PIX, banco, agência, conta e titular. Tudo opcional e nada bloqueia;
  * o resultado vira um texto padronizado em `payment_info` (ver `montarPaymentInfo`).
  */
-export default function PagamentoGuiado({ variante, valor, onChange, documentoCadastro }: Props) {
+export default function PagamentoGuiado({
+  variante, valor, onChange, documentoCadastro,
+  titulo = 'Como você quer receber?',
+  titularProprio = { titulo: 'Sou eu', descricao: 'É o CPF ou CNPJ que informei' },
+}: Props) {
   const e = estilosDa(variante);
   const idChave = useId();
   const idBanco = useId();
@@ -92,7 +99,7 @@ export default function PagamentoGuiado({ variante, valor, onChange, documentoCa
   return (
     <div className="space-y-6">
       <div>
-        <h3 className={e.bloco} style={e.blocoStyle}>Como você quer receber?</h3>
+        <h3 className={e.bloco} style={e.blocoStyle}>{titulo}</h3>
         <p className={`${e.ajuda} mt-2`}>Tudo opcional — preencha o que tiver. Você pode completar depois com a equipe.</p>
       </div>
 
@@ -247,7 +254,7 @@ export default function PagamentoGuiado({ variante, valor, onChange, documentoCa
         <span className={e.rotulo} style={e.rotuloStyle}>Titular da conta</span>
         <div role="radiogroup" aria-label="Titular da conta" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {([
-            { id: 'eu' as const, titulo: 'Sou eu', descricao: 'É o CPF ou CNPJ que informei' },
+            { id: 'eu' as const, ...titularProprio },
             { id: 'outro' as const, titulo: 'Outra pessoa ou empresa', descricao: 'Vou informar o titular' },
           ]).map(o => (
             <button

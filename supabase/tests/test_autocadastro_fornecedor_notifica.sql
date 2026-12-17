@@ -12,7 +12,7 @@
 -- (inclui usuários reais, se o banco tiver), então o teste vale em banco de teste ou de produção.
 -- ATENÇÃO ao bloco (F): cria um trigger temporário em notifications, o que segura um lock curto (segundos,
 -- até o ROLLBACK) nessa tabela. Prefira rodar em banco de teste/local.
--- Pré-requisito: migrations 2026121400 e 2026121503 aplicadas.
+-- Pré-requisito: migrations 2026121400, 2026121503 e 2026121900 aplicadas.
 -- Rodar como postgres:
 --     psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_autocadastro_fornecedor_notifica.sql
 -- (ou colar no SQL Editor). Qualquer problema interrompe com "FALHOU: ...".
@@ -64,8 +64,8 @@ INSERT INTO public.app_users (id, auth_user_id, full_name, email, role, status) 
 -- (A) e (B) autocadastro pendente feito pelo anon
 -- ============================================================================
 SET LOCAL ROLE anon;
-INSERT INTO public.fornecedores (id, nome, origem, status_cadastro)
-VALUES ('00000000-0000-4000-c000-000000000001', 'teste aviso um', 'autocadastro', 'pendente');
+INSERT INTO public.fornecedores (id, nome, origem, status_cadastro, cpf, rg, data_nascimento)
+VALUES ('00000000-0000-4000-c000-000000000001', 'teste aviso um', 'autocadastro', 'pendente', '52998224725', '1', '1990-01-01');
 RESET ROLE;
 
 DO $$
@@ -142,13 +142,13 @@ END $$;
 -- (D) mesmo id duas vezes: falha por PK e não avisa de novo
 -- ============================================================================
 SET LOCAL ROLE anon;
-INSERT INTO public.fornecedores (id, nome, origem, status_cadastro)
-VALUES ('00000000-0000-4000-c000-000000000005', 'teste duplo clique', 'autocadastro', 'pendente');
+INSERT INTO public.fornecedores (id, nome, origem, status_cadastro, cpf, rg, data_nascimento)
+VALUES ('00000000-0000-4000-c000-000000000005', 'teste duplo clique', 'autocadastro', 'pendente', '52998224725', '1', '1990-01-01');
 DO $$
 BEGIN
   BEGIN
-    INSERT INTO public.fornecedores (id, nome, origem, status_cadastro)
-    VALUES ('00000000-0000-4000-c000-000000000005', 'teste duplo clique', 'autocadastro', 'pendente');
+    INSERT INTO public.fornecedores (id, nome, origem, status_cadastro, cpf, rg, data_nascimento)
+    VALUES ('00000000-0000-4000-c000-000000000005', 'teste duplo clique', 'autocadastro', 'pendente', '52998224725', '1', '1990-01-01');
     RAISE EXCEPTION 'FALHOU: o segundo insert com o mesmo id deveria falhar';
   EXCEPTION WHEN unique_violation THEN NULL;
   END;
@@ -188,8 +188,8 @@ CREATE TRIGGER trg_teste_falha BEFORE INSERT ON public.notifications
   FOR EACH ROW EXECUTE FUNCTION pg_temp.falha_simulada();
 
 SET LOCAL ROLE anon;
-INSERT INTO public.fornecedores (id, nome, origem, status_cadastro)
-VALUES ('00000000-0000-4000-c000-000000000006', 'teste falha no aviso', 'autocadastro', 'pendente');
+INSERT INTO public.fornecedores (id, nome, origem, status_cadastro, cpf, rg, data_nascimento)
+VALUES ('00000000-0000-4000-c000-000000000006', 'teste falha no aviso', 'autocadastro', 'pendente', '52998224725', '1', '1990-01-01');
 RESET ROLE;
 
 DO $$

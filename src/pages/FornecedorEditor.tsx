@@ -2,18 +2,23 @@ import React, { useEffect, useState } from 'react';
 import { EsqueletoPagina } from '@/components/ui/Esqueleto';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useGoBack } from '@/hooks/useGoBack';
-import { ArrowLeft, Truck, Plus, Trash2, Save } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Truck, Plus, Trash2, Save } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
 import ServicosDatalist from '@/components/common/ServicosDatalist';
 import { useConfirm } from '@/components/ui/useConfirm';
-import CamposDadosCadastrais, { CADASTRO_VAZIO, type DadosCadastro } from '@/components/fornecedor/CamposDadosCadastrais';
+import CamposDadosCadastrais from '@/components/fornecedor/CamposDadosCadastrais';
+import CnpjERazaoSocial from '@/components/fornecedor/CnpjERazaoSocial';
 import PagamentoGuiado from '@/components/fornecedor/PagamentoGuiado';
+import SeletorTipo from '@/components/fornecedor/SeletorTipo';
 import { formatDoc, formatPhone } from '@/lib/format';
+import { hojeLocalISO } from '@/lib/dataSemHora';
 import {
-  inferirAtuacao, lerPaymentInfo, montarPaymentInfo, normalizarParaGravar, PAGAMENTO_VAZIO, tipoDaAtuacao,
-  type DadosPagamento,
+  CADASTRO_VAZIO, colunasDoCadastro, documentosParaEdicao, erroDaDataDeNascimento, erroDoCpf, faltaColunaNova,
+  lerPaymentInfo, montarPaymentInfo, mudancasDosDocumentos, normalizarParaGravar, PAGAMENTO_VAZIO,
+  pendenciasDoProfissional, semColunasNovas, soDigitos, tipoDoFornecedor,
+  type DadosCadastro, type DadosPagamento, type ErrosDoCadastro,
 } from '@/lib/fornecedorDados';
 
 const CurrencyInput = ({ value, onChange, className }: any) => {
@@ -47,8 +52,9 @@ export default function FornecedorEditor() {
 
   const [cadastro, setCadastro] = useState<DadosCadastro>(CADASTRO_VAZIO);
   const [notes, setNotes] = useState('');
-  // Só grava `tipo` se a pessoa mexeu na pergunta "Como você atua?" (a opção de um registro antigo é inferida).
-  const [atuacaoAlterada, setAtuacaoAlterada] = useState(false);
+  // Só grava `tipo` se a pessoa mexeu na escolha (o de um registro antigo pode ter sido deduzido).
+  const [tipoAlterado, setTipoAlterado] = useState(false);
+  const [erros, setErros] = useState<ErrosDoCadastro>({});
   // Linha como veio do banco: tudo o que não for alterado fica como está.
   const [original, setOriginal] = useState<any | null>(null);
 
@@ -60,7 +66,12 @@ export default function FornecedorEditor() {
   const [reorganizando, setReorganizando] = useState(false);
 
   const mudarCadastro = (patch: Partial<DadosCadastro>) => {
-    if (patch.atuacao !== undefined) setAtuacaoAlterada(true);
+    if (patch.tipo !== undefined) setTipoAlterado(true);
+    setErros(prev => {
+      const resto: Record<string, string | undefined> = { ...prev };
+      for (const k of Object.keys(patch)) delete resto[k];
+      return patch.tipo !== undefined ? {} : (resto as ErrosDoCadastro);
+    });
     setCadastro(prev => ({ ...prev, ...patch }));
   };
 
@@ -87,14 +98,24 @@ export default function FornecedorEditor() {
       if (error) throw error;
       
       setOriginal(supplier);
+      // Cadastro antigo com o CPF guardado em `cnpj`: aparece no campo de CPF.
+      const docs = documentosParaEdicao(supplier);
+      const cnpj = docs.cpfNoCnpj ? '' : formatDoc(supplier.cnpj);
+      const razaoSocial = supplier.razao_social || '';
       setCadastro({
-        atuacao: inferirAtuacao({ documento: supplier.cnpj, nome: supplier.nome, tipo: supplier.tipo }),
+        ...CADASTRO_VAZIO,
+        tipo: tipoDoFornecedor(supplier),
         nome: supplier.nome,
-        documento: formatDoc(supplier.cnpj),
+        cpf: formatDoc(docs.cpf),
+        rg: supplier.rg || '',
+        dataNascimento: supplier.data_nascimento || '',
+        recebePorEmpresa: !!(cnpj || razaoSocial),
+        cnpj,
+        razaoSocial,
+        contatoNome: supplier.contato_nome || '',
         telefone: formatPhone(supplier.telefone),
         email: supplier.email || '',
         cidade: supplier.cidade || '',
-        cep: '',
       });
       setNotes(supplier.notes || '');
       const textoPagamento: string = supplier.payment_info || '';
@@ -151,8 +172,32 @@ export default function FornecedorEditor() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const { tipo } = cadastro;
+    if (!tipo) {
+      toast.error('Escolha se é um profissional ou uma empresa.');
+      return;
+    }
     if (!cadastro.nome.trim()) {
       toast.error('O nome do fornecedor é obrigatório.');
+      return;
+    }
+    // Documento e data só são conferidos quando preenchidos e, na edição, quando mudaram:
+    // pendência de cadastro antigo não trava as outras edições.
+    const pessoa = tipo === 'profissional';
+    const docsAntes = documentosParaEdicao(original);
+    const cpf = soDigitos(cadastro.cpf);
+    const novosErros: ErrosDoCadastro = {};
+    if (pessoa && cpf && (!id || cpf !== docsAntes.cpf)) {
+      const erro = erroDoCpf(cpf);
+      if (erro) novosErros.cpf = erro;
+    }
+    if (pessoa && cadastro.dataNascimento && (!id || cadastro.dataNascimento !== original?.data_nascimento)) {
+      const erro = erroDaDataDeNascimento(cadastro.dataNascimento, hojeLocalISO());
+      if (erro) novosErros.dataNascimento = erro;
+    }
+    setErros(novosErros);
+    if (novosErros.cpf || novosErros.dataNascimento) {
+      toast.error(novosErros.cpf ?? novosErros.dataNascimento!);
       return;
     }
 
@@ -160,14 +205,11 @@ export default function FornecedorEditor() {
       setSaving(true);
       let supplierId = id;
 
-      const dados = normalizarParaGravar({
-        nome: cadastro.nome,
-        documento: cadastro.documento,
-        telefone: cadastro.telefone,
-        email: cadastro.email,
-        cidade: cadastro.cidade,
+      // No editor não há o botão "recebo por empresa": a PJ vale quando há CNPJ ou razão social.
+      const dados = colunasDoCadastro({
+        ...cadastro, tipo,
+        recebePorEmpresa: !!(soDigitos(cadastro.cnpj) || cadastro.razaoSocial.trim()),
       });
-      const atuacao = cadastro.atuacao ?? inferirAtuacao({ documento: dados.cnpj, nome: dados.nome });
       const pagamentoGuiado = montarPaymentInfo(pagamento);
 
       // Pagamento de cadastro antigo (texto livre): só muda se a pessoa editar o texto ou reorganizar no formulário guiado.
@@ -192,56 +234,46 @@ export default function FornecedorEditor() {
       let payload: Record<string, any>;
       if (id) {
         // Edição: só vai para o banco o que a pessoa alterou (editar o telefone não reclassifica o tipo
-        // nem reescreve documento, e-mail ou pagamento antigos).
+        // nem reescreve documento, e-mail ou pagamento antigos). Campo que o tipo esconde não é tocado.
         const ref = normalizarParaGravar({
-          nome: original?.nome || '', documento: original?.cnpj || '', telefone: original?.telefone || '',
+          nome: original?.nome || '', documento: '', telefone: original?.telefone || '',
           email: original?.email || '', cidade: original?.cidade || '',
         });
         payload = { updated_at: new Date().toISOString() };
-        for (const k of ['nome', 'cnpj', 'telefone', 'email', 'cidade'] as const) {
+        for (const k of ['nome', 'telefone', 'email', 'cidade'] as const) {
           if (dados[k] !== ref[k]) payload[k] = dados[k];
         }
+        Object.assign(payload, mudancasDosDocumentos(original, { cpf: pessoa ? cpf : docsAntes.cpf, cnpj: cadastro.cnpj }));
+        const texto = (v?: string | null) => (v || '').trim() || null;
+        const campos = pessoa ? ['rg', 'data_nascimento', 'razao_social'] as const : ['razao_social', 'contato_nome'] as const;
+        for (const k of campos) {
+          if (texto(dados[k]) !== texto(original?.[k])) payload[k] = dados[k];
+        }
         if (notes.trim() !== (original?.notes || '').trim()) payload.notes = notes.trim() || null;
-        if (atuacaoAlterada && tipoDaAtuacao(atuacao) !== original?.tipo) payload.tipo = tipoDaAtuacao(atuacao);
+        if (tipoAlterado && tipo !== original?.tipo) payload.tipo = tipo;
         if (paymentInfo !== undefined) payload.payment_info = paymentInfo;
       } else {
         payload = {
           ...dados,
           notes: notes.trim() || null,
-          tipo: tipoDaAtuacao(atuacao),
           payment_info: paymentInfo === undefined ? (pagamentoGuiado || null) : paymentInfo,
           updated_at: new Date().toISOString(),
         };
       }
 
-      // Antes da migration as colunas tipo/cidade não existem; nesse caso
-      // salva sem elas em vez de perder o cadastro.
-      const semColunasNovas = () => {
-        const { tipo: _t, cidade: _c, ...resto } = payload as any;
-        return resto;
-      };
-      if (id) {
-        let { error } = await supabase.from('fornecedores').update(payload).eq('id', id);
-        if (error && /column|tipo|cidade/i.test(error.message)) {
-          ({ error } = await supabase.from('fornecedores').update(semColunasNovas()).eq('id', id));
-        }
-        if (error) throw error;
-      } else {
-        let { data, error } = await supabase
-          .from('fornecedores')
-          .insert([{ ...payload, created_by: profile?.id }])
-          .select()
-          .single();
-        if (error && /column|tipo|cidade/i.test(error.message)) {
-          ({ data, error } = await supabase
-            .from('fornecedores')
-            .insert([{ ...semColunasNovas(), created_by: profile?.id }])
-            .select()
-            .single());
-        }
-        if (error) throw error;
-        supplierId = data.id;
+      const gravar = async (p: Record<string, any>): Promise<{ data: { id: string } | null; error: any }> => id
+        ? { data: { id }, error: (await supabase.from('fornecedores').update(p).eq('id', id)).error }
+        : supabase.from('fornecedores').insert([{ ...p, created_by: profile?.id }]).select('id').single();
+
+      let { data, error } = await gravar(payload);
+      // Banco ainda sem as colunas novas: grava no formato antigo, sem perder o que foi informado.
+      if (faltaColunaNova(error)) {
+        const antigo = semColunasNovas(payload, { cnpj: original?.cnpj, notes: original?.notes });
+        ({ data, error } = await gravar(antigo.payload));
+        if (!error && antigo.foiParaAsNotas) toast.info('O banco ainda não tem os campos novos: parte dos dados foi guardada nas observações.');
       }
+      if (error) throw error;
+      if (!id) supplierId = data!.id;
 
       // Save/Upsert Services
       if (supplierId) {
@@ -300,6 +332,11 @@ export default function FornecedorEditor() {
     }
   };
 
+  const empresa = cadastro.tipo === 'empresa';
+  // O aviso olha o que está salvo (só em cadastro que já existe).
+  const pendencias = id && original && cadastro.tipo === 'profissional' ? pendenciasDoProfissional(original) : [];
+  const listar = (itens: string[]) => itens.length > 1 ? `${itens.slice(0, -1).join(', ')} e ${itens.at(-1)}` : itens[0];
+
   if (loading) {
     return (
       <EsqueletoPagina />
@@ -330,14 +367,40 @@ export default function FornecedorEditor() {
         </div>
 
         <form onSubmit={handleSave} className="space-y-8">
-          <CamposDadosCadastrais
-            variante="interno"
-            valor={cadastro}
-            onChange={mudarCadastro}
-            avisarSemEmail
-          />
+          <SeletorTipo variante="interno" valor={cadastro.tipo} onChange={tipo => mudarCadastro({ tipo })} />
 
-          <div className="space-y-4 pt-6 border-t border-lumos-border/40">
+          {pendencias.length > 0 && (
+            <div role="status" className="flex items-start gap-3 rounded-lumos border border-lumos-yellow/50 bg-lumos-yellow/10 p-3">
+              <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-lumos-yellow" />
+              <p className="text-xs text-lumos-text-primary">
+                <b>Cadastro com pendência:</b> falta {listar(pendencias)}. Dá para salvar outras alterações e completar depois.
+              </p>
+            </div>
+          )}
+
+          {cadastro.tipo && (
+            <>
+              <CamposDadosCadastrais
+                key={cadastro.tipo}
+                variante="interno"
+                valor={cadastro}
+                onChange={mudarCadastro}
+                erros={erros}
+                avisarSemEmail
+              />
+
+              <div className="space-y-4 pt-6 border-t border-lumos-border/40">
+                {!empresa && (
+                  <>
+                    <h3 className="text-base font-bold text-lumos-text-primary uppercase tracking-wider">
+                      Dados da empresa para pagamento (PJ / MEI)
+                    </h3>
+                    <p className="text-[11px] text-lumos-text-secondary">Preencha só se a pessoa recebe por PJ ou MEI.</p>
+                    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                      <CnpjERazaoSocial variante="interno" valor={cadastro} onChange={mudarCadastro} />
+                    </div>
+                  </>
+                )}
             {pagamentoLegado && !reorganizando ? (
               <div className="space-y-3">
                 <h3 className="text-xs font-bold uppercase tracking-widest text-lumos-text-secondary">Dados de pagamento</h3>
@@ -370,11 +433,17 @@ export default function FornecedorEditor() {
                   variante="interno"
                   valor={pagamento}
                   onChange={patch => setPagamento(prev => ({ ...prev, ...patch }))}
-                  documentoCadastro={cadastro.documento}
+                  documentoCadastro={empresa || cadastro.cnpj ? cadastro.cnpj : cadastro.cpf}
+                  titulo={empresa ? 'Dados de pagamento da empresa' : 'Conta ou PIX para pagamento'}
+                  titularProprio={empresa || cadastro.cnpj
+                    ? { titulo: empresa ? 'A própria empresa' : 'A PJ do profissional', descricao: 'É o CNPJ informado' }
+                    : { titulo: 'A própria pessoa', descricao: 'É o CPF informado' }}
                 />
               </>
             )}
-          </div>
+              </div>
+            </>
+          )}
 
           <div className="space-y-2">
             <label className="block text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">Observações Gerais</label>

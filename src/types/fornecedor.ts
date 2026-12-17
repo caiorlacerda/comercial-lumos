@@ -1,6 +1,16 @@
 export interface Fornecedor {
   id: string;
   nome: string;
+  tipo?: 'profissional' | 'empresa';
+  cpf?: string | null;
+  rg?: string | null;
+  data_nascimento?: string | null;
+  razao_social?: string | null;
+  contato_nome?: string | null;
+  cidade?: string | null;
+  origem?: string | null;
+  status_cadastro?: string | null;
+  /** CNPJ da empresa (a própria, ou a PJ que paga o profissional). Registro antigo pode ter um CPF aqui. */
   cnpj?: string | null;
   telefone?: string | null;
   email?: string | null;

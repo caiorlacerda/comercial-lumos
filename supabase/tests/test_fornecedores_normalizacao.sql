@@ -1,13 +1,17 @@
 -- supabase/tests/test_fornecedores_normalizacao.sql
--- Teste da migration 2026121400_fornecedores_normalizacao_e_rls_anon.sql:
+-- Teste das migrations 2026121400_fornecedores_normalizacao_e_rls_anon.sql e
+-- 2026121900_fornecedores_pessoa_empresa.sql:
 --   (A) triggers de normalização de `fornecedores` e `fornecedor_servicos`;
 --   (B) o UPDATE só normaliza a coluna que mudou;
 --   (C) o trigger nunca dá RAISE EXCEPTION;
---   (D) RLS do cadastro público (papel anon).
+--   (D) trigger de `fornecedor_servicos`;
+--   (E) RLS do cadastro público (papel anon);
+--   (F) colunas de pessoa e empresa: normalização, CHECK de tipo e backfill do CPF;
+--   (G) o que o banco exige do cadastro público de pessoa e de empresa.
 --
 -- Roda inteiro dentro de uma transação e desfaz tudo no fim (ROLLBACK): não deixa dado nenhum.
 -- Todos os dados são fictícios (nomes inventados, CPF/CNPJ com dígito verificador correto).
--- Pré-requisito: a migration 2026121400 aplicada.
+-- Pré-requisito: as duas migrations aplicadas.
 -- Rodar como postgres:
 --     psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_fornecedores_normalizacao.sql
 -- (ou colar no SQL Editor). Qualquer problema interrompe com "FALHOU: ...".
@@ -88,6 +92,18 @@ BEGIN
   END;
   IF n <> 0 THEN RAISE EXCEPTION 'FALHOU: % (leu % linha[s])', p_rotulo, n; END IF;
 END $$;
+
+-- INSERT de um cadastro público de profissional válido, com as trocas pedidas (null apaga o campo).
+CREATE FUNCTION pg_temp.cadastro(p jsonb DEFAULT '{}') RETURNS text LANGUAGE sql AS $$
+  WITH j AS (
+    SELECT jsonb_build_object('id', gen_random_uuid(), 'nome', 'Cadastro Público', 'origem', 'autocadastro',
+                              'status_cadastro', 'pendente', 'tipo', 'profissional', 'cpf', '52998224725',
+                              'rg', '12.345.678-9', 'data_nascimento', '1990-03-05') || p AS v
+  ), c AS (SELECT string_agg(quote_ident(k), ', ') AS cols FROM j, jsonb_object_keys(j.v) AS k)
+  SELECT format('INSERT INTO public.fornecedores (%s) SELECT %s FROM jsonb_populate_record(NULL::public.fornecedores, %L::jsonb)',
+                c.cols, c.cols, j.v)
+    FROM j, c;
+$$;
 
 -- ============================================================================
 -- A) TRIGGER DE fornecedores: cada regra
@@ -352,21 +368,12 @@ SET LOCAL ROLE anon;
 
 -- E1. fornecedores: só entra pendente + autocadastro + sem created_by.
 SELECT pg_temp.deve_passar(
-  $q$INSERT INTO public.fornecedores (id, nome, origem, status_cadastro, tipo, cidade, created_at, updated_at)
-     VALUES ('00000000-0000-4000-f000-0000000000c1', 'Cadastro Público', 'autocadastro', 'pendente', 'profissional', 'São Paulo, SP', now(), now())$q$,
+  pg_temp.cadastro('{"id": "00000000-0000-4000-f000-0000000000c1", "cidade": "São Paulo, SP"}'),
   'anon cadastra fornecedor pendente/autocadastro');
-SELECT pg_temp.deve_negar(
-  $q$INSERT INTO public.fornecedores (id, nome, origem, status_cadastro) VALUES (gen_random_uuid(), 'Sem Pendente', 'autocadastro', 'aprovado')$q$,
-  'anon não cria fornecedor já aprovado');
-SELECT pg_temp.deve_negar(
-  $q$INSERT INTO public.fornecedores (id, nome, origem, status_cadastro) VALUES (gen_random_uuid(), 'Origem Interna', 'interno', 'pendente')$q$,
-  'anon não cria fornecedor com origem interno');
-SELECT pg_temp.deve_negar(
-  $q$INSERT INTO public.fornecedores (id, nome, origem, status_cadastro) VALUES (gen_random_uuid(), 'Origem Manual', 'manual', 'pendente')$q$,
-  'anon não cria fornecedor com origem manual');
-SELECT pg_temp.deve_negar(
-  $q$INSERT INTO public.fornecedores (id, nome, origem, status_cadastro, created_by) VALUES (gen_random_uuid(), 'Com Autor', 'autocadastro', 'pendente', '00000000-0000-4000-b000-0000000000d1')$q$,
-  'anon não cria fornecedor com created_by');
+SELECT pg_temp.deve_negar(pg_temp.cadastro('{"status_cadastro": "aprovado"}'), 'anon não cria fornecedor já aprovado');
+SELECT pg_temp.deve_negar(pg_temp.cadastro('{"origem": "interno"}'), 'anon não cria fornecedor com origem interno');
+SELECT pg_temp.deve_negar(pg_temp.cadastro('{"origem": "manual"}'), 'anon não cria fornecedor com origem manual');
+SELECT pg_temp.deve_negar(pg_temp.cadastro('{"created_by": "00000000-0000-4000-b000-0000000000d1"}'), 'anon não cria fornecedor com created_by');
 -- O default de status/origem (aprovado/manual) também não passa: o front sempre manda os dois.
 SELECT pg_temp.deve_negar(
   $q$INSERT INTO public.fornecedores (id, nome) VALUES (gen_random_uuid(), 'Sem Status')$q$,
@@ -438,6 +445,104 @@ BEGIN
     RAISE NOTICE 'E5 pulado: is_equipe_interna() é falso neste ambiente (sem usuário da equipe simulado)';
   END IF;
 END $$;
+RESET ROLE;
+
+-- ============================================================================
+-- F) COLUNAS DE PESSOA E EMPRESA
+-- ============================================================================
+DO $$
+DECLARE v_id uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO public.fornecedores (id, nome, cpf, rg, razao_social, contato_nome)
+  VALUES (v_id, 'Teste Pessoa', ' 529.982.247-25 ', '  12.345.678-9 ', E'  Alfa Ltda\n', '  Bia Lima ');
+  PERFORM pg_temp.igual(pg_temp.f(v_id, 'cpf'), '52998224725', 'cpf: só dígitos');
+  PERFORM pg_temp.igual(pg_temp.f(v_id, 'rg'), '12.345.678-9', 'rg: só btrim');
+  PERFORM pg_temp.igual(pg_temp.f(v_id, 'razao_social'), 'Alfa Ltda', 'razao_social: só btrim');
+  PERFORM pg_temp.igual(pg_temp.f(v_id, 'contato_nome'), 'Bia Lima', 'contato_nome: só btrim');
+
+  UPDATE public.fornecedores SET cpf = 'sem', rg = '   ', razao_social = '', contato_nome = ' ' WHERE id = v_id;
+  PERFORM pg_temp.igual(pg_temp.f(v_id, 'cpf'), NULL, 'cpf sem dígito vira NULL');
+  PERFORM pg_temp.igual(pg_temp.f(v_id, 'rg'), NULL, 'rg vazio vira NULL');
+  PERFORM pg_temp.igual(pg_temp.f(v_id, 'razao_social'), NULL, 'razao_social vazia vira NULL');
+  PERFORM pg_temp.igual(pg_temp.f(v_id, 'contato_nome'), NULL, 'contato_nome vazio vira NULL');
+  RAISE NOTICE 'F1 normalização das colunas novas ok';
+END $$;
+
+SELECT pg_temp.confere(
+  (SELECT count(*) = 1 FROM pg_constraint WHERE conrelid = 'public.fornecedores'::regclass AND conname = 'fornecedores_tipo_check'),
+  'F2 constraint de tipo existe');
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO public.fornecedores (id, nome, tipo) VALUES (gen_random_uuid(), 'Tipo Errado', 'mei');
+    RAISE EXCEPTION 'FALHOU: F2 tipo fora da lista deveria ser recusado';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END $$;
+
+-- F3. Backfill. O UPDATE abaixo é o mesmo da migration 2026121900 (rodado aqui sobre linhas de teste).
+ALTER TABLE public.fornecedores DISABLE TRIGGER trg_fornecedores_normalizar;
+INSERT INTO public.fornecedores (id, nome, tipo, cnpj, cpf) VALUES
+  ('00000000-0000-4000-f000-0000000000f1', 'CPF no campo cnpj', 'profissional', '529.982.247-25', NULL),
+  ('00000000-0000-4000-f000-0000000000f2', 'PJ do profissional', 'profissional', '11222333000181', NULL),
+  ('00000000-0000-4000-f000-0000000000f3', 'Empresa com 11',     'empresa',      '52998224725',    NULL),
+  ('00000000-0000-4000-f000-0000000000f4', 'Já tem CPF',         'profissional', '12345678909',    '52998224725'),
+  ('00000000-0000-4000-f000-0000000000f5', 'Fora do padrão',     'profissional', '12345',          NULL);
+ALTER TABLE public.fornecedores ENABLE TRIGGER trg_fornecedores_normalizar;
+
+DO $$
+DECLARE n int;
+BEGIN
+  FOR i IN 1..2 LOOP   -- a segunda volta não pode mudar nada (idempotente)
+    UPDATE public.fornecedores
+       SET cpf  = regexp_replace(cnpj, '\D', '', 'g'),
+           cnpj = NULL
+     WHERE tipo = 'profissional'
+       AND cpf IS NULL
+       AND regexp_replace(coalesce(cnpj, ''), '\D', '', 'g') ~ '^\d{11}$'
+       AND id::text LIKE '00000000-0000-4000-f000-0000000000f%';
+    GET DIAGNOSTICS n = ROW_COUNT;
+    PERFORM pg_temp.confere(n = CASE WHEN i = 1 THEN 1 ELSE 0 END, format('F3 volta %s do backfill alterou %s linha(s)', i, n));
+  END LOOP;
+  PERFORM pg_temp.igual(pg_temp.f('00000000-0000-4000-f000-0000000000f1', 'cpf'), '52998224725', 'F3 CPF movido');
+  PERFORM pg_temp.igual(pg_temp.f('00000000-0000-4000-f000-0000000000f1', 'cnpj'), NULL, 'F3 cnpj limpo');
+  PERFORM pg_temp.igual(pg_temp.f('00000000-0000-4000-f000-0000000000f2', 'cnpj'), '11222333000181', 'F3 CNPJ de 14 fica');
+  PERFORM pg_temp.igual(pg_temp.f('00000000-0000-4000-f000-0000000000f3', 'cnpj'), '52998224725', 'F3 empresa não é tocada');
+  PERFORM pg_temp.igual(pg_temp.f('00000000-0000-4000-f000-0000000000f4', 'cnpj'), '12345678909', 'F3 quem já tem CPF não é tocado');
+  PERFORM pg_temp.igual(pg_temp.f('00000000-0000-4000-f000-0000000000f5', 'cnpj'), '12345', 'F3 fora do padrão não é tocado');
+  RAISE NOTICE 'F3 backfill ok';
+END $$;
+
+-- ============================================================================
+-- G) O QUE O BANCO EXIGE DO CADASTRO PÚBLICO
+-- ============================================================================
+SELECT pg_temp.confere(
+  NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'fornecedores'
+                AND cmd IN ('INSERT', 'ALL') AND 'anon' = ANY (roles) AND policyname <> 'anon pode cadastrar fornecedor'),
+  'G0 não há outra policy de INSERT para o anon (policies permissivas se somam)');
+
+SET LOCAL ROLE anon;
+
+-- Pessoa: CPF, RG e data de nascimento; CNPJ é opcional e, se vier, tem 14 dígitos.
+SELECT pg_temp.deve_passar(pg_temp.cadastro(), 'G1 pessoa completa');
+SELECT pg_temp.deve_passar(pg_temp.cadastro('{"cpf": "529.982.247-25"}'), 'G1 CPF mascarado: o trigger normaliza antes da policy');
+SELECT pg_temp.deve_passar(pg_temp.cadastro('{"cnpj": "11.222.333/0001-81", "razao_social": "Minha PJ"}'), 'G1 pessoa que recebe por PJ');
+SELECT pg_temp.deve_negar(pg_temp.cadastro('{"cpf": null}'), 'G1 sem CPF');
+SELECT pg_temp.deve_negar(pg_temp.cadastro('{"cpf": "11222333000181"}'), 'G1 CNPJ no lugar do CPF');
+SELECT pg_temp.deve_negar(pg_temp.cadastro('{"cpf": "123"}'), 'G1 CPF incompleto');
+SELECT pg_temp.deve_negar(pg_temp.cadastro('{"rg": null}'), 'G1 sem RG');
+SELECT pg_temp.deve_negar(pg_temp.cadastro('{"rg": "   "}'), 'G1 RG em branco');
+SELECT pg_temp.deve_negar(pg_temp.cadastro('{"data_nascimento": null}'), 'G1 sem data de nascimento');
+SELECT pg_temp.deve_negar(pg_temp.cadastro('{"cnpj": "52998224725"}'), 'G1 CPF no campo de CNPJ');
+
+-- Empresa: CNPJ e razão social; não precisa de CPF, RG nem nascimento.
+SELECT pg_temp.deve_passar(
+  pg_temp.cadastro('{"tipo": "empresa", "cpf": null, "rg": null, "data_nascimento": null, "cnpj": "11222333000181", "razao_social": "Alfa Ltda"}'),
+  'G2 empresa completa');
+SELECT pg_temp.deve_negar(pg_temp.cadastro('{"tipo": "empresa", "razao_social": "Alfa Ltda"}'), 'G2 empresa sem CNPJ');
+SELECT pg_temp.deve_negar(pg_temp.cadastro('{"tipo": "empresa", "cnpj": "11222333000181"}'), 'G2 empresa sem razão social');
+SELECT pg_temp.deve_negar(pg_temp.cadastro('{"tipo": "empresa", "cnpj": "52998224725", "razao_social": "Alfa"}'), 'G2 empresa com CPF no CNPJ');
+
 RESET ROLE;
 
 SELECT 'TODOS OS TESTES PASSARAM' AS resultado;

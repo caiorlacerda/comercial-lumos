@@ -11,7 +11,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
 import { formatName, formatDoc, formatPhone } from '@/lib/format';
-import { linkDoWhatsApp } from '@/lib/fornecedorDados';
+import { cnpjDaEmpresa, cpfDoFornecedor, cpfPendente, linkDoWhatsApp, tipoDoFornecedor } from '@/lib/fornecedorDados';
 import Modal from '@/components/common/Modal';
 import Select from '@/components/ui/Select';
 import { useToast } from '@/context/ToastContext';
@@ -27,15 +27,19 @@ import { MobileCardList, MobileCard } from '@/components/ui/MobileCards';
 type Aba = 'profissionais' | 'empresas';
 
 const digits = (s?: string | null) => (s || '').replace(/\D/g, '');
-// Antes da migration não existe f.tipo; a heurística marca empresa só quando o
-// nome tem cara de empresa (MEI de freelancer continua profissional).
-const NOME_EMPRESA = /ltda|eireli|\bs\.?a\.?\b|produç|producoes|studio|filmes?\b|locadora|rental|marketing|log[íi]stica|equipamentos|serviços|servicos/i;
-const tipoDoFornecedor = (f: any): 'profissional' | 'empresa' => {
-  if (f.tipo) return f.tipo === 'empresa' ? 'empresa' : 'profissional';
-  return digits(f.cnpj).length === 14 && NOME_EMPRESA.test(f.nome || '') ? 'empresa' : 'profissional';
-};
-
 const waLink = linkDoWhatsApp;
+
+/** Documentos na linha: o da pessoa e, separado, o CNPJ da PJ que recebe por ela. */
+function documentosDaLinha(f: any): string[] {
+  const cnpj = cnpjDaEmpresa(f);
+  if (tipoDoFornecedor(f) === 'empresa') return cnpj ? [`CNPJ ${formatDoc(cnpj)}`] : f.cnpj ? [f.cnpj] : [];
+  const cpf = cpfDoFornecedor(f);
+  return [cpf ? `CPF ${formatDoc(cpf)}` : '', cnpj ? `PJ: CNPJ ${formatDoc(cnpj)}` : ''].filter(Boolean);
+}
+
+const SeloCpfPendente = () => (
+  <span className="bg-lumos-text-secondary/10 text-lumos-text-secondary text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded border border-lumos-border flex-shrink-0 whitespace-nowrap">CPF pendente</span>
+);
 
 const iniciais = (nome: string) =>
   nome.trim().split(/\s+/).slice(0, 2).map(p => inicial(p).toUpperCase()).join('');
@@ -60,8 +64,10 @@ export default function Fornecedores() {
   useEffect(() => {
     if (abaParam === 'notas') navigate('/financeiro/notas', { replace: true });
   }, [abaParam, navigate]);
+  const [soPendentes, setSoPendentes] = useState(false);
   const mudarAba = (a: Aba) => {
     setAba(a);
+    setSoPendentes(false);
     setSearchParams(a === 'profissionais' ? {} : { tab: a }, { replace: true });
   };
 
@@ -131,7 +137,9 @@ export default function Fornecedores() {
       if (!term) return true;
       return f.nome.toLowerCase().includes(term)
         || (f.cnpj || '').toLowerCase().includes(term)
-        || (buscaPorDigitos && (digits(f.cnpj).includes(termDigitos) || digits(f.telefone).includes(termDigitos)))
+        || (f.razao_social || '').toLowerCase().includes(term)
+        || (f.contato_nome || '').toLowerCase().includes(term)
+        || (buscaPorDigitos && [f.cpf, f.cnpj, f.telefone].some(v => digits(v).includes(termDigitos)))
         || (f.cidade || '').toLowerCase().includes(term)
         || (f.servicos || []).some((s: any) => s.tipo_servico.toLowerCase().includes(term));
     });
@@ -141,7 +149,10 @@ export default function Fornecedores() {
   const empresas = filtrados.filter(f => tipoDoFornecedor(f) === 'empresa');
   const totalProfissionais = fornecedores.filter(f => tipoDoFornecedor(f) === 'profissional').length;
   const totalEmpresas = fornecedores.length - totalProfissionais;
-  const listaAtiva = aba === 'empresas' ? empresas : profissionais;
+  const totalPendentes = fornecedores.filter(cpfPendente).length;
+  // Sem pendência nenhuma o filtro some; não pode continuar ligado escondendo a lista.
+  const filtrandoPendentes = aba === 'profissionais' && soPendentes && totalPendentes > 0;
+  const listaAtiva = aba === 'empresas' ? empresas : filtrandoPendentes ? profissionais.filter(cpfPendente) : profissionais;
 
   return (
     <div className="space-y-5 font-work-sans">
@@ -184,6 +195,21 @@ export default function Fornecedores() {
           </span>
         </h2>
         <div className="flex flex-wrap items-center gap-2">
+          {aba === 'profissionais' && totalPendentes > 0 && (
+            <button
+              type="button"
+              aria-pressed={filtrandoPendentes}
+              onClick={() => setSoPendentes(v => !v)}
+              className={clsx(
+                'h-9 px-3 rounded-full border text-xs font-bold transition-colors whitespace-nowrap',
+                filtrandoPendentes
+                  ? 'border-lumos-yellow bg-lumos-yellow/10 text-lumos-yellow'
+                  : 'border-lumos-border text-lumos-text-secondary hover:text-lumos-text-primary',
+              )}
+            >
+              CPF pendente ({totalPendentes})
+            </button>
+          )}
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-lumos-text-secondary pointer-events-none" />
             <input
@@ -243,11 +269,12 @@ export default function Fornecedores() {
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
                                 <span className="font-bold text-lumos-text-primary truncate">{formatName(f.nome)}</span>
+                                {cpfPendente(f) && <SeloCpfPendente />}
                                 {f.status_cadastro === 'pendente' && (
                                   <span className="bg-yellow-500/15 text-yellow-500 text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded border border-yellow-500/20 flex-shrink-0">Pendente</span>
                                 )}
                               </div>
-                              {f.cnpj && <div className="text-[10px] text-lumos-text-secondary">{formatDoc(f.cnpj)}</div>}
+                              {documentosDaLinha(f).map(d => <div key={d} className="text-[10px] text-lumos-text-secondary">{d}</div>)}
                             </div>
                           </div>
                         </td>
@@ -325,6 +352,9 @@ export default function Fornecedores() {
                           <div className="text-[11px] text-lumos-text-secondary truncate">
                             {[f.cidade, formatPhone(f.telefone), f.email].filter(Boolean).join(' · ') || '—'}
                           </div>
+                          {documentosDaLinha(f).length > 0 && (
+                            <div className="text-[11px] text-lumos-text-secondary truncate">{documentosDaLinha(f).join(' · ')}</div>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-center gap-1 flex-shrink-0">
@@ -346,6 +376,7 @@ export default function Fornecedores() {
                         </button>
                       </div>
                     </div>
+                    {cpfPendente(f) && <div className="mt-1"><SeloCpfPendente /></div>}
                     {f.servicos?.length ? (
                       <div className="flex flex-wrap gap-1 mt-1.5">
                         {f.servicos.map((s: any) => (
