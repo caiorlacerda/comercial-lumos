@@ -3,7 +3,7 @@
 // em silêncio, sem toast e sem erro para o fornecedor. CPF nunca é consultado.
 //
 // A parte de mapeamento é pura (testável com `node --test`); só `buscarJson` usa `fetch`.
-import { nomeLimpoEFormatado, soDigitos, validarCnpj, type Atuacao } from './fornecedorDados.ts';
+import { nomeLimpoEFormatado, soDigitos, validarCnpj, type Atuacao, type TipoFornecedor } from './fornecedorDados.ts';
 import { formatName } from './format.ts';
 
 export interface OpcoesDeConsulta {
@@ -104,6 +104,28 @@ export function nomeSugeridoDaReceita(d: DadosCnpj, atuacao: Atuacao | null): st
   const razaoLimpa = nomeLimpoEFormatado(d.razaoSocial);
   const fantasiaLimpa = nomeLimpoEFormatado(d.nomeFantasia);
   return comoMei ? razaoLimpa || fantasiaLimpa : fantasiaLimpa || razaoLimpa;
+}
+
+/**
+ * O que a Receita preenche no formulário. Profissional que recebe por PJ: SÓ a razão social —
+ * o nome é o da pessoa e nunca é tocado. Empresa: razão social, nome de exibição e cidade.
+ * Sem `trocar`, só preenche o que está vazio (ou o que a própria Receita preencheu antes).
+ */
+export function patchDaReceita(
+  atual: { tipo: TipoFornecedor | null; nome: string; razaoSocial: string; cidade: string },
+  d: DadosCnpj,
+  opts: { trocar?: boolean; razaoAnterior?: string } = {},
+): { nome?: string; razaoSocial?: string; cidade?: string } {
+  const patch: { nome?: string; razaoSocial?: string; cidade?: string } = {};
+  const razao = d.razaoSocial.replace(/\s+/g, ' ').trim();
+  const livre = (v: string) => opts.trocar || !v.trim();
+  if (razao && razao !== atual.razaoSocial && (livre(atual.razaoSocial) || atual.razaoSocial === opts.razaoAnterior)) patch.razaoSocial = razao;
+  if (atual.tipo === 'empresa') {
+    const nome = nomeSugeridoDaReceita(d, 'empresa');
+    if (nome && nome !== atual.nome && livre(atual.nome)) patch.nome = nome;
+    if (d.cidade && !atual.cidade.trim()) patch.cidade = d.cidade;
+  }
+  return patch;
 }
 
 const cacheDeCnpj = new Map<string, Promise<DadosCnpj | null>>();

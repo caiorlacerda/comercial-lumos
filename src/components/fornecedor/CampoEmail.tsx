@@ -1,4 +1,4 @@
-import { useId, useState, type Ref } from 'react';
+import { useId, useState } from 'react';
 import { emailValido, normalizarEmail, sugerirDominio } from '@/lib/fornecedorDados';
 import AvisoCampo from './AvisoCampo';
 import { estilosDa, type Variante } from './estilos';
@@ -8,11 +8,12 @@ interface Props {
   variante: Variante;
   valor: string;
   onChange: (v: string) => void;
-  /** Cadastro público: o único campo novo obrigatório (com formato válido). */
+  /** Cadastro público: obrigatório, com formato válido. */
   obrigatorio?: boolean;
   /** Mensagem de erro vinda do envio (campo vazio ou formato inválido). */
   erro?: string | null;
-  inputRef?: Ref<HTMLInputElement>;
+  /** Nome do campo, usado para levar o foco ao primeiro erro. */
+  campo?: string;
   /** Editor interno: avisa que sem e-mail não dá para convidar para o Acesso Freela nem cobrar a NF. */
   avisarSemEmail?: boolean;
   rotulo?: string;
@@ -21,7 +22,7 @@ interface Props {
 const MENSAGEM_OBRIGATORIO = 'Informe seu e-mail para enviar o cadastro.';
 
 /** E-mail com sugestão de domínio ("Você quis dizer ana@gmail.com?") e aviso de formato. */
-export default function CampoEmail({ variante, valor, onChange, obrigatorio, erro, inputRef, avisarSemEmail, rotulo = 'E-mail' }: Props) {
+export default function CampoEmail({ variante, valor, onChange, obrigatorio, erro, campo, avisarSemEmail, rotulo = 'E-mail' }: Props) {
   const id = useId();
   const e = estilosDa(variante);
   const [tocado, setTocado] = useState(false);
@@ -42,7 +43,7 @@ export default function CampoEmail({ variante, valor, onChange, obrigatorio, err
       </label>
       <input
         id={id}
-        ref={inputRef}
+        data-campo={campo}
         type="email"
         inputMode="email"
         autoComplete="email"

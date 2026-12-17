@@ -13,7 +13,8 @@ import { previsaoParaDiaria, type PrevisaoDia } from '@/lib/weather';
 import { duracaoDaDiaria, horarioInvalido, textoDoHorario } from '@/lib/horarioDiaria';
 import { consultaDeClima, type Local } from '@/lib/locais';
 import { DATA_MAXIMA, DATA_MINIMA, anoDaDiariaInvalido, avisoDoAno } from '@/lib/dataDaDiaria';
-import { PRESETS_DE_DADOS_DO_TIME, SELECT_DADOS_DO_TIME, linkDoMapa, funcaoNoProjetoPorPessoa, montarDadosDoTime, montarMensagemDaDiaria, type PresetDeDadosDoTime, mostraConfirmacao, pessoaDoTimeDaEscala, resumoDeConfirmacao, camposDaConfirmacao, avisoDeConfirmadosNaDataAntiga } from '@/lib/regrasDaEscala';
+import { PRESETS_DE_DADOS_DO_TIME, SELECT_DADOS_DO_TIME, SELECT_DADOS_DO_TIME_ANTIGO, linkDoMapa, funcaoNoProjetoPorPessoa, montarDadosDoTime, montarMensagemDaDiaria, type PresetDeDadosDoTime, mostraConfirmacao, pessoaDoTimeDaEscala, resumoDeConfirmacao, camposDaConfirmacao, avisoDeConfirmadosNaDataAntiga } from '@/lib/regrasDaEscala';
+import { faltaColunaNova } from '@/lib/fornecedorDados';
 import { levarDiariaAoCalendario } from '@/lib/calendarioDaDiaria';
 import { excluirDiaria } from '@/lib/excluirDiaria';
 import SeletorDeProjetoDaDiaria from '@/components/producao/SeletorDeProjetoDaDiaria';
@@ -215,8 +216,12 @@ export default function DiariaModal({ projectId: projetoDeFora, diariaId, inicia
     if (!id || !salvo || !podeCopiarDadosDoTime || copiandoDados) return;
     setCopiandoDados(true);
     try {
+      const buscarEscala = async () => {
+        const r = await supabase.from('diaria_members').select(SELECT_DADOS_DO_TIME).eq('diaria_id', id);
+        return faltaColunaNova(r.error) ? supabase.from('diaria_members').select(SELECT_DADOS_DO_TIME_ANTIGO).eq('diaria_id', id) : r;
+      };
       const [escala, doProjeto] = await Promise.all([
-        supabase.from('diaria_members').select(SELECT_DADOS_DO_TIME).eq('diaria_id', id),
+        buscarEscala(),
         // Função de quem está sem função na diária: a da pessoa no projeto. Se esta busca falhar, segue sem ela.
         projectId ? supabase.from('project_members').select('user_id, freela_id, funcao').eq('project_id', projectId) : Promise.resolve({ data: [] as any[] }),
       ]);

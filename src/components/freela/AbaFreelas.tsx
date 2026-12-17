@@ -40,7 +40,8 @@ export default function AbaFreelas() {
     const porFornecedor = new Map(logins.filter(l => l.fornecedor_id).map(l => [l.fornecedor_id!, l]));
     const ids = new Set(fornecedores.map(x => x.id));
     const todas: Linha[] = [
-      ...fornecedores.map(x => {
+      // Empresa só aparece se já tiver um login vinculado: convite novo é para pessoa.
+      ...fornecedores.filter(x => x.tipo !== 'empresa' || porFornecedor.has(x.id)).map(x => {
         const login = porFornecedor.get(x.id) ?? null;
         return { chave: x.id, nome: x.nome, email: login?.email ?? x.email ?? '', fornecedor: x, login };
       }),

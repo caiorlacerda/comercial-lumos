@@ -1,13 +1,14 @@
 // Regras puras do cadastro de fornecedor: documento, telefone, e-mail, nome, pagamento.
 // Sem React, Supabase nem alias "@/" — o `node --test` importa este arquivo direto.
 //
-// Princípio: nada aqui bloqueia o envio. Cada função devolve um AVISO com a correção
-// pronta (ou um valor normalizado); quem decide é o fornecedor.
+// Os avisos (nome, documento, telefone, e-mail, PIX) só sugerem a correção; quem decide é o
+// fornecedor. O que BLOQUEIA o envio é só o que está em `errosDoCadastro`.
 import { acharBanco } from './bancos.ts';
 import { formatName } from './format.ts';
 
-// ───────────────────────── Atuação ("Como você atua?") ─────────────────────────
+// ───────────────────────── Atuação e tipo de cadastro ─────────────────────────
 
+/** Só decide o tom dos avisos (nome, documento). O tipo do cadastro é escolhido na tela. */
 export type Atuacao = 'pf' | 'mei' | 'empresa';
 export type TipoFornecedor = 'profissional' | 'empresa';
 
@@ -17,24 +18,7 @@ export const ROTULO_ATUACAO: Record<Atuacao, string> = {
   empresa: 'Empresa',
 };
 
-/** PF e MEI são "profissional"; só Empresa vira "empresa" (coluna `tipo`). */
-export function tipoDaAtuacao(a: Atuacao): TipoFornecedor {
-  return a === 'empresa' ? 'empresa' : 'profissional';
-}
-
 const EMPRESA_NO_NOME = /\b(ltda|eireli)\b|\bs\.\s?a\b\.?|\bs\/a\b|\s(sa)$/i;
-
-/**
- * Atuação provável de um cadastro (usada ao abrir registro antigo e no envio quando o
- * fornecedor não escolheu). `tipo === 'empresa'` manda; 14 dígitos = MEI (a menos que o
- * nome tenha cara de empresa); 11 dígitos ou vazio = pessoa física.
- */
-export function inferirAtuacao(d: { documento?: string | null; nome?: string | null; tipo?: string | null }): Atuacao {
-  if (d.tipo === 'empresa') return 'empresa';
-  const dig = soDigitos(d.documento);
-  if (dig.length === 14) return EMPRESA_NO_NOME.test(d.nome ?? '') ? 'empresa' : 'mei';
-  return 'pf';
-}
 
 // ───────────────────────── Texto: invisíveis e dígitos ─────────────────────────
 
@@ -647,3 +631,221 @@ export function normalizarParaGravar(d: CadastroBasico) {
     cidade: cidade || null,
   };
 }
+
+// ───────────────────────── Cadastro: Pessoa × Empresa ─────────────────────────
+
+/** Valores do formulário como aparecem na tela (documentos e telefone já com máscara). */
+export interface DadosCadastro {
+  tipo: TipoFornecedor | null;
+  nome: string;
+  cpf: string;
+  rg: string;
+  /** AAAA-MM-DD (input type="date"). */
+  dataNascimento: string;
+  /** Profissional que recebe por PJ ou MEI: liga CNPJ e razão social. */
+  recebePorEmpresa: boolean;
+  cnpj: string;
+  razaoSocial: string;
+  contatoNome: string;
+  telefone: string;
+  email: string;
+  cidade: string;
+  /** Só ajuda a achar a cidade; não é gravado. */
+  cep: string;
+}
+
+export const CADASTRO_VAZIO: DadosCadastro = {
+  tipo: null, nome: '', cpf: '', rg: '', dataNascimento: '', recebePorEmpresa: false, cnpj: '',
+  razaoSocial: '', contatoNome: '', telefone: '', email: '', cidade: '', cep: '',
+};
+
+/** Link direto da equipe: `?tipo=pessoa` / `?tipo=profissional` / `?tipo=empresa`. */
+export function tipoDaUrl(v?: string | null): TipoFornecedor | null {
+  const t = (v ?? '').trim().toLowerCase();
+  if (t === 'pessoa' || t === 'profissional') return 'profissional';
+  return t === 'empresa' ? 'empresa' : null;
+}
+
+export function erroDoCpf(v?: string | null): string | null {
+  const d = soDigitos(v);
+  if (!d) return 'Informe o CPF.';
+  if (d.length === 14) return 'Esse número é um CNPJ. Aqui vai o CPF da pessoa.';
+  return validarCpf(d) ? null : 'CPF inválido. Confira os números.';
+}
+
+export function erroDoCnpj(v?: string | null): string | null {
+  const d = soDigitos(v);
+  if (!d) return 'Informe o CNPJ.';
+  return validarCnpj(d) ? null : 'CNPJ inválido. Confira os números.';
+}
+
+/** `hojeISO` = data local AAAA-MM-DD. */
+export function erroDaDataDeNascimento(v: string | null | undefined, hojeISO: string): string | null {
+  const t = (v ?? '').trim();
+  if (!t) return 'Informe a data de nascimento.';
+  const m = t.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const d = m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : null;
+  if (!m || !d || d.toISOString().slice(0, 10) !== t || Number(m[1]) < 1900) return 'Data inválida. Confira o dia, o mês e o ano.';
+  return t > hojeISO ? 'A data de nascimento não pode ser no futuro.' : null;
+}
+
+export type CampoDoCadastro = 'nome' | 'cpf' | 'rg' | 'dataNascimento' | 'cnpj' | 'razaoSocial' | 'contatoNome' | 'email';
+export type ErrosDoCadastro = Partial<Record<CampoDoCadastro, string>>;
+
+/** Ordem em que os campos aparecem na tela (o primeiro com erro recebe o foco). */
+const ORDEM_DOS_CAMPOS: Record<TipoFornecedor, CampoDoCadastro[]> = {
+  profissional: ['nome', 'cpf', 'rg', 'dataNascimento', 'email', 'cnpj'],
+  empresa: ['cnpj', 'razaoSocial', 'nome', 'contatoNome', 'email'],
+};
+
+export function primeiroCampoComErro(erros: ErrosDoCadastro, tipo: TipoFornecedor): CampoDoCadastro | null {
+  return ORDEM_DOS_CAMPOS[tipo].find(c => erros[c]) ?? null;
+}
+
+/** O que BLOQUEIA o envio do cadastro público. Objeto vazio = pode enviar. */
+export function errosDoCadastro(d: DadosCadastro & { tipo: TipoFornecedor }, hojeISO: string): ErrosDoCadastro {
+  const erros: ErrosDoCadastro = {};
+  const marcar = (campo: CampoDoCadastro, erro: string | null) => { if (erro) erros[campo] = erro; };
+  const email = emailValido(d.email) ? null
+    : normalizarEmail(d.email) ? 'Esse e-mail parece incompleto. Confira antes de enviar.' : 'Informe o e-mail para enviar o cadastro.';
+
+  if (d.tipo === 'profissional') {
+    marcar('nome', d.nome.trim() ? null : 'Informe o nome completo.');
+    marcar('cpf', erroDoCpf(d.cpf));
+    marcar('rg', d.rg.trim() ? null : 'Informe o RG.');
+    marcar('dataNascimento', erroDaDataDeNascimento(d.dataNascimento, hojeISO));
+    marcar('email', email);
+    if (d.recebePorEmpresa) marcar('cnpj', erroDoCnpj(d.cnpj));
+  } else {
+    marcar('cnpj', erroDoCnpj(d.cnpj));
+    marcar('razaoSocial', d.razaoSocial.trim() ? null : 'Informe a razão social.');
+    marcar('nome', d.nome.trim() ? null : 'Informe o nome fantasia (ou o nome de exibição).');
+    marcar('contatoNome', d.contatoNome.trim() ? null : 'Informe o nome de quem responde pela empresa.');
+    marcar('email', email);
+  }
+  return erros;
+}
+
+/** Colunas normalizadas do cadastro. O que não pertence ao tipo escolhido vai como `null`. */
+export function colunasDoCadastro(d: DadosCadastro & { tipo: TipoFornecedor }) {
+  const { nome, telefone, email, cidade } = normalizarParaGravar({ ...d, documento: '' });
+  const pessoa = d.tipo === 'profissional';
+  const temPj = !pessoa || d.recebePorEmpresa;
+  return {
+    nome, telefone, email, cidade,
+    tipo: d.tipo,
+    cpf: pessoa ? soDigitos(d.cpf) || null : null,
+    rg: pessoa ? compactar(d.rg) || null : null,
+    data_nascimento: pessoa ? d.dataNascimento || null : null,
+    cnpj: temPj ? soDigitos(d.cnpj) || null : null,
+    razao_social: temPj ? compactar(d.razaoSocial) || null : null,
+    contato_nome: pessoa ? null : compactar(d.contatoNome) || null,
+  };
+}
+
+// ───────────────────────── Banco ainda sem as colunas novas ─────────────────────────
+// O front é publicado no merge; a migration 2026121900 é aplicada à mão, depois.
+
+const COLUNAS_NOVAS = ['cpf', 'rg', 'data_nascimento', 'razao_social', 'contato_nome'] as const;
+
+/** Erro do PostgREST/Postgres para coluna que ainda não existe. */
+export function faltaColunaNova(erro?: { code?: string; message?: string } | null): boolean {
+  if (!erro) return false;
+  const msg = erro.message ?? '';
+  const semColuna = erro.code === 'PGRST204' || erro.code === '42703' || /schema cache|does not exist/i.test(msg);
+  return semColuna && /\b(cpf|rg|data_nascimento|razao_social|contato_nome)\b/.test(msg);
+}
+
+/**
+ * Regrava o mesmo cadastro no formato antigo sem perder nada: o CPF volta para a coluna `cnpj`
+ * quando ela está livre, e o que não tem coluna vai para as observações.
+ * `atuais` = o que a linha já tem (edição).
+ */
+export function semColunasNovas(payload: Record<string, any>, atuais: { cnpj?: string | null; notes?: string | null } = {}) {
+  const saida: Record<string, any> = { ...payload };
+  for (const k of COLUNAS_NOVAS) delete saida[k];
+
+  const cpf: string | null = payload.cpf || null;
+  const documento: string | null = 'cnpj' in payload ? payload.cnpj : atuais.cnpj ?? null;
+  const linhas: string[] = [];
+  if (cpf && !documento) saida.cnpj = cpf;
+  else if (cpf && soDigitos(documento) !== cpf) linhas.push(`[CPF: ${mascararDocumento(cpf, 'cpf')}]`);
+  if (payload.rg) linhas.push(`[RG: ${payload.rg}]`);
+  if (payload.data_nascimento) linhas.push(`[Data de nascimento: ${String(payload.data_nascimento).split('-').reverse().join('/')}]`);
+  if (payload.razao_social) linhas.push(`[Razão social: ${payload.razao_social}]`);
+  if (payload.contato_nome) linhas.push(`[Contato: ${payload.contato_nome}]`);
+
+  const base: string = ('notes' in payload ? payload.notes : atuais.notes) ?? '';
+  const novas = linhas.filter(l => !base.includes(l));
+  if (novas.length) saida.notes = [base.trim(), ...novas].filter(Boolean).join('\n');
+  return { payload: saida, foiParaAsNotas: novas.length > 0 };
+}
+
+// ───────────────────────── Leitura de cadastros (novos e antigos) ─────────────────────────
+
+interface LinhaDeFornecedor {
+  tipo?: string | null;
+  nome?: string | null;
+  cpf?: string | null;
+  cnpj?: string | null;
+  rg?: string | null;
+  data_nascimento?: string | null;
+}
+
+// Antes da coluna `tipo`, a heurística marcava empresa só quando o nome tinha cara de empresa.
+const NOME_EMPRESA = /ltda|eireli|\bs\.?a\.?\b|produç|producoes|studio|filmes?\b|locadora|rental|marketing|log[íi]stica|equipamentos|serviços|servicos/i;
+
+export function tipoDoFornecedor(f: LinhaDeFornecedor): TipoFornecedor {
+  if (f.tipo) return f.tipo === 'empresa' ? 'empresa' : 'profissional';
+  return soDigitos(f.cnpj).length === 14 && NOME_EMPRESA.test(f.nome ?? '') ? 'empresa' : 'profissional';
+}
+
+/** CPF (só dígitos) do cadastro: coluna `cpf`, ou os 11 dígitos que ficaram em `cnpj`. Nunca um CNPJ. */
+export function cpfDoFornecedor(f: LinhaDeFornecedor): string | null {
+  const cpf = soDigitos(f.cpf);
+  if (cpf.length === 11) return cpf;
+  const antigo = soDigitos(f.cnpj);
+  return antigo.length === 11 ? antigo : null;
+}
+
+/** CNPJ (só dígitos) da empresa: a própria, ou a PJ que paga o profissional. */
+export function cnpjDaEmpresa(f: LinhaDeFornecedor): string | null {
+  const d = soDigitos(f.cnpj);
+  return d.length === 14 ? d : null;
+}
+
+export function cpfPendente(f: LinhaDeFornecedor): boolean {
+  return tipoDoFornecedor(f) === 'profissional' && !cpfDoFornecedor(f);
+}
+
+/** O que falta no cadastro de um profissional (aviso no editor; não impede salvar). */
+export function pendenciasDoProfissional(f: LinhaDeFornecedor): string[] {
+  const falta: string[] = [];
+  if (!cpfDoFornecedor(f)) falta.push('CPF');
+  if (!(f.rg ?? '').trim()) falta.push('RG');
+  if (!f.data_nascimento) falta.push('data de nascimento');
+  return falta;
+}
+
+/** Como mostrar os documentos de uma linha no editor: o CPF antigo, guardado em `cnpj`, aparece no campo de CPF. */
+export function documentosParaEdicao(f?: LinhaDeFornecedor | null) {
+  const cpf = soDigitos(f?.cpf);
+  const doc = soDigitos(f?.cnpj);
+  const cpfNoCnpj = !cpf && doc.length === 11;
+  return { cpf: cpfNoCnpj ? doc : cpf, cnpj: cpfNoCnpj ? '' : doc, cpfNoCnpj };
+}
+
+/** Só o que mudou nos documentos. Se o CPF estava em `cnpj`, qualquer mudança grava os dois, para não perdê-lo. */
+export function mudancasDosDocumentos(original: LinhaDeFornecedor | null | undefined, novo: { cpf: string; cnpj: string }) {
+  const antes = documentosParaEdicao(original);
+  const cpf = soDigitos(novo.cpf);
+  const cnpj = soDigitos(novo.cnpj);
+  const mudouCpf = cpf !== antes.cpf;
+  const mudouCnpj = cnpj !== antes.cnpj;
+  const migrar = antes.cpfNoCnpj && (mudouCpf || mudouCnpj);
+  const saida: { cpf?: string | null; cnpj?: string | null } = {};
+  if (mudouCpf || migrar) saida.cpf = cpf || null;
+  if (mudouCnpj || migrar) saida.cnpj = cnpj || null;
+  return saida;
+}
+

@@ -3,6 +3,7 @@
  * scripts/testes/regrasDaEscala.test.mjs): comparação com a ficha técnica da ordem do
  * dia, conflito de agenda no mesmo dia e a mensagem pronta para WhatsApp.
  */
+import { cpfDoFornecedor } from './fornecedorDados.ts';
 import { formatDoc, formatName, formatPhone } from './format.ts';
 
 export interface PessoaDaFicha { nome: string; funcao: string }
@@ -173,9 +174,16 @@ export function montarMensagemDaDiaria(d: DadosDaMensagem): string {
 
 // ── dados de credenciamento do time (para mandar ao cliente) ──────────
 
-/** Select embutido da escala SALVA com os dados de credenciamento. Só colunas de credenciamento (nunca PIX, endereço, nascimento, emergência). */
-export const SELECT_DADOS_DO_TIME =
-  'id, funcao, user:app_users!user_id(id, full_name, email, phone, job_title, team_members(cpf, rg, whatsapp, email, role_title)), freela:fornecedores(id, nome, cnpj, telefone, email)';
+/**
+ * Select embutido da escala SALVA com os dados de credenciamento. Nunca PIX, endereço nem emergência.
+ * Do fornecedor vêm `cnpj` (só serve quando ainda guarda um CPF antigo) e a data de nascimento, que
+ * não entra no texto copiado.
+ */
+const selectDoTime = (colunasDoFornecedor: string) =>
+  `id, funcao, user:app_users!user_id(id, full_name, email, phone, job_title, team_members(cpf, rg, whatsapp, email, role_title)), freela:fornecedores(${colunasDoFornecedor})`;
+export const SELECT_DADOS_DO_TIME = selectDoTime('id, nome, cpf, rg, data_nascimento, cnpj, telefone, email');
+/** Para o banco que ainda não tem as colunas novas (migration 2026121900 não aplicada). */
+export const SELECT_DADOS_DO_TIME_ANTIGO = selectDoTime('id, nome, cnpj, telefone, email');
 
 /** Uma pessoa já resolvida: só os campos que podem ir para o cliente. */
 export interface PessoaDoTime {
@@ -184,7 +192,6 @@ export interface PessoaDoTime {
   fornecedor?: boolean;
   cpf?: string | null;
   rg?: string | null;
-  cnpj?: string | null;
   telefone?: string | null;
   email?: string | null;
 }
@@ -224,11 +231,15 @@ export function pessoaDoTimeDaEscala(m: {
   funcao?: string | null;
   user?: { id?: string | null; full_name?: string | null; email?: string | null; phone?: string | null; job_title?: string | null;
            team_members?: LinhaDoTime[] | LinhaDoTime | null } | null;
-  freela?: { id?: string | null; nome?: string | null; cnpj?: string | null; telefone?: string | null; email?: string | null } | null;
+  freela?: { id?: string | null; nome?: string | null; cpf?: string | null; rg?: string | null; cnpj?: string | null; telefone?: string | null; email?: string | null } | null;
 }, funcoesNoProjeto?: Map<string, string>): PessoaDoTime {
   if (m.freela) {
     const funcao = limpo(m.funcao) || (m.freela.id ? funcoesNoProjeto?.get(`freela:${m.freela.id}`) : '') || '';
-    return { nome: formatName(limpo(m.freela.nome)), funcao, fornecedor: true, cnpj: m.freela.cnpj, telefone: m.freela.telefone, email: m.freela.email };
+    return {
+      nome: formatName(limpo(m.freela.nome)), funcao, fornecedor: true,
+      cpf: cpfDoFornecedor(m.freela), rg: m.freela.rg ?? null,
+      telefone: m.freela.telefone, email: m.freela.email,
+    };
   }
   const u = m.user;
   const tm = Array.isArray(u?.team_members) ? u?.team_members[0] : u?.team_members;
@@ -267,9 +278,6 @@ export const PRESETS_DE_DADOS_DO_TIME = [
 
 export type PresetDeDadosDoTime = typeof PRESETS_DE_DADOS_DO_TIME[number]['id'];
 
-/** Documento do fornecedor: "CPF" quando tem 11 dígitos, "CNPJ" nos demais casos (14 dígitos ou valor fora do padrão). */
-const rotuloDoDocumento = (doc?: string | null) => (limpo(doc).replace(/\D/g, '').length === 11 ? 'CPF ' : 'CNPJ ');
-
 /** Texto puro para colar no WhatsApp ou e-mail do cliente. Campo vazio é omitido. `preset` escolhe os campos por pessoa (padrão: completo). */
 export function montarDadosDoTime(d: DadosDoTime, preset: PresetDeDadosDoTime = 'completo'): string {
   const campos: readonly CampoDoTime[] = (PRESETS_DE_DADOS_DO_TIME.find(x => x.id === preset) ?? PRESETS_DE_DADOS_DO_TIME[0]).campos;
@@ -297,8 +305,8 @@ export function montarDadosDoTime(d: DadosDoTime, preset: PresetDeDadosDoTime = 
     const campo = (rotulo: string, valor?: string | null) => { if (limpo(valor)) partes.push(`${rotulo}${limpo(valor)}`); };
     for (const c of campos) {
       if (c === 'funcao') campo('', p.funcao);
-      else if (c === 'cpf') { if (p.fornecedor) campo(rotuloDoDocumento(p.cnpj), formatDoc(p.cnpj)); else campo('CPF ', p.cpf); }   // fornecedor: CNPJ (ou CPF, se for MEI/pessoa) no lugar do CPF
-      else if (c === 'rg') { if (!p.fornecedor) campo('RG ', p.rg); }                                   // RG não se aplica a fornecedor
+      else if (c === 'cpf') campo('CPF ', p.fornecedor ? formatDoc(p.cpf) : p.cpf);   // fornecedor: só o CPF da pessoa, nunca um CNPJ
+      else if (c === 'rg') campo('RG ', p.rg);
       else if (c === 'telefone') campo('Tel. ', formatPhone(p.telefone));
       else campo('', p.email);
     }

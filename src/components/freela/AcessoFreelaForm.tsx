@@ -52,12 +52,14 @@ export default function AcessoFreelaForm({ onFechar, onSalvo, freela, projetoId 
   const carregarPessoas = useCallback(async () => {
     const [logins, fornecedores] = await Promise.all([
       supabase.from('app_users').select('id, full_name, status, fornecedor_id').eq('role', 'freela').order('full_name'),
-      supabase.from('fornecedores').select('id, nome, email').order('nome'),
+      supabase.from('fornecedores').select('id, nome, email, tipo').order('nome'),
     ]);
     const todos = logins.data ?? [];
     const comLogin = new Set(todos.map(u => u.fornecedor_id).filter(Boolean));
     setPessoas(todos.filter(u => u.status === 'ativo'));
-    setSemLogin(((fornecedores.data ?? []) as SemLogin[]).filter(f => !comLogin.has(f.id)));
+    // Acesso é de pessoa: empresa não aparece no seletor (quem já tem login continua em "Com login").
+    setSemLogin(((fornecedores.data ?? []) as (SemLogin & { tipo: string | null })[])
+      .filter(f => f.tipo !== 'empresa' && !comLogin.has(f.id)));
   }, []);
 
   useEffect(() => { if (!freela) carregarPessoas(); }, [freela, carregarPessoas]);

@@ -3,7 +3,8 @@
 --
 -- Roda inteiro dentro de uma transação e desfaz tudo no fim (ROLLBACK): não deixa dado nenhum.
 -- Pré-requisito: 2026121000_freela_enum.sql, 2026121001_freela_rls_fundacao.sql e
--- 2026121002_freela_ajustes_portal.sql e 2026121501_freela_resolver_links.sql aplicadas.
+-- 2026121002_freela_ajustes_portal.sql e 2026121501_freela_resolver_links.sql aplicadas
+-- (e 2026121900_fornecedores_pessoa_empresa.sql, pelo cadastro público do visitante).
 -- Rodar como postgres:
 --     psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_freela_rls.sql
 -- (ou colar no SQL Editor). Qualquer problema interrompe com "FALHOU: ...".
@@ -581,7 +582,8 @@ BEGIN
   PERFORM public.nota_token_aberto('inexistente');
   PERFORM public.get_portfolio_video_publico('inexistente');
   PERFORM public.get_portfolio_selecao_publica('inexistente');
-  INSERT INTO public.fornecedores (nome) VALUES ('Cadastro público teste');
+  INSERT INTO public.fornecedores (nome, origem, status_cadastro, cpf, rg, data_nascimento)
+    VALUES ('Cadastro público teste', 'autocadastro', 'pendente', '52998224725', '1', '1990-01-01');
   RAISE NOTICE 'ok: visitante (links públicos) continua funcionando';
 END $$;
 

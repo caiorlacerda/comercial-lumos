@@ -1,14 +1,19 @@
 import React, { useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Trash2, CheckCircle2, Send } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import PaginaPublica, { MONO, SERIF, ROTULO_PUBLICO, CAMPO_PUBLICO, BOTAO_AMARELO, BOTAO_CONTORNO, CARTAO_VIDRO_FORTE } from '@/components/publico/PaginaPublica';
 import { useToast } from '@/context/ToastContext';
 import ServicosDatalist from '@/components/common/ServicosDatalist';
-import CamposDadosCadastrais, { CADASTRO_VAZIO, type DadosCadastro } from '@/components/fornecedor/CamposDadosCadastrais';
+import CamposDadosCadastrais from '@/components/fornecedor/CamposDadosCadastrais';
+import CnpjERazaoSocial from '@/components/fornecedor/CnpjERazaoSocial';
 import PagamentoGuiado from '@/components/fornecedor/PagamentoGuiado';
+import SeletorTipo from '@/components/fornecedor/SeletorTipo';
+import { hojeLocalISO } from '@/lib/dataSemHora';
 import {
-  emailValido, inferirAtuacao, montarPaymentInfo, normalizarEmail, normalizarParaGravar, PAGAMENTO_VAZIO, tipoDaAtuacao,
-  type DadosPagamento,
+  CADASTRO_VAZIO, colunasDoCadastro, errosDoCadastro, faltaColunaNova, montarPaymentInfo, PAGAMENTO_VAZIO,
+  primeiroCampoComErro, semColunasNovas, tipoDaUrl,
+  type DadosCadastro, type DadosPagamento, type ErrosDoCadastro,
 } from '@/lib/fornecedorDados';
 
 
@@ -34,14 +39,28 @@ export default function CadastroFornecedorPublico() {
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState(false);
 
-  const [cadastro, setCadastro] = useState<DadosCadastro>(CADASTRO_VAZIO);
+  // A equipe pode mandar o link já no modo certo: ?tipo=pessoa ou ?tipo=empresa.
+  const [params] = useSearchParams();
+  const inicial: DadosCadastro = { ...CADASTRO_VAZIO, tipo: tipoDaUrl(params.get('tipo')) };
+
+  const [cadastro, setCadastro] = useState<DadosCadastro>(inicial);
   const [pagamento, setPagamento] = useState<DadosPagamento>(PAGAMENTO_VAZIO);
   const [notes, setNotes] = useState('');
-  const [erroEmail, setErroEmail] = useState<string | null>(null);
-  const emailRef = useRef<HTMLInputElement>(null);
+  const [erros, setErros] = useState<ErrosDoCadastro>({});
+  const [servicoSemTipo, setServicoSemTipo] = useState<number | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const empresa = cadastro.tipo === 'empresa';
+  const temPj = !empresa && cadastro.recebePorEmpresa;
 
   const mudarCadastro = (patch: Partial<DadosCadastro>) => {
-    if (patch.email !== undefined) setErroEmail(null);
+    // Trocar de modo zera os erros; mexer num campo apaga o erro dele.
+    setErros(prev => {
+      if (patch.tipo !== undefined || patch.recebePorEmpresa !== undefined) return {};
+      const resto: Record<string, string | undefined> = { ...prev };
+      for (const k of Object.keys(patch)) delete resto[k];
+      return resto as ErrosDoCadastro;
+    });
     setCadastro(prev => ({ ...prev, ...patch }));
   };
 
@@ -58,33 +77,37 @@ export default function CadastroFornecedorPublico() {
   };
 
   const handleUpdateService = (index: number, field: keyof ServiceItem, value: any) => {
+    if (field === 'tipo_servico') setServicoSemTipo(null);
     const updated = [...services];
     updated[index] = { ...updated[index], [field]: value };
     setServices(updated);
   };
 
   const handleResetForm = () => {
-    setCadastro(CADASTRO_VAZIO);
+    setCadastro(inicial);
     setPagamento(PAGAMENTO_VAZIO);
     setNotes('');
-    setErroEmail(null);
+    setErros({});
+    setServicoSemTipo(null);
     setServices([{ tipo_servico: '', valor: 0, notes: '' }]);
     setSuccess(false);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!cadastro.nome.trim()) {
-      toast.error('O nome do fornecedor é obrigatório.');
-      return;
-    }
-    // E-mail: o único campo novo obrigatório (e precisa ter formato válido). Todo o resto só AVISA.
-    if (!emailValido(cadastro.email)) {
-      setErroEmail(normalizarEmail(cadastro.email)
-        ? 'Esse e-mail parece incompleto. Confira antes de enviar.'
-        : 'Informe seu e-mail para enviar o cadastro.');
-      emailRef.current?.focus();
-      emailRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const { tipo } = cadastro;
+    if (!tipo) return;
+
+    const novosErros = errosDoCadastro({ ...cadastro, tipo }, hojeLocalISO());
+    const semTipo = services.findIndex(s => !s.tipo_servico.trim());
+    setErros(novosErros);
+    setServicoSemTipo(semTipo >= 0 ? semTipo : null);
+    const alvo = primeiroCampoComErro(novosErros, tipo) ?? (semTipo >= 0 ? `servico-${semTipo}` : null);
+    if (alvo) {
+      toast.error('Confira os campos marcados antes de enviar.');
+      const el = formRef.current?.querySelector<HTMLElement>(`[data-campo="${alvo}"]`);
+      el?.focus({ preventScroll: true });
+      el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
       return;
     }
 
@@ -99,24 +122,9 @@ export default function CadastroFornecedorPublico() {
             return v.toString(16);
           });
 
-      const dados = normalizarParaGravar({
-        nome: cadastro.nome,
-        documento: cadastro.documento,
-        telefone: cadastro.telefone,
-        email: cadastro.email,
-        cidade: cadastro.cidade,
-      });
-      // Sem escolher "Como você atua?", a atuação é inferida pelo documento e pelo nome.
-      const atuacao = cadastro.atuacao ?? inferirAtuacao({ documento: dados.cnpj, nome: dados.nome });
-
       const payload = {
         id: supplierId,
-        nome: dados.nome,
-        cnpj: dados.cnpj,
-        telefone: dados.telefone,
-        email: dados.email,
-        cidade: dados.cidade,
-        tipo: tipoDaAtuacao(atuacao),
+        ...colunasDoCadastro({ ...cadastro, tipo }),
         payment_info: montarPaymentInfo(pagamento) || null,
         notes: notes.trim() || null,
         origem: 'autocadastro',
@@ -126,9 +134,13 @@ export default function CadastroFornecedorPublico() {
       };
 
       // Inserir fornecedor sem retornar via SELECT para contornar RLS de leitura
-      const { error } = await supabase
+      let { error } = await supabase
         .from('fornecedores')
         .insert([payload]);
+      // Banco ainda sem as colunas novas: grava no formato antigo, sem perder o que foi informado.
+      if (faltaColunaNova(error)) {
+        ({ error } = await supabase.from('fornecedores').insert([semColunasNovas(payload).payload]));
+      }
 
       if (error) throw error;
 
@@ -198,26 +210,60 @@ export default function CadastroFornecedorPublico() {
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className={`${CARTAO_VIDRO_FORTE} p-6 sm:p-9 space-y-8`}>
+          <form ref={formRef} onSubmit={handleSubmit} noValidate className={`${CARTAO_VIDRO_FORTE} p-6 sm:p-9 space-y-8`}>
+            <SeletorTipo variante="publico" valor={cadastro.tipo} onChange={tipo => mudarCadastro({ tipo })} />
+
+            {!cadastro.tipo ? (
+              <p className="text-center text-sm text-white/70">Escolha uma das opções acima para continuar.</p>
+            ) : (
+              <>
             {/* Dados Cadastrais */}
             <div className="space-y-6">
               <h2 className="border-b border-white/[0.22] pb-2 text-[11px] uppercase tracking-[3px] text-[#efc700]" style={{ fontFamily: MONO }}>
-                Dados Cadastrais
+                {empresa ? 'Dados da empresa' : 'Seus dados'}
               </h2>
               <CamposDadosCadastrais
+                key={cadastro.tipo}
                 variante="publico"
+                publico
                 valor={cadastro}
                 onChange={mudarCadastro}
-                comCep
-                emailObrigatorio
-                erroEmail={erroEmail}
-                emailRef={emailRef}
+                erros={erros}
               />
+            </div>
+
+            {!empresa && (
+              <div className="space-y-6">
+                <h2 className="border-b border-white/[0.22] pb-2 text-[11px] uppercase tracking-[3px] text-[#efc700]" style={{ fontFamily: MONO }}>
+                  Dados da empresa para pagamento (PJ / MEI)
+                </h2>
+                <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={cadastro.recebePorEmpresa}
+                    onChange={e => mudarCadastro({ recebePorEmpresa: e.target.checked })}
+                    className="h-5 w-5 flex-shrink-0 accent-[#efc700]"
+                  />
+                  Recebo por empresa (PJ ou MEI)
+                </label>
+                {temPj && (
+                  <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                    <CnpjERazaoSocial variante="publico" valor={cadastro} onChange={mudarCadastro} erros={erros} exigeCnpj />
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-6">
               <PagamentoGuiado
                 variante="publico"
                 valor={pagamento}
                 onChange={patch => setPagamento(prev => ({ ...prev, ...patch }))}
-                documentoCadastro={cadastro.documento}
+                documentoCadastro={empresa || temPj ? cadastro.cnpj : cadastro.cpf}
+                titulo={empresa ? 'Dados de pagamento da empresa' : temPj ? 'Conta ou PIX da sua PJ' : 'Como você quer receber?'}
+                titularProprio={empresa || temPj
+                  ? { titulo: empresa ? 'A própria empresa' : 'A minha PJ', descricao: 'É o CNPJ que informei' }
+                  : { titulo: 'Sou eu', descricao: 'É o CPF que informei' }}
               />
               <div className="space-y-2">
                 <label className={ROTULO_PUBLICO} style={{ fontFamily: MONO }}>
@@ -256,14 +302,16 @@ export default function CadastroFornecedorPublico() {
                         Tipo de Serviço *
                       </label>
                       <input
-                        required
+                        data-campo={`servico-${idx}`}
+                        aria-invalid={servicoSemTipo === idx ? true : undefined}
                         type="text"
                         list="servicos-catalogo"
-                        className={`${CAMPO_PUBLICO} h-10`}
+                        className={`${CAMPO_PUBLICO} h-10 ${servicoSemTipo === idx ? '!border-red-400' : ''}`}
                         placeholder="Busque o serviço (ex.: Filmmaker, Som direto…)"
                         value={item.tipo_servico}
                         onChange={e => handleUpdateService(idx, 'tipo_servico', e.target.value)}
                       />
+                      {servicoSemTipo === idx && <p role="alert" className="text-xs font-semibold text-red-400">Informe o tipo de serviço.</p>}
                     </div>
                     <div className="md:col-span-3 space-y-1">
                       <label className={`${ROTULO_PUBLICO} !tracking-[2px] !text-[10px]`} style={{ fontFamily: MONO }}>
@@ -314,6 +362,8 @@ export default function CadastroFornecedorPublico() {
                 <Send className="w-4 h-4" /> {saving ? 'Enviando...' : 'Enviar Cadastro'}
               </button>
             </div>
+              </>
+            )}
           </form>
         )}
       </div>
