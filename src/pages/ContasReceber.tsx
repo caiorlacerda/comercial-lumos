@@ -9,7 +9,6 @@ import {
   Building2,
   FileText,
   DollarSign,
-  Plus,
   Trash2,
   Check,
   AlertTriangle,
@@ -28,13 +27,13 @@ import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
 import { formatBudgetCode } from '@/utils/formatters';
 import { Link } from 'react-router-dom';
 import Modal from '@/components/common/Modal';
-import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
 import { notify, getAdminUserIds } from '@/lib/notifications/notify';
 import { NOTIFICATION_EVENTS } from '@/lib/notifications/events';
 import { RECEBIVEL_LABEL, dataRecebimentoExibida } from '@/lib/statusRecebimento';
 import RecebimentoUsdModal from '@/components/financeiro/RecebimentoUsdModal';
 import { formatarMoeda, moedaDaVersao, usdDoTitulo } from '@/utils/moeda';
+import { ehContaAReceberDeProjeto, saldoDaParcela } from '@/lib/contasFiltro';
 import { MobileCardList, MobileCard, MobileCardSkeleton, MobileCardEmpty } from '@/components/ui/MobileCards';
 
 
@@ -49,7 +48,6 @@ const CurrencyInput = ({ value, onChange, className }: any) => {
 };
 
 export default function ContasReceber() {
-  const { profile } = useAuth();
   const toast = useToast();
   const [receivables, setReceivables] = useState<any[]>([]);
   // Lucro líquido por orçamento (vw_rentabilidade), para a coluna Lucro.
@@ -58,7 +56,6 @@ export default function ContasReceber() {
   useBarraDeCarregamento(loading);
   const [searchTerm, setSearchTerm] = useState('');
   const [isPayModalOpen, setIsPayModalOpen] = useState(false);
-  const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [clients, setClients] = useState<any[]>([]);
   const [selectedReceivable, setSelectedReceivable] = useState<any>(null);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -66,16 +63,9 @@ export default function ContasReceber() {
   // Título de proposta em dólar que está sendo recebido (abre o modal do valor em reais).
   const [usdReceber, setUsdReceber] = useState<any | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [newReceivableData, setNewReceivableData] = useState({
-    description: '',
-    client_id: '',
-    total_amount: 0,
-    due_date: hojeLocalISO(),
-    notes: ''
-  });
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isBatchDeleteModalOpen, setIsBatchDeleteModalOpen] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<'todos' | 'aguardando' | 'emitir_nf' | 'nf_emitida' | 'recebido' | 'atrasado'>('todos');
+  const [statusFilter, setStatusFilter] = useState<'todos' | 'aguardando' | 'emitir_nf' | 'nf_emitida' | 'atrasado'>('todos');
   const [groupByClient, setGroupByClient] = useState(false);
   // 'padrao' = ordem estável de vencimento (do banco); não reordena ao mudar status.
   // Padrão: por número do projeto (código), mais recente no topo.
@@ -137,6 +127,7 @@ export default function ContasReceber() {
       const { error } = await supabase.from('receivables').update(patch).eq('id', r.id);
       if (error) throw error;
       if (newStatus === 'recebido') {
+        toast.success('Recebido ✓');
         // Financeiro é sensível: só quem já acessa a página (financeiro_admin,
         // hoje só os admins) recebe. Nada de scope 'team' aqui — não é um
         // marco pra comemorar com o time todo, é dado financeiro do cliente.
@@ -216,11 +207,12 @@ export default function ContasReceber() {
     try {
       if (!silent) setLoading(true);
       const [rec, rent] = await Promise.all([
-        supabase.from('receivables').select('*, client:clients(name), budget:budgets(id, project_name, code), budget_version:budget_versions!budget_version_id(id, currency, fx_rate)').order('due_date', { ascending: true }),
+        supabase.from('receivables').select('*, client:clients(name), budget:budgets!inner(id, project_name, code, status), budget_version:budget_versions!budget_version_id(id, currency, fx_rate)').eq('budget.status', 'aprovado').not('status', 'in', '(recebido,cancelado)').order('due_date', { ascending: true }),
         supabase.from('vw_rentabilidade').select('proposta_id, lucro_liquido'),
       ]);
       if (rec.error) throw rec.error;
-      setReceivables(rec.data || []);
+      // Contas > Projeto: só parcela de orçamento aprovado ainda não recebida (a regra também vale aqui, no front).
+      setReceivables((rec.data || []).filter(ehContaAReceberDeProjeto));
       const map: Record<string, number> = {};
       (rent.data || []).forEach((r: any) => { if (r.proposta_id) map[r.proposta_id] = Number(r.lucro_liquido || 0); });
       setLucroByBudget(map);
@@ -255,6 +247,7 @@ export default function ContasReceber() {
       if (error) throw error;
 
       if (newStatus === 'recebido') {
+        toast.success('Recebido ✓');
         // Financeiro é sensível: só quem já acessa a página (financeiro_admin,
         // hoje só os admins) recebe. Nada de scope 'team' aqui — não é um
         // marco pra comemorar com o time todo, é dado financeiro do cliente.
@@ -273,27 +266,6 @@ export default function ContasReceber() {
     } catch (error: any) { toast.error(error.message); }
   };
 
-
-  const handleCreateManual = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!profile) {
-      toast.error("Você precisa estar logado para realizar esta ação.");
-      return;
-    }
-    try {
-      const { error } = await supabase.from('receivables').insert([{
-        ...newReceivableData,
-        status: 'aguardando',
-        received_amount: 0,
-        budget_id: null,
-        created_by: profile.id
-      }]);
-      if (error) throw error;
-      setIsNewModalOpen(false);
-      setNewReceivableData({ description: '', client_id: '', total_amount: 0, due_date: hojeLocalISO(), notes: '' });
-      fetchReceivables();
-    } catch (error: any) { toast.error(error.message); }
-  };
 
   const handleDelete = async () => {
     if (!deletingId) return;
@@ -341,6 +313,7 @@ export default function ContasReceber() {
         });
       }
 
+      toast.success(toReceive.length === 1 ? 'Recebido ✓' : `${toReceive.length} títulos recebidos ✓`);
       setSelectedIds(new Set());
       fetchReceivables();
     } catch (error: any) { toast.error(error.message); }
@@ -518,6 +491,9 @@ export default function ContasReceber() {
       </td>
       <td className="px-6 py-4 text-right text-sm font-bold text-lumos-text-primary whitespace-nowrap">
         {brl(Number(r.total_amount || 0))}
+        {r.status === 'parcial' && (
+          <div className="text-[10px] font-semibold text-lumos-text-secondary">falta {brl(saldoDaParcela(r))}</div>
+        )}
         {usdOf(r) != null && (
           <div className="text-[10px] font-semibold text-lumos-text-secondary">{formatarMoeda(usdOf(r) as number, 'USD')}</div>
         )}
@@ -603,6 +579,9 @@ export default function ContasReceber() {
       <div className="flex items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
           <span className="font-black font-mono text-sm text-lumos-text-primary whitespace-nowrap">{brl(Number(r.total_amount || 0))}</span>
+          {r.status === 'parcial' && (
+            <span className="text-[10px] font-semibold text-lumos-text-secondary whitespace-nowrap">falta {brl(saldoDaParcela(r))}</span>
+          )}
           {usdOf(r) != null && (
             <span className="text-[10px] font-semibold text-lumos-text-secondary whitespace-nowrap">{formatarMoeda(usdOf(r) as number, 'USD')}</span>
           )}
@@ -622,7 +601,7 @@ export default function ContasReceber() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-lumos-text-primary tracking-tight">Contas a Receber</h1>
-          <p className="text-lumos-text-secondary text-sm">Controle de faturamento e entradas de projetos.</p>
+          <p className="text-lumos-text-secondary text-sm">Parcelas de orçamentos aprovados que ainda não foram recebidas.</p>
         </div>
         <div className="flex gap-2">
           <button
@@ -646,9 +625,9 @@ export default function ContasReceber() {
           >
             <FileDown className="w-4 h-4" /> Excel
           </button>
-          <button onClick={() => setIsNewModalOpen(true)} className="btn-primary h-10 px-6 flex items-center gap-2">
-            <Plus className="w-4 h-4" /> Novo Recebível
-          </button>
+          <p className="self-center text-xs text-lumos-text-secondary max-w-[240px] leading-snug">
+            Recebíveis nascem da aprovação do orçamento.
+          </p>
         </div>
       </div>
 
@@ -692,7 +671,6 @@ export default function ContasReceber() {
             ['aguardando', RECEBIVEL_LABEL.aguardando],
             ['emitir_nf', RECEBIVEL_LABEL.emitir_nf],
             ['nf_emitida', RECEBIVEL_LABEL.nf_emitida],
-            ['recebido', RECEBIVEL_LABEL.recebido],
             ['atrasado', RECEBIVEL_LABEL.atrasado],
           ] as const).map(([key, label]) => {
             const count = key === 'todos'
@@ -765,7 +743,7 @@ export default function ContasReceber() {
               {loading ? (
                 <EsqueletoLinhasTabela colunas={8} />
               ) : filtered.length === 0 ? (
-                <tr><td colSpan={8} className="py-12 text-center text-lumos-text-secondary text-sm italic">Nenhum recebível encontrado com esse filtro.</td></tr>
+                <tr><td colSpan={8} className="py-12 text-center text-lumos-text-secondary text-sm italic">Nenhuma parcela a receber encontrada com esse filtro.</td></tr>
               ) : groupByClient ? (
                 grupos.map(g => (
                   <React.Fragment key={g.cliente}>
@@ -809,7 +787,7 @@ export default function ContasReceber() {
           {loading ? (
             <MobileCardSkeleton rows={6} />
           ) : filtered.length === 0 ? (
-            <MobileCardEmpty>Nenhum recebível encontrado com esse filtro.</MobileCardEmpty>
+            <MobileCardEmpty>Nenhuma parcela a receber encontrada com esse filtro.</MobileCardEmpty>
           ) : groupByClient ? (
             grupos.map(g => (
               <React.Fragment key={g.cliente}>
@@ -930,38 +908,6 @@ export default function ContasReceber() {
           <div className="pt-4 flex gap-3">
             <button type="button" onClick={() => setIsPayModalOpen(false)} className="btn-secondary flex-1">Cancelar</button>
             <button type="submit" className="btn-primary flex-1 h-10">Confirmar</button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal isOpen={isNewModalOpen} onClose={() => setIsNewModalOpen(false)} title="Novo Recebível Manual">
-        <form onSubmit={handleCreateManual} className="space-y-4">
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">Descrição</label>
-            <input required type="text" className="input-lumos w-full" placeholder="Ex: Adiantamento Projeto X" value={newReceivableData.description} onChange={e => setNewReceivableData({...newReceivableData, description: e.target.value})} />
-          </div>
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">Cliente</label>
-            <Select value={newReceivableData.client_id} onChange={v => setNewReceivableData({ ...newReceivableData, client_id: v })} className="input-lumos w-full" placeholder="Selecione um cliente"
-              options={[{ value: '', label: 'Selecione um cliente' }, ...clients.map(c => ({ value: c.id, label: c.name }))]} />
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">Valor Total (R$)</label>
-              <CurrencyInput className="input-lumos w-full font-bold" value={newReceivableData.total_amount} onChange={(val: number) => setNewReceivableData({...newReceivableData, total_amount: val})} />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">Vencimento</label>
-              <input required type="date" className="input-lumos w-full" value={newReceivableData.due_date} onChange={e => setNewReceivableData({...newReceivableData, due_date: e.target.value})} />
-            </div>
-          </div>
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">Observações</label>
-            <textarea className="input-lumos w-full h-20 py-2" value={newReceivableData.notes} onChange={e => setNewReceivableData({...newReceivableData, notes: e.target.value})} />
-          </div>
-          <div className="pt-4 flex gap-3">
-            <button type="button" onClick={() => setIsNewModalOpen(false)} className="btn-secondary flex-1">Cancelar</button>
-            <button type="submit" className="btn-primary flex-1 h-10">Cadastrar Recebível</button>
           </div>
         </form>
       </Modal>

@@ -1,6 +1,6 @@
 import {
   Users, BookOpen, LayoutDashboard, Settings, FileText, FileStack,
-  BarChart3, PieChart, ArrowUpCircle, ArrowDownCircle, Receipt,
+  BarChart3, PieChart, ArrowUpCircle, Receipt,
   Briefcase, ClipboardList, TrendingUp, Landmark,
   CalendarDays, CalendarRange, Truck, Users2, KeyRound, Radio, Megaphone, Newspaper, Package, Bot, Film, Star
 } from 'lucide-react';
@@ -70,19 +70,19 @@ export const NAV_SECTIONS: Section[] = [
     title: 'FINANCEIRO',
     visibleWhen: ({ can, isAdmin }) => isAdmin || can('custos_projeto') || can('reembolso'),
     items: [
-      // Modelo do benchmark: Dashboard, Movimentações, Notas, Contas, Metas,
-      // Projetos, Análises. Permissões continuam as de sempre: admin vê tudo,
-      // produção só Projetos (custos), o resto só Reembolso.
+      // Ordem da reforma (proposta do Vini): Dashboard, Movimentações, Projetos,
+      // Notas, Contas, Reembolso, Análises, Metas, Custos Fixos, Configuração.
+      // Permissões continuam as de sempre: admin vê tudo, produção só Projetos
+      // (custos), o resto só Reembolso. Fluxo de Caixa saiu (a rota redireciona).
       { icon: BarChart3, label: 'Dashboard', path: '/financeiro', permission: 'financeiro_dashboard', end: true },
       { icon: ArrowUpCircle, label: 'Movimentações', path: '/financeiro/movimentacoes', permission: 'financeiro_admin' },
+      { icon: Briefcase, label: 'Projetos', path: '/financeiro/custos-projeto', permission: 'custos_projeto' },
       { icon: Receipt, label: 'Notas', path: '/financeiro/notas', permission: 'notas_fornecedores' },
       { icon: Landmark, label: 'Contas', path: '/financeiro/contas', permission: 'financeiro_admin' },
-      { icon: TrendingUp, label: 'Metas', path: '/financeiro/metas', permission: 'financeiro_admin' },
-      { icon: Briefcase, label: 'Projetos', path: '/financeiro/custos-projeto', permission: 'custos_projeto' },
-      { icon: PieChart, label: 'Análises', path: '/financeiro/relatorios', permission: 'financeiro_admin' },
-      { icon: ArrowDownCircle, label: 'Fluxo de Caixa', path: '/financeiro/fluxo-de-caixa', permission: 'financeiro_admin' },
-      { icon: Landmark, label: 'Custos Fixos', path: '/financeiro/custos-fixos', permission: 'financeiro_admin' },
       { icon: Receipt, label: 'Reembolso', path: '/financeiro/reembolso', permission: 'reembolso' },
+      { icon: PieChart, label: 'Análises', path: '/financeiro/relatorios', permission: 'financeiro_admin' },
+      { icon: TrendingUp, label: 'Metas', path: '/financeiro/metas', permission: 'financeiro_admin' },
+      { icon: Landmark, label: 'Custos Fixos', path: '/financeiro/custos-fixos', permission: 'financeiro_admin' },
       { icon: Settings, label: 'Configuração', path: '/financeiro/configuracao', permission: 'financeiro_admin' },
     ],
   },

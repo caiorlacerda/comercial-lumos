@@ -19,7 +19,7 @@ export default function MobileHeader() {
   const mainScreens = [
     '/', '/comercial', '/orcamentos', '/clientes', '/catalogo', '/templates', '/configuracoes', '/equipe',
     '/financeiro', '/financeiro/contas-pagar', '/financeiro/contas-receber', '/financeiro/reembolso',
-    '/financeiro/custos-projeto', '/financeiro/fluxo-de-caixa', '/financeiro/custos-fixos',
+    '/financeiro/custos-projeto', '/financeiro/custos-fixos',
     '/financeiro/configuracao', '/financeiro/relatorios', '/producao/dashboard', '/ordem-do-dia',
     '/producao/fornecedores', '/usuarios', '/auditoria', '/comunicados', '/mural'
   ];
@@ -40,7 +40,6 @@ export default function MobileHeader() {
     if (path === '/financeiro/contas-receber') return 'Contas a Receber';
     if (path === '/financeiro/reembolso') return 'Reembolso';
     if (path === '/financeiro/custos-projeto') return 'Custos de Projeto';
-    if (path === '/financeiro/fluxo-de-caixa') return 'Fluxo de Caixa';
     if (path === '/financeiro/custos-fixos') return 'Custos Fixos';
     if (path === '/financeiro/configuracao') return 'Configurações Fin.';
     if (path === '/financeiro/relatorios') return 'Relatórios Fin.';

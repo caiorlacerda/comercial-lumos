@@ -53,7 +53,6 @@ const ContasReceber = lazy(() => import('@/pages/ContasReceber'));
 const Reembolso = lazy(() => import('@/pages/Reembolso'));
 const CustosProjeto = lazy(() => import('@/pages/CustosProjeto'));
 const CustosProjetoDetalhe = lazy(() => import('@/pages/CustosProjetoDetalhe'));
-const FluxoDeCaixa = lazy(() => import('@/pages/FluxoDeCaixa'));
 const CustosFixos = lazy(() => import('@/pages/CustosFixos'));
 const FinanceiroConfig = lazy(() => import('@/pages/FinanceiroConfig'));
 const FinanceiroRelatorios = lazy(() => import('@/pages/FinanceiroRelatorios'));
@@ -689,16 +688,7 @@ function AppContent() {
               </AuthWrapper>
             }
           />
-          <Route
-            path="/financeiro/fluxo-de-caixa"
-            element={
-              <AuthWrapper>
-                <PermissionGuard permission="financeiro_admin">
-                  <FluxoDeCaixa />
-                </PermissionGuard>
-              </AuthWrapper>
-            }
-          />
+          <Route path="/financeiro/fluxo-de-caixa" element={<Navigate to="/financeiro/movimentacoes" replace />} />
           <Route
             path="/financeiro/custos-fixos"
             element={

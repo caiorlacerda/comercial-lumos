@@ -3,7 +3,6 @@ import { useBarraDeCarregamento } from '@/lib/progressoDeCarregamento';
 import { EsqueletoLinhasTabela } from '@/components/ui/Esqueleto';
 import {
   ArrowUpCircle,
-  Plus,
   Search,
   CheckCircle2,
   Calendar,
@@ -27,6 +26,7 @@ import { useAuth } from '@/hooks/useAuth';
 import Modal from '@/components/common/Modal';
 import { useToast } from '@/context/ToastContext';
 import { dataBR, hojeLocalISO, jaPassou } from '@/lib/dataSemHora';
+import { ehContaAPagarDeProjeto, somaVenceEmDias } from '@/lib/contasFiltro';
 import { MobileCardList, MobileCard, MobileCardSkeleton, MobileCardEmpty } from '@/components/ui/MobileCards';
 
 const CurrencyInput = ({ value, onChange, className }: any) => {
@@ -68,9 +68,7 @@ export default function ContasPagar() {
     supplier: '',
     responsible_id: '',
     payment_method: 'pix',
-    notes: '',
-    isRecurring: false,
-    frequency: 'mensal'
+    notes: ''
   });
 
   useEffect(() => {
@@ -107,7 +105,10 @@ export default function ContasPagar() {
             due_date: c.payment_due_date || c.cost_date,
             paid_at: c.paid_at || null
           }))
-      ].sort((a, b) => new Date(b.due_date || b.created_at).getTime() - new Date(a.due_date || a.created_at).getTime());
+      ]
+        // Contas > Projeto: só o que falta pagar de projeto. A união e o dedup acima enxergam tudo; o filtro vem depois.
+        .filter(ehContaAPagarDeProjeto)
+        .sort((a, b) => new Date(b.due_date || b.created_at).getTime() - new Date(a.due_date || a.created_at).getTime());
 
       setPayables(unifiedPayables);
       setAppUsers(usersRes.data || []);
@@ -119,75 +120,23 @@ export default function ContasPagar() {
     }
   }
 
+  // Despesas novas não nascem mais aqui: custo de projeto é lançado em Projetos. Esta tela só edita o que já existe.
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!editingId) return;
     try {
-      if (editingId) {
-        const { error } = await supabase.from('payables').update({
-          description: formData.description,
-          amount: formData.amount,
-          due_date: formData.due_date,
-          category: formData.category,
-          supplier: formData.supplier,
-          responsible_id: formData.responsible_id || null,
-          payment_method: formData.payment_method,
-          notes: formData.notes,
-          updated_at: new Date().toISOString()
-        }).eq('id', editingId);
-        if (error) throw error;
-      } else if (formData.isRecurring) {
-        const occurrences = [];
-        const baseDate = new Date(formData.due_date + 'T12:00:00'); // Use noon to avoid TZ issues
-        const endDate = new Date();
-        endDate.setFullYear(endDate.getFullYear() + 1);
-        const passoMeses: Record<string, number> = { mensal: 1, bimestral: 2, trimestral: 3, semestral: 6, anual: 12 };
-        // Cada ocorrência é calculada a partir da data ORIGINAL (não da anterior) e, em mês mais curto, cai no último dia:
-        // dia 31 de janeiro vira 28/29 de fevereiro e volta a 31 em março (antes derivava para o dia 3 e ficava lá).
-        const ocorrenciaN = (n: number): Date => {
-          const freq = formData.frequency;
-          if (freq === 'semanal') { const d = new Date(baseDate); d.setDate(d.getDate() + 7 * n); return d; }
-          const meses = (passoMeses[freq] ?? 0) * n;
-          const alvo = new Date(baseDate.getFullYear(), baseDate.getMonth() + meses, 1, 12);
-          const ultimoDia = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
-          alvo.setDate(Math.min(baseDate.getDate(), ultimoDia));
-          return alvo;
-        };
-        let currentDate = baseDate;
-        let n = 0;
-
-        while (currentDate <= endDate) {
-          occurrences.push({
-            description: formData.description,
-            amount: formData.amount,
-            due_date: currentDate.toISOString().split('T')[0],
-            category: formData.category,
-            supplier: formData.supplier,
-            responsible_id: formData.responsible_id || null,
-            payment_method: formData.payment_method,
-            notes: formData.notes,
-            created_by: profile?.id
-          });
-          
-          if (formData.frequency !== 'semanal' && !passoMeses[formData.frequency]) break;
-          n += 1;
-          currentDate = ocorrenciaN(n);
-        }
-        const { error } = await supabase.from('payables').insert(occurrences);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase.from('payables').insert([{
-          description: formData.description,
-          amount: formData.amount,
-          due_date: formData.due_date,
-          category: formData.category,
-          supplier: formData.supplier,
-          responsible_id: formData.responsible_id || null,
-          payment_method: formData.payment_method,
-          notes: formData.notes,
-          created_by: profile?.id
-        }]);
-        if (error) throw error;
-      }
+      const { error } = await supabase.from('payables').update({
+        description: formData.description,
+        amount: formData.amount,
+        due_date: formData.due_date,
+        category: formData.category,
+        supplier: formData.supplier,
+        responsible_id: formData.responsible_id || null,
+        payment_method: formData.payment_method,
+        notes: formData.notes,
+        updated_at: new Date().toISOString()
+      }).eq('id', editingId);
+      if (error) throw error;
       setIsModalOpen(false);
       setEditingId(null);
       fetchData();
@@ -222,6 +171,7 @@ export default function ContasPagar() {
           .update({ paid_at: updateData.paid_at, updated_at: updateData.updated_at }).eq('id', item.id));
       }
       if (error) throw error;
+      toast.success('Pago ✓');
       fetchData();
     } catch (error: any) { toast.error(error.message); }
   };
@@ -247,6 +197,7 @@ export default function ContasPagar() {
       }
 
       await Promise.all(promises);
+      toast.success(toPay.length === 1 ? 'Pago ✓' : `${toPay.length} contas pagas ✓`);
       setSelectedIds(new Set());
       fetchData();
     } catch (error: any) { toast.error(error.message); }
@@ -296,9 +247,7 @@ export default function ContasPagar() {
       supplier: '',
       responsible_id: '',
       payment_method: 'pix',
-      notes: '',
-      isRecurring: false,
-      frequency: 'mensal'
+      notes: ''
     });
   };
 
@@ -312,9 +261,7 @@ export default function ContasPagar() {
       supplier: p.supplier || '',
       responsible_id: p.responsible_id || '',
       payment_method: p.payment_method || 'pix',
-      notes: p.notes || '',
-      isRecurring: false,
-      frequency: 'mensal'
+      notes: p.notes || ''
     });
     setIsModalOpen(true);
     setActiveMenuId(null);
@@ -322,11 +269,7 @@ export default function ContasPagar() {
 
   const stats = {
     pending: payables.filter(p => !p.paid_at).reduce((acc, p) => acc + p.amount, 0),
-    paidMonth: payables.filter(p => {
-      if (!p.paid_at) return false;
-      const pago = new Date(p.paid_at), hoje = new Date();
-      return pago.getFullYear() === hoje.getFullYear() && pago.getMonth() === hoje.getMonth();
-    }).reduce((acc, p) => acc + p.amount, 0),
+    venceEm7: somaVenceEmDias(payables, hojeLocalISO(), 7),
     overdueCount: payables.filter(p => !p.paid_at && p.due_date && jaPassou(p.due_date)).length
   };
 
@@ -369,7 +312,7 @@ export default function ContasPagar() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-lumos-text-primary tracking-tight">Contas a Pagar</h1>
-          <p className="text-lumos-text-secondary text-sm">Gestão de despesas fixas, fornecedores e equipe.</p>
+          <p className="text-lumos-text-secondary text-sm">Gastos de projeto que ainda precisam ser pagos.</p>
         </div>
         <div className="flex gap-2">
           <button
@@ -393,9 +336,10 @@ export default function ContasPagar() {
           >
             <FileDown className="w-4 h-4" /> Excel
           </button>
-          <button onClick={() => { resetForm(); setIsModalOpen(true); }} className="btn-primary h-10 px-6 flex items-center gap-2">
-            <Plus className="w-4 h-4" /> Nova Despesa
-          </button>
+          <p className="self-center text-xs text-lumos-text-secondary max-w-[240px] leading-snug">
+            Custos de projeto são lançados em{' '}
+            <Link to="/financeiro/custos-projeto" className="text-lumos-yellow hover:underline font-bold">Projetos</Link>.
+          </p>
         </div>
       </div>
 
@@ -404,9 +348,9 @@ export default function ContasPagar() {
           <p className="text-[10px] font-bold text-lumos-text-secondary uppercase tracking-widest mb-1">Total Pendente</p>
           <p className="text-2xl font-black text-lumos-text-primary">{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(stats.pending)}</p>
         </div>
-        <div className="card p-5 border-l-4 border-green-500/50">
-          <p className="text-[10px] font-bold text-lumos-text-secondary uppercase tracking-widest mb-1">Pago no Mês</p>
-          <p className="text-2xl font-black text-lumos-text-primary">{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(stats.paidMonth)}</p>
+        <div className="card p-5 border-l-4 border-blue-500/50">
+          <p className="text-[10px] font-bold text-lumos-text-secondary uppercase tracking-widest mb-1">Vence em 7 dias</p>
+          <p className="text-2xl font-black text-lumos-text-primary">{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(stats.venceEm7)}</p>
         </div>
         <div className="card p-5 border-l-4 border-red-500/50">
           <p className="text-[10px] font-bold text-lumos-text-secondary uppercase tracking-widest mb-1">Contas Atrasadas</p>
@@ -483,7 +427,7 @@ export default function ContasPagar() {
               {loading ? (
                 <EsqueletoLinhasTabela colunas={8} />
               ) : filtered.length === 0 ? (
-                <tr><td colSpan={8} className="py-12 text-center text-lumos-text-secondary text-sm italic">Nenhuma conta encontrada.</td></tr>
+                <tr><td colSpan={8} className="py-12 text-center text-lumos-text-secondary text-sm italic">Nenhum gasto de projeto pendente.</td></tr>
               ) : (
                 filtered.map((p) => (
                   <tr 
@@ -604,7 +548,7 @@ export default function ContasPagar() {
           {loading ? (
             <MobileCardSkeleton rows={6} />
           ) : filtered.length === 0 ? (
-            <MobileCardEmpty>Nenhuma conta encontrada.</MobileCardEmpty>
+            <MobileCardEmpty>Nenhum gasto de projeto pendente.</MobileCardEmpty>
           ) : (
             filtered.map((p) => (
               <MobileCard key={p.id} onClick={p._type === 'payable' ? () => handleEdit(p) : undefined}>
@@ -718,7 +662,7 @@ export default function ContasPagar() {
         </div>
       </Modal>
 
-      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Nova Despesa">
+      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Editar Despesa">
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <label className="text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">Descrição</label>
@@ -750,33 +694,9 @@ export default function ContasPagar() {
             <label className="text-xs font-bold text-lumos-text-secondary uppercase tracking-widest">Fornecedor</label>
             <input type="text" className="input-lumos w-full" placeholder="Ex: Adobe Systems" value={formData.supplier} onChange={e => setFormData({...formData, supplier: e.target.value})} />
           </div>
-          {!editingId && (
-            <div className="p-4 bg-lumos-text-primary/5 rounded-lumos border border-lumos-border space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-bold text-lumos-text-primary uppercase tracking-widest">Despesa recorrente</p>
-                  <p className="text-[10px] text-lumos-text-secondary italic">Repetir automaticamente nos próximos 12 meses</p>
-                </div>
-                <button 
-                  type="button"
-                  onClick={() => setFormData({ ...formData, isRecurring: !formData.isRecurring })}
-                  className={`w-10 h-5 rounded-full transition-all relative ${formData.isRecurring ? 'bg-lumos-yellow' : 'bg-lumos-text-primary/20'}`}
-                >
-                  <div className={`absolute top-1 w-3 h-3 bg-white rounded-full transition-all ${formData.isRecurring ? 'left-6' : 'left-1'}`} />
-                </button>
-              </div>
-              {formData.isRecurring && (
-                <div className="space-y-2 animate-in fade-in slide-in-from-top-2 duration-200">
-                  <label className="text-[10px] font-bold text-lumos-text-secondary uppercase tracking-widest">Frequência</label>
-                  <Select className="input-lumos w-full h-8 text-xs" value={formData.frequency} onChange={v => setFormData({ ...formData, frequency: v })}
-                    options={[{ value: 'semanal', label: 'Semanal' }, { value: 'mensal', label: 'Mensal' }, { value: 'bimestral', label: 'Bimestral (A cada 2 meses)' }, { value: 'trimestral', label: 'Trimestral (A cada 3 meses)' }, { value: 'semestral', label: 'Semestral (A cada 6 meses)' }, { value: 'anual', label: 'Anual' }]} />
-                </div>
-              )}
-            </div>
-          )}
           <div className="pt-4 flex gap-3">
             <button type="button" onClick={() => setIsModalOpen(false)} className="btn-secondary flex-1">Cancelar</button>
-            <button type="submit" className="btn-primary flex-1 h-10">{editingId ? 'Salvar Alterações' : 'Cadastrar Despesa'}</button>
+            <button type="submit" className="btn-primary flex-1 h-10">Salvar Alterações</button>
           </div>
         </form>
       </Modal>

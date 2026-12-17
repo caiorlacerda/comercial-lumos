@@ -26,7 +26,7 @@ const LARGURA_POR_ROTA: Record<string, 'formulario' | 'painel' | 'lista'> = {
   '/configuracoes': 'formulario', '/configuracoes/notificacoes': 'formulario', '/configuracoes/automacoes': 'formulario',
   '/comunicados': 'formulario', '/mural': 'formulario', '/notificacoes': 'formulario',
   '/': 'painel', '/comercial': 'painel', '/financeiro': 'painel', '/financeiro/relatorios': 'painel',
-  '/financeiro/fluxo-de-caixa': 'painel', '/financeiro/configuracao': 'painel', '/producao': 'painel', '/monitoramento': 'painel',
+  '/financeiro/configuracao': 'painel', '/producao': 'painel', '/monitoramento': 'painel',
   '/orcamentos': 'lista', '/clientes': 'lista', '/catalogo': 'lista', '/templates': 'lista', '/equipe': 'lista', '/auditoria': 'lista',
   '/financeiro/contas': 'lista', '/financeiro/custos-projeto': 'lista', '/financeiro/movimentacoes': 'lista', '/financeiro/notas': 'lista',
   '/financeiro/reembolso': 'lista', '/financeiro/custos-fixos': 'lista', '/producao/fornecedores': 'lista', '/producao/equipamentos': 'lista',

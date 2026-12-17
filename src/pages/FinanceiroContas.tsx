@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase';
 import { useToast } from '@/context/ToastContext';
 import Modal from '@/components/common/Modal';
 import Select from '@/components/ui/Select';
+import { buscarSaldoMaisRecente } from '@/lib/saldoExtrato';
 
 /**
  * CONTAS — no modelo do benchmark: os dados bancários da produtora num lugar
@@ -64,14 +65,9 @@ export default function FinanceiroContas() {
     if (error) { setIndisponivel(true); setLoading(false); return; }
     setIndisponivel(false);
     setContas((data as Conta[]) || []);
-    // saldo real: o saldo final do último extrato importado
-    const { data: imp } = await supabase.from('bank_imports')
-      .select('saldo_final, periodo, created_at')
-      .not('saldo_final', 'is', null)
-      .order('created_at', { ascending: false }).limit(1).maybeSingle();
-    if (imp?.saldo_final != null) {
-      setSaldoExtrato({ valor: Number(imp.saldo_final), quando: imp.periodo || 'último extrato importado' });
-    }
+    // saldo real: o saldo final do extrato do período mais recente (não do último importado)
+    const saldo = await buscarSaldoMaisRecente();
+    if (saldo) setSaldoExtrato({ valor: saldo.valor, quando: saldo.quando || 'último extrato importado' });
     setLoading(false);
   }, []);
   useEffect(() => { load(); }, [load]);
