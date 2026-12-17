@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBarraDeCarregamento } from '@/lib/progressoDeCarregamento';
 import { EsqueletoItens } from '@/components/ui/Esqueleto';
+import { useSearchParams } from 'react-router-dom';
 import {
-  ArrowDownCircle, ArrowUpCircle, FileUp, Loader2, Pencil, Plus, Search, Trash2, Upload, X,
+  ArrowDownCircle, ArrowUpCircle, FileUp, Link2, Loader2, Pencil, Plus, Search, Trash2, Upload, X,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { supabase } from '@/lib/supabase';
@@ -17,6 +18,11 @@ import { buscarMovimentacoes } from '@/lib/movimentacoesConsulta';
 import { parseCsvExtrato, parsePdfExtrato, type ResultadoExtrato } from '@/lib/extrato';
 import { CATEGORIAS_MOV, ICP_OPTIONS, icpLabel, type Icp } from '@/lib/icp';
 import { erroDeColunaIcp, montarMapaDeProjetos, patchDeVinculo, type DadosDoProjeto } from '@/lib/movimentacaoHeranca';
+import ConciliacaoDrawer from '@/components/financeiro/ConciliacaoDrawer';
+import StatusChip from '@/components/ui/StatusChip';
+import { useConciliacaoDados } from '@/hooks/useConciliacaoDados';
+import { AVISO_CONCILIACAO_INDISPONIVEL } from '@/lib/conciliacao';
+import { restanteDaMov, sugerirConciliacoes, type Sugestao } from '@/lib/conciliacaoCore';
 
 /**
  * MOVIMENTAÇÕES — o extrato vivo da produtora, no modelo do benchmark.
@@ -58,8 +64,9 @@ const OPCOES_ICP = [{ value: '', label: 'Sem ICP' }, ...ICP_OPTIONS];
 const TAMANHO_BLOCO_LOTE = 200;
 
 export default function FinanceiroMovimentacoes() {
-  const { profile } = useAuth();
+  const { profile, isAdmin } = useAuth();
   const toast = useToast();
+  const [params] = useSearchParams();
   const [loading, setLoading] = useState(true);
   useBarraDeCarregamento(loading);
   const [movs, setMovs] = useState<Movimentacao[]>([]);
@@ -70,17 +77,23 @@ export default function FinanceiroMovimentacoes() {
   const icpDisponivelRef = useRef(true);
   const [mapaProjetos, setMapaProjetos] = useState<Map<string, DadosDoProjeto>>(new Map());
   const [soPendentes, setSoPendentes] = useState(false);
+  // Conciliação com Projetos (só admin: parcelas a receber são só do admin; sem a migration a tela segue sem ela).
+  const conc = useConciliacaoDados(isAdmin);
+  const concAtiva = conc.estado === 'pronta';
+  const [filtroConc, setFiltroConc] = useState<'todas' | 'nao' | 'sim' | 'sugestao'>('todas');
+  const [movAbertaId, setMovAbertaId] = useState<string | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [aplicando, setAplicando] = useState(false);
 
   // filtros
   const [preset, setPreset] = useState<PeriodoPreset>(() => {
+    if (params.get('q')) return 'todo'; // vindo de Projetos ("Abrir em Movimentações"): o extrato inteiro, já buscado
     try { return (localStorage.getItem('lumos_mov_periodo') as PeriodoPreset) || 'este_mes'; } catch { return 'este_mes'; }
   });
   const [customIni, setCustomIni] = useState('');
   const [customFim, setCustomFim] = useState('');
   const [fluxo, setFluxo] = useState<'todas' | 'entradas' | 'saidas'>('todas');
-  const [busca, setBusca] = useState('');
+  const [busca, setBusca] = useState(() => params.get('q') ?? '');
 
   // importação
   const [importando, setImportando] = useState<null | {
@@ -136,9 +149,10 @@ export default function FinanceiroMovimentacoes() {
   }, []);
 
   // Trocar período, filtro ou busca zera a seleção: ninguém age em linha que saiu da tela.
-  useEffect(() => { setSel(new Set()); }, [preset, customIni, customFim, fluxo, soPendentes, busca]);
+  useEffect(() => { setSel(new Set()); }, [preset, customIni, customFim, fluxo, soPendentes, busca, filtroConc]);
 
-  const filtradas = useMemo(() => {
+  // Tudo que a lista filtra, menos o filtro de conciliação (que depende do que a conciliação calcula daqui).
+  const baseFiltrada = useMemo(() => {
     const q = busca.trim().toLowerCase();
     return movs.filter(mv => {
       if (fluxo === 'entradas' && mv.tipo !== 'credito') return false;
@@ -148,6 +162,46 @@ export default function FinanceiroMovimentacoes() {
       return true;
     });
   }, [movs, fluxo, busca, soPendentes, icpDisponivel]);
+
+  // Situação de conciliação de cada linha visível: quanto falta, e as sugestões das que ainda não têm ligação nenhuma.
+  const statusConc = useMemo(() => {
+    const m = new Map<string, { n: number; restante: number; sugs: Sugestao[] }>();
+    if (!concAtiva) return m;
+    for (const mv of baseFiltrada) {
+      const ligs = conc.porMov.get(mv.id) ?? [];
+      const restante = restanteDaMov(mv, ligs.map(l => l.valor));
+      const sugs = ligs.length === 0 && restante > 0
+        ? sugerirConciliacoes({ ...mv, valor: mv.tipo === 'credito' ? restante : -restante }, mv.tipo === 'credito' ? conc.parcelas : conc.custos)
+        : [];
+      m.set(mv.id, { n: ligs.length, restante, sugs });
+    }
+    return m;
+  }, [baseFiltrada, concAtiva, conc.porMov, conc.parcelas, conc.custos]);
+
+  const situacaoConc = (id: string): 'sim' | 'parcial' | 'sugestao' | 'nenhuma' => {
+    const st = statusConc.get(id);
+    if (!st) return 'nenhuma';
+    if (st.n > 0 && st.restante <= 0) return 'sim';
+    if (st.n > 0) return 'parcial';
+    return st.sugs.length > 0 ? 'sugestao' : 'nenhuma';
+  };
+
+  const filtradas = useMemo(() => {
+    if (!concAtiva || filtroConc === 'todas') return baseFiltrada;
+    return baseFiltrada.filter(mv => {
+      const s = situacaoConc(mv.id);
+      if (filtroConc === 'sim') return s === 'sim';
+      if (filtroConc === 'sugestao') return s === 'sugestao';
+      return s !== 'sim'; // não conciliadas: inclui as conciliadas só em parte
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseFiltrada, statusConc, filtroConc, concAtiva]);
+
+  const qtdConciliadas = useMemo(
+    () => baseFiltrada.filter(mv => situacaoConc(mv.id) === 'sim').length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [baseFiltrada, statusConc],
+  );
 
   // Pendentes de classificar no período (sem categoria), independente de fluxo e busca.
   const qtdPendentes = useMemo(() => movs.filter(mv => mv.categoria == null).length, [movs]);
@@ -282,10 +336,42 @@ export default function FinanceiroMovimentacoes() {
   };
 
   const excluir = async (mv: Movimentacao) => {
-    if (!confirm(`Excluir o lançamento de ${brl(Number(mv.valor))} (${mv.identificacao || mv.descricao})?`)) return;
+    const nLigacoes = conc.porMov.get(mv.id)?.length ?? 0;
+    const aviso = nLigacoes > 0
+      ? `Esta movimentação está conciliada com ${nLigacoes} ${nLigacoes === 1 ? 'item' : 'itens'}; a ligação será removida.\n\n`
+      : '';
+    if (!confirm(`${aviso}Excluir o lançamento de ${brl(Number(mv.valor))} (${mv.identificacao || mv.descricao})?`)) return;
     const { error } = await supabase.from('bank_transactions').delete().eq('id', mv.id);
     if (error) toast.error('Não foi possível excluir.');
-    else load();
+    else { load(); if (nLigacoes > 0) conc.recarregar(); }
+  };
+
+  // Conciliação: vincular a movimentação ao projeto do item (leva categoria/ICP que o projeto tem; nunca apaga).
+  const vincularMovAoProjeto = async (movId: string, projectId: string): Promise<boolean> => {
+    const { error } = await supabase.from('bank_transactions')
+      .update({ ...patchDoProjeto(projectId), updated_at: new Date().toISOString() }).eq('id', movId);
+    if (error) return false;
+    load();
+    return true;
+  };
+  const movAberta = movAbertaId ? movs.find(mv => mv.id === movAbertaId) ?? null : null;
+
+  // Chip da coluna "Conciliação": abre o drawer.
+  const chipConciliacao = (mv: Movimentacao) => {
+    if (!concAtiva) return null;
+    const st = statusConc.get(mv.id);
+    const situacao = situacaoConc(mv.id);
+    const rotulo = situacao === 'sim' ? `Conciliada${st && st.n > 1 ? ` · ${st.n}` : ''}`
+      : situacao === 'parcial' ? 'Parcial'
+      : situacao === 'sugestao' ? `${st!.sugs.length} sugest${st!.sugs.length === 1 ? 'ão' : 'ões'}`
+      : '—';
+    const tom = situacao === 'sim' ? 'ok' : situacao === 'parcial' ? 'warn' : situacao === 'sugestao' ? 'info' : 'neutral';
+    return (
+      <button onClick={() => setMovAbertaId(mv.id)} className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-lumos-yellow"
+        title="Conciliar com Projetos" aria-label={`Conciliação: ${rotulo}`}>
+        <StatusChip tone={tom} className="cursor-pointer hover:brightness-110">{rotulo}</StatusChip>
+      </button>
+    );
   };
 
   const salvarManual = async () => {
@@ -358,6 +444,10 @@ export default function FinanceiroMovimentacoes() {
         </p>
       )}
 
+      {!loading && !indisponivel && isAdmin && conc.estado === 'indisponivel' && (
+        <p className="text-[11px] text-lumos-text-secondary">{AVISO_CONCILIACAO_INDISPONIVEL}</p>
+      )}
+
       {/* KPIs do período */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="card p-4">
@@ -379,6 +469,13 @@ export default function FinanceiroMovimentacoes() {
           </p>
         </div>
       </div>
+
+      {concAtiva && !loading && !indisponivel && baseFiltrada.length > 0 && (
+        <p className="text-[11px] text-lumos-text-secondary flex items-center gap-1.5" data-testid="kpi-conciliadas">
+          <Link2 className="w-3 h-3" />
+          {qtdConciliadas} de {baseFiltrada.length} movimentaç{baseFiltrada.length === 1 ? 'ão conciliada' : 'ões conciliadas'} com Projetos neste filtro
+        </p>
+      )}
 
       {/* Filtros: período no modelo do benchmark + fluxo + busca */}
       <div className="card p-3 flex flex-wrap items-center gap-2">
@@ -404,6 +501,16 @@ export default function FinanceiroMovimentacoes() {
             title="Só as movimentações sem categoria">
             Pendentes ({qtdPendentes})
           </button>
+          {concAtiva && (
+            <>
+              <span className="w-px h-5 bg-lumos-border mx-1" aria-hidden />
+              {([['todas', 'Conciliação: todas'], ['nao', 'Não conciliadas'], ['sim', 'Conciliadas'], ['sugestao', 'Com sugestão']] as const).map(([id, rotulo]) => (
+                <button key={id} onClick={() => setFiltroConc(id)} aria-pressed={filtroConc === id} className={classeChip(filtroConc === id)}>
+                  {rotulo}
+                </button>
+              ))}
+            </>
+          )}
         </div>
         <div className="relative ml-auto">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-lumos-text-secondary pointer-events-none" />
@@ -482,6 +589,7 @@ export default function FinanceiroMovimentacoes() {
                     <th className="px-4 py-3">Categoria</th>
                     {icpDisponivel && <th className="px-4 py-3">ICP</th>}
                     <th className="px-4 py-3">Projeto</th>
+                    {concAtiva && <th className="px-4 py-3">Conciliação</th>}
                     <th className="px-4 py-3 text-right">Valor</th>
                     <th className="px-4 py-3 text-right">Ações</th>
                   </tr>
@@ -517,6 +625,7 @@ export default function FinanceiroMovimentacoes() {
                           className="input-lumos h-8 w-44 text-[11px]" placeholder="Sem projeto" searchable searchPlaceholder="Buscar projeto…"
                           options={[{ value: '', label: 'Sem projeto' }, ...projetos.map(pr => ({ value: pr.id, label: pr.name }))]} />
                       </td>
+                      {concAtiva && <td className="px-4 py-2">{chipConciliacao(mv)}</td>}
                       <td className={clsx('px-4 py-2 text-right text-sm font-black tabular-nums whitespace-nowrap',
                         mv.tipo === 'credito' ? 'text-green-500' : 'text-red-500')}>
                         {brl(Number(mv.valor))}
@@ -557,6 +666,7 @@ export default function FinanceiroMovimentacoes() {
                   <div className="text-[11px] text-lumos-text-secondary truncate mt-0.5">
                     {brData(mv.data)} · {mv.descricao}{mv.categoria ? ` · ${mv.categoria}` : ''}{icpDisponivel && mv.icp ? ` · ${icpLabel(mv.icp)}` : ''}{mv.projeto?.name ? ` · ${mv.projeto.name}` : ''}
                   </div>
+                  {concAtiva && <div className="mt-1.5">{chipConciliacao(mv)}</div>}
                 </MobileCard>
               ))}
             </MobileCardList>
@@ -565,6 +675,18 @@ export default function FinanceiroMovimentacoes() {
             {filtradas.length} lançamento{filtradas.length === 1 ? '' : 's'} no período.
           </p>
         </>
+      )}
+
+      {concAtiva && (
+        <ConciliacaoDrawer
+          mov={movAberta}
+          dados={conc}
+          projetos={projetos}
+          profileId={profile?.id ?? null}
+          onClose={() => setMovAbertaId(null)}
+          onVincular={vincularMovAoProjeto}
+          onMudou={() => conc.recarregar()}
+        />
       )}
 
       {/* Modal de importação: preview antes de gravar */}
