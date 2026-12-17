@@ -52,6 +52,8 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { projetoNoPeriodo } from '@/lib/periodoFinanceiro';
+import { icpLabel } from '@/lib/icp';
+import { buscarSaldoMaisRecente } from '@/lib/saldoExtrato';
 
 type PeriodType = 'semana' | 'mes' | 'trimestre' | 'semestre' | 'ano';
 
@@ -164,7 +166,7 @@ const DASHBOARD_BLOCKS_CATALOG: DashboardBlockDef[] = [
   {
     id: 'panel-icp',
     title: 'Painel ICP (Foco por Perfil)',
-    description: 'Divisão de lucro e margem média por perfil de cliente (ICP 1, ICP 2, etc.).',
+    description: 'Divisão de lucro e margem média por perfil de cliente (Parceiro e 360).',
     group: 'resultado',
     defaultSize: 'medium',
     defaultActive: false
@@ -240,13 +242,7 @@ export default function FinanceiroDashboard() {
 
   // Saldo real: o extrato importado nas Movimentações manda aqui.
   useEffect(() => {
-    supabase.from('bank_imports')
-      .select('saldo_final, periodo, created_at')
-      .not('saldo_final', 'is', null)
-      .order('created_at', { ascending: false }).limit(1).maybeSingle()
-      .then(({ data }) => {
-        if (data?.saldo_final != null) setSaldoExtrato({ valor: Number(data.saldo_final), quando: data.periodo || '' });
-      });
+    buscarSaldoMaisRecente().then(saldo => { if (saldo) setSaldoExtrato(saldo); });
   }, []);
 
   useEffect(() => {
@@ -1077,7 +1073,7 @@ export default function FinanceiroDashboard() {
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                           {/* ICP 1 */}
                           <div className="p-4 bg-lumos-yellow/5 border border-lumos-yellow/20 rounded-lumos">
-                            <p className="text-[10px] font-black text-lumos-yellow uppercase tracking-widest">ICP 1 (Principal)</p>
+                            <p className="text-[10px] font-black text-lumos-yellow uppercase tracking-widest">Parceiro</p>
                             <div className="grid grid-cols-2 gap-4 mt-3">
                               <div>
                                 <p className="text-[9px] text-lumos-text-secondary uppercase font-bold">Lucro Líquido</p>
@@ -1092,7 +1088,7 @@ export default function FinanceiroDashboard() {
 
                           {/* ICP 2 */}
                           <div className="p-4 bg-blue-500/5 border border-blue-500/20 rounded-lumos">
-                            <p className="text-[10px] font-black text-blue-400 uppercase tracking-widest">ICP 2 (Secundário)</p>
+                            <p className="text-[10px] font-black text-blue-400 uppercase tracking-widest">360</p>
                             <div className="grid grid-cols-2 gap-4 mt-3">
                               <div>
                                 <p className="text-[9px] text-lumos-text-secondary uppercase font-bold">Lucro Líquido</p>
@@ -1180,7 +1176,7 @@ export default function FinanceiroDashboard() {
                                       </span>
                                       {proj.icp && (
                                         <span className="inline-block text-[8px] bg-lumos-yellow/10 text-lumos-yellow px-1.5 py-0.2 rounded uppercase font-bold">
-                                          {proj.icp === 'icp_1' ? 'ICP 1' : 'ICP 2'}
+                                          {icpLabel(proj.icp)}
                                         </span>
                                       )}
                                     </td>

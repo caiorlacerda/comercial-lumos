@@ -14,6 +14,8 @@ import Select from '@/components/ui/Select';
 import { MobileCardList, MobileCard } from '@/components/ui/MobileCards';
 import { PERIODO_LABELS, intervaloDoPreset, type PeriodoPreset } from '@/lib/periodos';
 import { parseCsvExtrato, parsePdfExtrato, type ResultadoExtrato } from '@/lib/extrato';
+import { CATEGORIAS_MOV, ICP_OPTIONS, icpLabel, type Icp } from '@/lib/icp';
+import { erroDeColunaIcp, montarMapaDeProjetos, patchDeVinculo, type DadosDoProjeto } from '@/lib/movimentacaoHeranca';
 
 /**
  * MOVIMENTAÇÕES — o extrato vivo da produtora, no modelo do benchmark.
@@ -31,6 +33,7 @@ interface Movimentacao {
   identificacao: string | null;
   valor: number;
   categoria: string | null;
+  icp: Icp | null;
   project_id: string | null;
   origem: string;
   projeto?: { name: string } | null;
@@ -43,11 +46,15 @@ const brData = (isoStr: string) => {
   return `${d}/${m}/${y.slice(2)}`;
 };
 
-const CATEGORIAS_SUGERIDAS = [
-  'Equipe freelancer', 'Locação de equipamentos', 'Locação de espaços', 'Transporte',
-  'Alimentação de set', 'Impostos', 'Aluguel e escritório', 'Energia e contas', 'Software',
-  'Marketing', 'Recebimento de cliente', 'Pró-labore', 'Outros',
+// Categoria padronizada (Filme, Live, Digital, Lumos ADM). Se uma linha antiga trouxer outro valor, ele ainda
+// aparece como opção da própria linha, mas os valores antigos não são mais oferecidos.
+const opcoesCategoria = (atual?: string | null) => [
+  { value: '', label: 'Sem categoria' },
+  ...CATEGORIAS_MOV.map(c => ({ value: c, label: c })),
+  ...(atual && !(CATEGORIAS_MOV as readonly string[]).includes(atual) ? [{ value: atual, label: atual }] : []),
 ];
+const OPCOES_ICP = [{ value: '', label: 'Sem ICP' }, ...ICP_OPTIONS];
+const TAMANHO_BLOCO_LOTE = 200;
 
 export default function FinanceiroMovimentacoes() {
   const { profile } = useAuth();
@@ -57,6 +64,13 @@ export default function FinanceiroMovimentacoes() {
   const [movs, setMovs] = useState<Movimentacao[]>([]);
   const [projetos, setProjetos] = useState<{ id: string; name: string }[]>([]);
   const [indisponivel, setIndisponivel] = useState(false);
+  // false enquanto a migration 2026121600 (coluna icp) não foi aplicada: a tela esconde o ICP e nunca o envia.
+  const [icpDisponivel, setIcpDisponivel] = useState(true);
+  const icpDisponivelRef = useRef(true);
+  const [mapaProjetos, setMapaProjetos] = useState<Map<string, DadosDoProjeto>>(new Map());
+  const [soPendentes, setSoPendentes] = useState(false);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [aplicando, setAplicando] = useState(false);
 
   // filtros
   const [preset, setPreset] = useState<PeriodoPreset>(() => {
@@ -88,17 +102,28 @@ export default function FinanceiroMovimentacoes() {
   };
 
   const load = useCallback(async () => {
-    let q = supabase.from('bank_transactions')
-      .select('id, data, descricao, tipo, identificacao, valor, categoria, project_id, origem, projeto:projects(name)')
-      .order('data', { ascending: false })
-      .order('created_at', { ascending: false })
-      .limit(1500);
-    if (intervalo.inicio) q = q.gte('data', intervalo.inicio);
-    if (intervalo.fim) q = q.lte('data', intervalo.fim);
-    const { data, error } = await q;
+    const consultar = (comIcp: boolean) => {
+      let q = supabase.from('bank_transactions')
+        .select(`id, data, descricao, tipo, identificacao, valor, categoria, ${comIcp ? 'icp, ' : ''}project_id, origem, projeto:projects(name)`)
+        .order('data', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(1500);
+      if (intervalo.inicio) q = q.gte('data', intervalo.inicio);
+      if (intervalo.fim) q = q.lte('data', intervalo.fim);
+      return q;
+    };
+    let comIcp = icpDisponivelRef.current;
+    let { data, error } = await consultar(comIcp);
+    if (error && comIcp && erroDeColunaIcp(error)) {
+      // Migration 2026121600 ainda não aplicada neste ambiente: segue sem ICP.
+      icpDisponivelRef.current = false;
+      comIcp = false;
+      ({ data, error } = await consultar(false));
+    }
     if (error) { setIndisponivel(true); setLoading(false); return; }
     setIndisponivel(false);
-    setMovs((data as unknown as Movimentacao[]) || []);
+    setIcpDisponivel(comIcp);
+    setMovs(((data as unknown as Movimentacao[]) || []).map(m => ({ ...m, icp: m.icp ?? null })));
     setLoading(false);
   }, [intervalo.inicio, intervalo.fim]);
   useEffect(() => { load(); }, [load]);
@@ -106,17 +131,30 @@ export default function FinanceiroMovimentacoes() {
   useEffect(() => {
     supabase.from('projects').select('id, name').order('created_at', { ascending: false }).limit(200)
       .then(({ data }) => setProjetos(data || []));
+    // Categoria e ICP que cada projeto "empresta" à movimentação ligada a ele (mesma regra do trigger no banco).
+    supabase.from('projetos_financeiro').select('project_id, icp, created_at, categoria:categorias(nome)')
+      .then(({ data }) => setMapaProjetos(montarMapaDeProjetos(data as never)));
   }, []);
+
+  // Trocar período, filtro ou busca zera a seleção: ninguém age em linha que saiu da tela.
+  useEffect(() => { setSel(new Set()); }, [preset, customIni, customFim, fluxo, soPendentes, busca]);
 
   const filtradas = useMemo(() => {
     const q = busca.trim().toLowerCase();
     return movs.filter(mv => {
       if (fluxo === 'entradas' && mv.tipo !== 'credito') return false;
       if (fluxo === 'saidas' && mv.tipo !== 'debito') return false;
-      if (q && !`${mv.identificacao || ''} ${mv.descricao} ${mv.categoria || ''} ${mv.projeto?.name || ''}`.toLowerCase().includes(q)) return false;
+      if (soPendentes && mv.categoria != null) return false;
+      if (q && !`${mv.identificacao || ''} ${mv.descricao} ${mv.categoria || ''} ${icpDisponivel && mv.icp ? icpLabel(mv.icp) : ''} ${mv.projeto?.name || ''}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [movs, fluxo, busca]);
+  }, [movs, fluxo, busca, soPendentes, icpDisponivel]);
+
+  // Pendentes de classificar no período (sem categoria), independente de fluxo e busca.
+  const qtdPendentes = useMemo(() => movs.filter(mv => mv.categoria == null).length, [movs]);
+
+  const todasSelecionadas = filtradas.length > 0 && filtradas.every(mv => sel.has(mv.id));
+  const algumaSelecionada = sel.size > 0;
 
   const kpis = useMemo(() => {
     const entradas = movs.filter(mv => mv.tipo === 'credito').reduce((s, mv) => s + Number(mv.valor), 0);
@@ -186,11 +224,62 @@ export default function FinanceiroMovimentacoes() {
   };
 
   // ── Edição inline ────────────────────────────────────────────────────────
+  // Sem a coluna icp (migration pendente) o ICP nunca vai no update/insert.
+  const semIcpSeIndisponivel = (patch: Record<string, unknown>) => {
+    if (icpDisponivel) return patch;
+    const { icp: _icp, ...resto } = patch;
+    return resto;
+  };
+
   const atualizar = async (id: string, patch: Record<string, unknown>) => {
     const { error } = await supabase.from('bank_transactions')
-      .update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id);
+      .update({ ...semIcpSeIndisponivel(patch), updated_at: new Date().toISOString() }).eq('id', id);
     if (error) toast.error(`Erro: ${error.message}`);
     else load();
+  };
+
+  // Vincular (ou desvincular) projeto: leva categoria e ICP do projeto, só o que ele tem.
+  const patchDoProjeto = (projectId: string | null) => {
+    const r = patchDeVinculo(projectId, mapaProjetos, icpDisponivel);
+    if (r.avisar) toast.warning('Projeto sem categoria/ICP em Projetos; classifique manualmente.');
+    return r.patch;
+  };
+
+  // ── Ações em lote (desktop) ──────────────────────────────────────────────
+  const alternarSelecao = (id: string) => setSel(prev => {
+    const novo = new Set(prev);
+    if (novo.has(id)) novo.delete(id); else novo.add(id);
+    return novo;
+  });
+  const alternarTodas = () => setSel(todasSelecionadas ? new Set() : new Set(filtradas.map(mv => mv.id)));
+
+  const aplicarLote = async (patchBase: Record<string, unknown>) => {
+    const ids = [...sel];
+    if (ids.length === 0 || aplicando) return;
+    const patch = { ...semIcpSeIndisponivel(patchBase), updated_at: new Date().toISOString() };
+    setAplicando(true);
+    let feitas = 0;
+    let erroMsg: string | null = null;
+    for (let i = 0; i < ids.length; i += TAMANHO_BLOCO_LOTE) {
+      const bloco = ids.slice(i, i + TAMANHO_BLOCO_LOTE);
+      const { error } = await supabase.from('bank_transactions').update(patch).in('id', bloco);
+      if (error) { erroMsg = error.message; break; }
+      feitas += bloco.length;
+    }
+    setAplicando(false);
+    if (erroMsg) {
+      toast.error(`Atualizei ${feitas} de ${ids.length} movimentações. Erro: ${erroMsg}`);
+    } else {
+      toast.success(`${feitas} movimentaç${feitas === 1 ? 'ão atualizada' : 'ões atualizadas'} ✓`);
+      setSel(new Set());
+    }
+    load();
+  };
+
+  const marcarLumosAdm = () => {
+    const comProjeto = movs.filter(mv => sel.has(mv.id) && mv.project_id).length;
+    if (comProjeto > 0 && !confirm(`${comProjeto} das selecionadas estão ligadas a projeto. Marcar como Lumos ADM remove o vínculo com o projeto e limpa o ICP. Continuar?`)) return;
+    aplicarLote({ categoria: 'Lumos ADM', icp: null, project_id: null });
   };
 
   const excluir = async (mv: Movimentacao) => {
@@ -220,6 +309,7 @@ export default function FinanceiroMovimentacoes() {
       identificacao: editando.identificacao.trim(),
       valor: valorNum,
       categoria: editando.categoria || null,
+      ...(icpDisponivel ? { icp: editando.icp || null } : {}),
       project_id: editando.project_id || null,
       origem: 'manual',
       created_by: profile?.id || null,
@@ -238,6 +328,10 @@ export default function FinanceiroMovimentacoes() {
     { id: 'entradas', label: 'Entradas' },
     { id: 'saidas', label: 'Saídas' },
   ];
+  const classeChip = (ativo: boolean) => clsx('chip-lumos px-3 h-8 rounded-full text-[11px] font-black uppercase tracking-wider border transition-colors',
+    ativo
+      ? 'bg-lumos-yellow/15 text-lumos-yellow border-lumos-yellow/40'
+      : 'text-lumos-text-secondary border-lumos-border hover:text-lumos-text-primary');
 
   return (
     <div className="space-y-5 font-work-sans">
@@ -258,6 +352,12 @@ export default function FinanceiroMovimentacoes() {
           </button>
         </div>
       </div>
+
+      {!loading && !indisponivel && !icpDisponivel && (
+        <p className="text-[11px] text-lumos-text-secondary">
+          ICP indisponível: a migration 2026121600 ainda não foi aplicada neste ambiente.
+        </p>
+      )}
 
       {/* KPIs do período */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -296,14 +396,15 @@ export default function FinanceiroMovimentacoes() {
         )}
         <div className="flex items-center gap-1">
           {CHIPS.map(c => (
-            <button key={c.id} onClick={() => setFluxo(c.id)} aria-pressed={fluxo === c.id}
-              className={clsx('chip-lumos px-3 h-8 rounded-full text-[11px] font-black uppercase tracking-wider border transition-colors',
-                fluxo === c.id
-                  ? 'bg-lumos-yellow/15 text-lumos-yellow border-lumos-yellow/40'
-                  : 'text-lumos-text-secondary border-lumos-border hover:text-lumos-text-primary')}>
+            <button key={c.id} onClick={() => setFluxo(c.id)} aria-pressed={fluxo === c.id} className={classeChip(fluxo === c.id)}>
               {c.label}
             </button>
           ))}
+          <span className="w-px h-5 bg-lumos-border mx-1" aria-hidden />
+          <button onClick={() => setSoPendentes(v => !v)} aria-pressed={soPendentes} className={classeChip(soPendentes)}
+            title="Só as movimentações sem categoria">
+            Pendentes ({qtdPendentes})
+          </button>
         </div>
         <div className="relative ml-auto">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-lumos-text-secondary pointer-events-none" />
@@ -322,7 +423,9 @@ export default function FinanceiroMovimentacoes() {
       ) : filtradas.length === 0 ? (
         <div className="card p-10 text-center space-y-2">
           <FileUp className="w-8 h-8 text-lumos-text-secondary mx-auto" />
-          <p className="text-sm font-bold text-lumos-text-primary">Nenhuma movimentação neste período.</p>
+          <p className="text-sm font-bold text-lumos-text-primary">
+            {soPendentes ? 'Nenhuma movimentação pendente de classificar neste período.' : 'Nenhuma movimentação neste período.'}
+          </p>
           <p className="text-xs text-lumos-text-secondary max-w-md mx-auto">
             Suba o extrato mensal do banco (CSV ou PDF) no botão Importar extrato: os lançamentos entram sozinhos,
             sem duplicar nada mesmo se o mesmo arquivo subir duas vezes.
@@ -330,16 +433,55 @@ export default function FinanceiroMovimentacoes() {
         </div>
       ) : (
         <>
+          {/* Barra de ação em lote (desktop) */}
+          {algumaSelecionada && (
+            <div className="card p-3 hidden lg:flex flex-wrap items-center gap-2 sticky top-2 z-20 border-lumos-yellow/40 shadow-lg">
+              <span className="text-xs font-black uppercase tracking-wider text-lumos-yellow mr-1">
+                {sel.size} selecionada{sel.size === 1 ? '' : 's'}
+              </span>
+              <button onClick={marcarLumosAdm} disabled={aplicando} className="btn-secondary h-9 px-3 text-xs disabled:opacity-60">
+                Marcar como Lumos ADM
+              </button>
+              <div className="w-52">
+                <Select value="" onChange={v => { if (v) aplicarLote(patchDoProjeto(v)); }} disabled={aplicando} searchable
+                  searchPlaceholder="Buscar projeto…" className="input-lumos h-9 w-full text-xs" placeholder="Vincular a projeto…"
+                  options={projetos.map(pr => ({ value: pr.id, label: pr.name }))} />
+              </div>
+              <div className="w-44">
+                <Select value="" onChange={v => { if (v) aplicarLote({ categoria: v }); }} disabled={aplicando}
+                  className="input-lumos h-9 w-full text-xs" placeholder="Definir categoria…"
+                  options={CATEGORIAS_MOV.map(c => ({ value: c, label: c }))} />
+              </div>
+              {icpDisponivel && (
+                <div className="w-40">
+                  <Select value="" onChange={v => { if (v) aplicarLote({ icp: v }); }} disabled={aplicando}
+                    className="input-lumos h-9 w-full text-xs" placeholder="Definir ICP…" options={ICP_OPTIONS} />
+                </div>
+              )}
+              {aplicando && <Loader2 className="w-4 h-4 animate-spin text-lumos-text-secondary" />}
+              <button onClick={() => setSel(new Set())} disabled={aplicando}
+                className="ml-auto text-[11px] font-bold text-lumos-text-secondary hover:text-lumos-text-primary">
+                Limpar seleção
+              </button>
+            </div>
+          )}
+
           {/* Desktop */}
           <div className="card overflow-hidden hidden lg:block">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="bg-lumos-bg/40 border-b border-lumos-border">
                   <tr className="text-[10px] font-black uppercase tracking-widest text-lumos-text-secondary">
+                    <th className="pl-4 pr-1 py-3 w-8">
+                      <input type="checkbox" checked={todasSelecionadas} onChange={alternarTodas}
+                        ref={el => { if (el) el.indeterminate = algumaSelecionada && !todasSelecionadas; }}
+                        aria-label="Selecionar todas as movimentações visíveis" className="accent-lumos-yellow cursor-pointer" />
+                    </th>
                     <th className="px-4 py-3">Data</th>
                     <th className="px-4 py-3">Contraparte</th>
                     <th className="px-4 py-3">Transação</th>
                     <th className="px-4 py-3">Categoria</th>
+                    {icpDisponivel && <th className="px-4 py-3">ICP</th>}
                     <th className="px-4 py-3">Projeto</th>
                     <th className="px-4 py-3 text-right">Valor</th>
                     <th className="px-4 py-3 text-right">Ações</th>
@@ -347,7 +489,11 @@ export default function FinanceiroMovimentacoes() {
                 </thead>
                 <tbody className="divide-y divide-lumos-border/50">
                   {filtradas.map(mv => (
-                    <tr key={mv.id} className="hover:bg-lumos-text-secondary/[0.03] transition-colors">
+                    <tr key={mv.id} className={clsx('hover:bg-lumos-text-secondary/[0.03] transition-colors', sel.has(mv.id) && 'bg-lumos-yellow/[0.06]')}>
+                      <td className="pl-4 pr-1 py-2">
+                        <input type="checkbox" checked={sel.has(mv.id)} onChange={() => alternarSelecao(mv.id)}
+                          aria-label={`Selecionar ${mv.identificacao || mv.descricao}`} className="accent-lumos-yellow cursor-pointer" />
+                      </td>
                       <td className="px-4 py-2 text-xs text-lumos-text-secondary whitespace-nowrap">{brData(mv.data)}</td>
                       <td className="px-4 py-2">
                         <span className="text-xs font-bold text-lumos-text-primary block max-w-[240px] truncate" title={mv.identificacao || ''}>
@@ -359,14 +505,18 @@ export default function FinanceiroMovimentacoes() {
                       <td className="px-4 py-2">
                         <Select value={mv.categoria || ''} onChange={v => atualizar(mv.id, { categoria: v || null })}
                           className="input-lumos h-8 w-40 text-[11px]" placeholder="Sem categoria"
-                          options={[{ value: '', label: 'Sem categoria' },
-                            ...CATEGORIAS_SUGERIDAS.map(c => ({ value: c, label: c })),
-                            ...(mv.categoria && !CATEGORIAS_SUGERIDAS.includes(mv.categoria) ? [{ value: mv.categoria, label: mv.categoria }] : [])]} />
+                          options={opcoesCategoria(mv.categoria)} />
                       </td>
+                      {icpDisponivel && (
+                        <td className="px-4 py-2">
+                          <Select value={mv.icp || ''} onChange={v => atualizar(mv.id, { icp: v || null })}
+                            className="input-lumos h-8 w-28 text-[11px]" placeholder="Sem ICP" options={OPCOES_ICP} />
+                        </td>
+                      )}
                       <td className="px-4 py-2">
-                        <Select value={mv.project_id || ''} onChange={v => atualizar(mv.id, { project_id: v || null })}
-                          className="input-lumos h-8 w-44 text-[11px]" placeholder="Sem projeto"
-                          options={[{ value: '', label: 'Sem projeto' }, ...projetos.map(p => ({ value: p.id, label: p.name }))]} />
+                        <Select value={mv.project_id || ''} onChange={v => atualizar(mv.id, patchDoProjeto(v || null))}
+                          className="input-lumos h-8 w-44 text-[11px]" placeholder="Sem projeto" searchable searchPlaceholder="Buscar projeto…"
+                          options={[{ value: '', label: 'Sem projeto' }, ...projetos.map(pr => ({ value: pr.id, label: pr.name }))]} />
                       </td>
                       <td className={clsx('px-4 py-2 text-right text-sm font-black tabular-nums whitespace-nowrap',
                         mv.tipo === 'credito' ? 'text-green-500' : 'text-red-500')}>
@@ -406,7 +556,7 @@ export default function FinanceiroMovimentacoes() {
                     </span>
                   </div>
                   <div className="text-[11px] text-lumos-text-secondary truncate mt-0.5">
-                    {brData(mv.data)} · {mv.descricao}{mv.categoria ? ` · ${mv.categoria}` : ''}{mv.projeto?.name ? ` · ${mv.projeto.name}` : ''}
+                    {brData(mv.data)} · {mv.descricao}{mv.categoria ? ` · ${mv.categoria}` : ''}{icpDisponivel && mv.icp ? ` · ${icpLabel(mv.icp)}` : ''}{mv.projeto?.name ? ` · ${mv.projeto.name}` : ''}
                   </div>
                 </MobileCard>
               ))}
@@ -473,19 +623,26 @@ export default function FinanceiroMovimentacoes() {
               <input value={editando.identificacao || ''} onChange={e => setEditando({ ...editando, identificacao: e.target.value })}
                 placeholder="Ex: Freela de edição, recebimento do cliente X…" className="input-lumos w-full h-10 text-sm" />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-[10px] font-black uppercase text-lumos-text-secondary tracking-wider block">Projeto</label>
+              <Select value={editando.project_id || ''} onChange={v => setEditando({ ...editando, ...(patchDoProjeto(v || null) as Partial<Movimentacao>) })}
+                className="input-lumos w-full h-10 text-sm" placeholder="Sem projeto" searchable searchPlaceholder="Buscar projeto…"
+                options={[{ value: '', label: 'Sem projeto' }, ...projetos.map(pr => ({ value: pr.id, label: pr.name }))]} />
+            </div>
+            <div className={clsx('grid gap-3', icpDisponivel ? 'grid-cols-2' : 'grid-cols-1')}>
               <div className="space-y-1">
                 <label className="text-[10px] font-black uppercase text-lumos-text-secondary tracking-wider block">Categoria</label>
                 <Select value={editando.categoria || ''} onChange={v => setEditando({ ...editando, categoria: v || null })}
                   className="input-lumos w-full h-10 text-sm" placeholder="Sem categoria"
-                  options={[{ value: '', label: 'Sem categoria' }, ...CATEGORIAS_SUGERIDAS.map(c => ({ value: c, label: c }))]} />
+                  options={opcoesCategoria(editando.categoria)} />
               </div>
-              <div className="space-y-1">
-                <label className="text-[10px] font-black uppercase text-lumos-text-secondary tracking-wider block">Projeto</label>
-                <Select value={editando.project_id || ''} onChange={v => setEditando({ ...editando, project_id: v || null })}
-                  className="input-lumos w-full h-10 text-sm" placeholder="Sem projeto"
-                  options={[{ value: '', label: 'Sem projeto' }, ...projetos.map(p => ({ value: p.id, label: p.name }))]} />
-              </div>
+              {icpDisponivel && (
+                <div className="space-y-1">
+                  <label className="text-[10px] font-black uppercase text-lumos-text-secondary tracking-wider block">ICP</label>
+                  <Select value={editando.icp || ''} onChange={v => setEditando({ ...editando, icp: (v || null) as Icp | null })}
+                    className="input-lumos w-full h-10 text-sm" placeholder="Sem ICP" options={OPCOES_ICP} />
+                </div>
+              )}
             </div>
             <p className="text-[11px] text-lumos-text-secondary flex items-start gap-1.5">
               <X className="w-3 h-3 mt-0.5 flex-shrink-0 opacity-0" />
