@@ -22,6 +22,8 @@ import ColarComentarios from '@/components/producao/ColarComentarios';
 import MenuDoComentario from '@/components/producao/MenuDoComentario';
 import FundoDeck from '@/components/common/FundoDeck';
 import PaginaPublica, { MONO, SERIF, ROTULO_PUBLICO, CAMPO_PUBLICO, BOTAO_AMARELO, CARTAO_VIDRO } from '@/components/publico/PaginaPublica';
+import TourComentarioRevisao from '@/components/producao/TourComentarioRevisao';
+import { useTourDeComentarios } from '@/hooks/useTourDeComentarios';
 
 const LOGO = { dark: '/logo/Logotipo-Branco-Alpha.svg', light: '/logo/Logotipo-Preto-Alpha.svg' };
 
@@ -187,6 +189,11 @@ export default function RevisaoPublica() {
   const [menuVersao, setMenuVersao] = useState(false);
   const atual = versoes.find(v => v.id === versaoAtiva) ?? versoes[0] ?? null;
   const vendoAntiga = !!atual && !!versoes.length && atual.id !== versoes[0].id;
+  // Tour de comentários (1ª visita ou volta depois de 15 dias): só na tela principal, com caixa de comentário.
+  const tour = useTourDeComentarios({
+    identificado: !!viewerId && !!data, versaoAntiga: vendoAntiga, telaCheia: isFs,
+    visaoDaEquipe: !!souDaLumos || quem === 'interno', equipeChecada: quem !== 'pendente',
+  });
   // Download (arquivo e frame) só depois que o cliente aprovou esta versão E o link permite; o servidor (review-stream) confere de novo.
   const podeBaixar = !!data && data.link.allow_download && data.video.client_decision === 'aprovado' && !vendoAntiga;
   const indice = atual ? versoes.findIndex(v => v.id === atual.id) : -1;
@@ -729,6 +736,7 @@ export default function RevisaoPublica() {
     <div className={clsx('relative isolate min-h-dvh lg:h-dvh lg:overflow-hidden paisagem-curta:h-dvh paisagem-curta:overflow-hidden flex flex-col text-lumos-text-primary font-work-sans', themeClass)}>
       <div className="fixed inset-0 -z-10" aria-hidden><FundoDeck tema={rtheme === 'dark' ? 'dark' : 'light'} /></div>
       {dialogoConfirmar}
+      <TourComentarioRevisao aberto={tour.mostrar} onTerminar={tour.terminar} temaClasse={themeClass} />
       {colando && (
         <ColarComentarios fps={fps} duracaoMs={durationMs}
           onConfirmar={criarColados} onClose={() => setColando(false)} />
@@ -884,7 +892,7 @@ export default function RevisaoPublica() {
               controles) e o box 16:9 é limitado por max-h-full, então nunca empurra os
               controles para fora da tela. No mobile segue o fluxo normal (sem esticar). */}
           <div className="lg:flex-1 lg:min-h-0 paisagem-curta:flex-1 paisagem-curta:min-h-0 flex items-center justify-center">
-          <div ref={wrapRef} className={clsx('relative bg-black overflow-hidden select-none', isFs ? 'flex-1 min-h-0 w-full flex items-center justify-center' : 'w-full aspect-video max-h-full rounded-[18px] shadow-[0_30px_80px_-30px_rgba(0,0,0,0.8)] ring-1 ring-white/10')}
+          <div ref={wrapRef} data-tour="player" className={clsx('relative bg-black overflow-hidden select-none', isFs ? 'flex-1 min-h-0 w-full flex items-center justify-center' : 'w-full aspect-video max-h-full rounded-[18px] shadow-[0_30px_80px_-30px_rgba(0,0,0,0.8)] ring-1 ring-white/10')}
             onPointerDown={e => { if (zoom === 1 || (composing && tool)) return; arrastando.current = { x: e.clientX - pan.x, y: e.clientY - pan.y }; }}
             onPointerMove={e => { if (!arrastando.current) return; setPan({ x: e.clientX - arrastando.current.x, y: e.clientY - arrastando.current.y }); }}
             onPointerUp={() => { arrastando.current = null; }}
@@ -1388,7 +1396,7 @@ export default function RevisaoPublica() {
               Não aparece em versão antiga: o comentário nasceria preso a um corte
               que a equipe já substituiu. */}
           {!vendoAntiga && (
-          <div className="border-t border-lumos-border p-3 bg-lumos-surface/50 flex-shrink-0 space-y-2 scroll-mt-64">
+          <div data-tour="comentario" className="border-t border-lumos-border p-3 bg-lumos-surface/50 flex-shrink-0 space-y-2 scroll-mt-64">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-black uppercase tracking-widest text-lumos-yellow flex items-center gap-1">
                 <Clock className="w-3 h-3" /> em {timecode(currentMs, fps)}
@@ -1403,12 +1411,12 @@ export default function RevisaoPublica() {
             {/* Ferramentas de anotação — sempre visíveis */}
             {/* No celular as ferramentas ficam recolhidas atrás deste botão: com elas abertas o campo de comentário não cabe na tela com o teclado. */}
             {!(ferramentasVisiveis || shapes.length > 0) && (
-              <button type="button" onClick={() => setMostrarFerramentas(true)}
+              <button type="button" data-tour="ferramentas-botao" onClick={() => setMostrarFerramentas(true)}
                 className="lg:hidden w-full h-11 rounded-xl border border-dashed border-lumos-border text-[12px] font-bold text-lumos-text-secondary flex items-center justify-center gap-2">
                 <Pencil className="w-4 h-4" /> Desenhar no vídeo
               </button>
             )}
-            <div className={clsx('flex items-center gap-1.5 flex-wrap p-2 bg-lumos-bg/40 rounded-xl', !(ferramentasVisiveis || shapes.length > 0) && 'max-lg:hidden')}>
+            <div data-tour="ferramentas" className={clsx('flex items-center gap-1.5 flex-wrap p-2 bg-lumos-bg/40 rounded-xl', !(ferramentasVisiveis || shapes.length > 0) && 'max-lg:hidden')}>
               {([['draw', Pencil], ['arrow', MoveUpRight], ['rect', Square]] as const).map(([t, Icon]) => (
                 <button key={t} onClick={() => { ensureComposing(); setTool(tool === t ? null : t); }}
                   title={t === 'draw' ? 'Desenho livre' : t === 'arrow' ? 'Seta' : 'Retângulo'}
@@ -1433,7 +1441,7 @@ export default function RevisaoPublica() {
                 rows={2} placeholder={`Comentar em ${timecode(currentMs, fps)}…`}
                 className="input-lumos flex-1 text-base lg:text-xs resize-none min-h-[44px] max-h-28 py-2 leading-snug"
               />
-              <button onClick={submitComment} disabled={sending || (!commentText.trim() && shapes.length === 0)}
+              <button data-tour="enviar" onClick={submitComment} disabled={sending || (!commentText.trim() && shapes.length === 0)}
                 className="btn-primary h-11 w-11 flex-shrink-0 flex items-center justify-center rounded-lumos disabled:opacity-40">
                 {sending ? <span className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" /> : <Send className="w-4 h-4" />}
               </button>
