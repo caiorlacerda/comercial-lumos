@@ -10,6 +10,8 @@ import { useToast } from '@/context/ToastContext';
 import InternalReviewModal from './InternalReviewModal';
 import SeloPortfolio from '@/components/portfolio/SeloPortfolio';
 import PromoverPortfolioModal, { type AlvoDoPortfolio } from '@/components/portfolio/PromoverPortfolioModal';
+import IndicadorDeAcessos from '@/components/producao/IndicadorDeAcessos';
+import { agruparPorVideo, type LinhaDeAcesso } from '@/lib/acessosDaRevisao';
 import { portfolioDasVersoes, removerDoPortfolio, type PortfolioRow } from '@/lib/portfolioDados';
 import { urlDoVideo } from '@/lib/portfolio';
 import { useConfirm, usePrompt } from '@/components/ui/useConfirm';
@@ -129,6 +131,8 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
   const pendentesRef = useRef<ItemFila[]>([]);
   const [fileDragging, setFileDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Só admin: registros de acesso aos links do cliente, por vídeo (grupo). null = não carregou ou a migration ainda não foi aplicada.
+  const [acessosPorVideo, setAcessosPorVideo] = useState<Record<string, LinhaDeAcesso[]> | null>(null);
   const [reviewModal, setReviewModal] = useState<{ versionId: string; token: string; fileName: string; versao: number; status: string; version: VideoVersion } | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -629,6 +633,20 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
     });
   }, [versions]);
 
+  // Quem acessou o link do cliente (só admin). A função do banco também só responde a admin; sem ela (migration pendente) o indicador some.
+  // Recarrega quando muda QUAIS vídeos existem (não a cada miniatura ou atualização de uma versão).
+  const idsDosVideos = useMemo(() => versions.map(v => v.id).sort().join(','), [versions]);
+  useEffect(() => {
+    if (!isAdmin) { setAcessosPorVideo(null); return; }
+    if (!idsDosVideos) return;                       // ainda sem vídeos carregados
+    let cancelado = false;
+    supabase.rpc('revisao_acessos_do_projeto', { p_project_id: projectId }).then(({ data, error }) => {
+      if (cancelado) return;
+      setAcessosPorVideo(error ? null : agruparPorVideo((data ?? []) as LinhaDeAcesso[]));
+    });
+    return () => { cancelado = true; };
+  }, [isAdmin, projectId, idsDosVideos]);
+
   // Veio de uma menção: abre o vídeo citado assim que a lista carregar. Uma vez
   // só, senão fechar o modal faria ele reabrir sem parar.
   const jaAbriuPorLink = useRef(false);
@@ -1011,6 +1029,10 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
             className={clsx(h, compact ? 'px-2.5' : 'flex-1 min-w-0', 'rounded-lumos border border-lumos-border text-lumos-text-primary text-[11px] font-black flex items-center justify-center gap-1.5 hover:border-lumos-yellow/50 disabled:opacity-50 whitespace-nowrap')}>
             <Link2 className={clsx(iconSz, 'flex-shrink-0')} /> {compact ? '' : <span className="truncate">Gerar link do cliente</span>}
           </button>
+        ) : null}
+
+        {isAdmin && acessosPorVideo && liberadoPraCliente(v.status) && (link || acessosPorVideo[g.id]?.length) ? (
+          <IndicadorDeAcessos titulo={v.file_name} linhas={acessosPorVideo[g.id] ?? []} compact={compact} />
         ) : null}
 
         {(canManage || podePortfolio) && (
