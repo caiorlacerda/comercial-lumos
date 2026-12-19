@@ -10,6 +10,8 @@ import { useToast } from '@/context/ToastContext';
 import InternalReviewModal from './InternalReviewModal';
 import SeloPortfolio from '@/components/portfolio/SeloPortfolio';
 import PromoverPortfolioModal, { type AlvoDoPortfolio } from '@/components/portfolio/PromoverPortfolioModal';
+import IndicadorDeAcessos from '@/components/producao/IndicadorDeAcessos';
+import { agruparPorVideo, type LinhaDeAcesso } from '@/lib/acessosDaRevisao';
 import { portfolioDasVersoes, removerDoPortfolio, type PortfolioRow } from '@/lib/portfolioDados';
 import { urlDoVideo } from '@/lib/portfolio';
 import { useConfirm, usePrompt } from '@/components/ui/useConfirm';
@@ -129,6 +131,8 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
   const pendentesRef = useRef<ItemFila[]>([]);
   const [fileDragging, setFileDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Só admin: registros de acesso aos links do cliente, por vídeo (grupo). null = não carregou ou a migration ainda não foi aplicada.
+  const [acessosPorVideo, setAcessosPorVideo] = useState<Record<string, LinhaDeAcesso[]> | null>(null);
   const [reviewModal, setReviewModal] = useState<{ versionId: string; token: string; fileName: string; versao: number; status: string; version: VideoVersion } | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -621,6 +625,20 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
     });
   }, [versions]);
 
+  // Quem acessou o link do cliente (só admin). A função do banco também só responde a admin; sem ela (migration pendente) o indicador some.
+  // Recarrega quando muda QUAIS vídeos existem (não a cada miniatura ou atualização de uma versão).
+  const idsDosVideos = useMemo(() => versions.map(v => v.id).sort().join(','), [versions]);
+  useEffect(() => {
+    if (!isAdmin) { setAcessosPorVideo(null); return; }
+    if (!idsDosVideos) return;                       // ainda sem vídeos carregados
+    let cancelado = false;
+    supabase.rpc('revisao_acessos_do_projeto', { p_project_id: projectId }).then(({ data, error }) => {
+      if (cancelado) return;
+      setAcessosPorVideo(error ? null : agruparPorVideo((data ?? []) as LinhaDeAcesso[]));
+    });
+    return () => { cancelado = true; };
+  }, [isAdmin, projectId, idsDosVideos]);
+
   // Veio de uma menção: abre o vídeo citado assim que a lista carregar. Uma vez
   // só, senão fechar o modal faria ele reabrir sem parar.
   const jaAbriuPorLink = useRef(false);
@@ -958,16 +976,16 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
       <div className={clsx('flex items-center gap-1.5', compact && 'flex-shrink-0')}>
         {v.status === 'APROVADO' && v.approved_file_id ? (
           <a href={driveFileUrl(v.approved_file_id)} target="_blank" rel="noopener noreferrer"
-            className={clsx(h, compact ? 'px-2.5' : 'flex-1', 'rounded-lumos bg-green-500/15 border border-green-500/40 text-green-500 text-[11px] font-black flex items-center justify-center gap-1.5 hover:bg-green-500/25 whitespace-nowrap')}>
+            className={clsx(h, compact ? 'px-2.5' : 'flex-1 min-w-0', 'rounded-lumos bg-green-500/15 border border-green-500/40 text-green-500 text-[11px] font-black flex items-center justify-center gap-1.5 hover:bg-green-500/25 whitespace-nowrap')}>
             <DownloadCloud className={iconSz} /> vFINAL
           </a>
         ) : v.status === 'APROVADO' ? (
-          <span className={clsx(h, compact ? 'px-2.5' : 'flex-1', 'rounded-lumos border border-lumos-border text-lumos-text-secondary text-[11px] font-bold flex items-center justify-center gap-1.5 whitespace-nowrap')}>
+          <span className={clsx(h, compact ? 'px-2.5' : 'flex-1 min-w-0', 'rounded-lumos border border-lumos-border text-lumos-text-secondary text-[11px] font-bold flex items-center justify-center gap-1.5 whitespace-nowrap')}>
             <Clock className="w-3 h-3 animate-pulse" /> {compact ? '…' : 'vFINAL…'}
           </span>
         ) : (
           <button type="button" onClick={() => openReview(g)} disabled={isBusy}
-            className={clsx(h, compact ? 'px-2.5' : 'flex-1', 'rounded-lumos bg-lumos-yellow/15 border border-lumos-yellow/40 text-lumos-yellow text-[11px] font-black flex items-center justify-center gap-1.5 hover:bg-lumos-yellow/25 disabled:opacity-50 whitespace-nowrap')}>
+            className={clsx(h, compact ? 'px-2.5' : 'flex-1 min-w-0', 'rounded-lumos bg-lumos-yellow/15 border border-lumos-yellow/40 text-lumos-yellow text-[11px] font-black flex items-center justify-center gap-1.5 hover:bg-lumos-yellow/25 disabled:opacity-50 whitespace-nowrap')}>
             <Play className={iconSz} /> Revisar
           </button>
         )}
@@ -978,20 +996,24 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
           // pro cliente, e a pessoa entende o processo em vez de só ser barrada.
           <button type="button" disabled
             title="O link é do cliente. Aprove internamente primeiro (menu ··· → Aprovado internamente)."
-            className={clsx(h, compact ? 'px-2.5' : 'flex-1', 'rounded-lumos border border-lumos-border/60 text-lumos-text-secondary/70 text-[11px] font-black flex items-center justify-center gap-1.5 cursor-not-allowed whitespace-nowrap')}>
-            <Lock className={iconSz} /> {compact ? '' : 'Só após aval interno'}
+            className={clsx(h, compact ? 'px-2.5' : 'flex-1 min-w-0', 'rounded-lumos border border-lumos-border/60 text-lumos-text-secondary/70 text-[11px] font-black flex items-center justify-center gap-1.5 cursor-not-allowed whitespace-nowrap')}>
+            <Lock className={clsx(iconSz, 'flex-shrink-0')} /> {compact ? '' : <span className="truncate">Só após aval interno</span>}
           </button>
         ) : canManage && link ? (
           <button type="button" onClick={() => copyLink(link.token)}
             title="Copia o link do cliente — não muda o status do vídeo"
-            className={clsx(h, compact ? 'px-2.5' : 'flex-1', 'rounded-lumos border border-lumos-border text-lumos-text-primary text-[11px] font-black flex items-center justify-center gap-1.5 hover:border-lumos-yellow/50 whitespace-nowrap')}>
-            <Copy className={iconSz} /> {compact ? '' : 'Link do cliente'}
+            className={clsx(h, compact ? 'px-2.5' : 'flex-1 min-w-0', 'rounded-lumos border border-lumos-border text-lumos-text-primary text-[11px] font-black flex items-center justify-center gap-1.5 hover:border-lumos-yellow/50 whitespace-nowrap')}>
+            <Copy className={clsx(iconSz, 'flex-shrink-0')} /> {compact ? '' : <span className="truncate">Link do cliente</span>}
           </button>
         ) : canManage ? (
           <button type="button" onClick={() => generateLink(g)} disabled={isBusy}
-            className={clsx(h, compact ? 'px-2.5' : 'flex-1', 'rounded-lumos border border-lumos-border text-lumos-text-primary text-[11px] font-black flex items-center justify-center gap-1.5 hover:border-lumos-yellow/50 disabled:opacity-50 whitespace-nowrap')}>
-            <Link2 className={iconSz} /> {compact ? '' : 'Gerar link do cliente'}
+            className={clsx(h, compact ? 'px-2.5' : 'flex-1 min-w-0', 'rounded-lumos border border-lumos-border text-lumos-text-primary text-[11px] font-black flex items-center justify-center gap-1.5 hover:border-lumos-yellow/50 disabled:opacity-50 whitespace-nowrap')}>
+            <Link2 className={clsx(iconSz, 'flex-shrink-0')} /> {compact ? '' : <span className="truncate">Gerar link do cliente</span>}
           </button>
+        ) : null}
+
+        {isAdmin && acessosPorVideo && liberadoPraCliente(v.status) && (link || acessosPorVideo[g.id]?.length) ? (
+          <IndicadorDeAcessos titulo={v.file_name} linhas={acessosPorVideo[g.id] ?? []} compact={compact} />
         ) : null}
 
         {(canManage || podePortfolio) && (
