@@ -10,6 +10,8 @@ import {
 import type { ComentarioDaRevisao, Revisao } from '@/lib/freela/tipos';
 import { COLORS, timecode, type Shape } from '@/lib/reviewCanvas';
 import PortalPlayer from '@/components/freela/PortalPlayer';
+import ExportarMarcadoresModal from '@/components/producao/ExportarMarcadoresModal';
+import { normalizarFps, type ComentarioParaExportar } from '@/lib/exportarMarcadoresRevisao';
 import { SERIF } from '@/components/publico/PaginaPublica';
 import { useToast } from '@/context/ToastContext';
 import Button from '@/components/ui/Button';
@@ -66,6 +68,7 @@ function RevisaoDaVersao({ versionId }: { versionId: string }) {
   const [tempoDoDesenho, setTempoDoDesenho] = useState(0);
   const [enviando, setEnviando] = useState(false);
   const [baixando, setBaixando] = useState(false);
+  const [exportando, setExportando] = useState(false);
 
   const falhar = (e: unknown) =>
     setErro({ texto: mensagemDeErro(e, 'Não foi possível carregar o vídeo.'), semAcesso: ehSemAcesso(e) });
@@ -196,6 +199,16 @@ function RevisaoDaVersao({ versionId }: { versionId: string }) {
   const versoes = [...revisao.versoes].sort((a, b) => a.versao - b.versao);
   const escondidos = comentarios.filter(c => c.resolved).length;
 
+  // EXPORTAR MARCADORES. O servidor (freela_get_review) já entrega comentário de cliente só a quem tem
+  // ver_comentarios_cliente. Defesa extra aqui: sem nenhum comentário de cliente recebido, a opção "Apenas cliente"
+  // some e nada de cliente pode entrar em arquivo nenhum (permitirCliente=false).
+  const permitirCliente = comentarios.some(c => c.author_tipo === 'cliente');
+  const comentariosParaExportar: ComentarioParaExportar[] = comentarios.map(c => ({
+    id: c.id, timecode_ms: c.timecode_ms, body: c.body, author_name: c.author_name, author_tipo: c.author_tipo,
+    resolved: c.resolved ?? false, created_at: c.created_at, temDesenho: (c.review_annotations ?? []).length > 0,
+  }));
+  const fpsGravado = normalizarFps(video.fps);
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -229,6 +242,7 @@ function RevisaoDaVersao({ versionId }: { versionId: string }) {
           {revisao.pode_baixar && (
             <Button variant="secondary" size="sm" icon={<Download className="h-4 w-4" />} loading={baixando} onClick={baixar}>Baixar</Button>
           )}
+          <Button variant="secondary" size="sm" icon={<Download className="h-4 w-4" />} onClick={() => setExportando(true)}>Exportar marcadores</Button>
         </div>
       </div>
 
@@ -346,6 +360,14 @@ function RevisaoDaVersao({ versionId }: { versionId: string }) {
           )}
         </aside>
       </div>
+      <ExportarMarcadoresModal
+        aberto={exportando} onClose={() => setExportando(false)}
+        comentarios={comentariosParaExportar}
+        fileName={video.file_name} versao={video.versao}
+        fpsPadrao={fpsGravado ?? fps} fpsVeioDoBanco={fpsGravado !== null}
+        durationMs={video.duration_ms || durationMs || null}
+        permitirCliente={permitirCliente}
+      />
     </div>
   );
 }
