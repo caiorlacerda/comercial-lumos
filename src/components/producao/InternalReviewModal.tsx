@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Play, Pause, Maximize, Pencil, MoveUpRight, Square, Eraser, Send, Clock, X, Volume2, VolumeX, Sun, Moon, MoreVertical, Trash2, AlertTriangle, ChevronDown, Check, RotateCcw, Search, SlidersHorizontal, Frame, ClipboardPaste, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Play, Pause, Maximize, Pencil, MoveUpRight, Square, Eraser, Send, Clock, X, Volume2, VolumeX, Sun, Moon, MoreVertical, Trash2, AlertTriangle, ChevronDown, Check, RotateCcw, Search, SlidersHorizontal, Frame, ClipboardPaste, ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useConfirm } from '@/components/ui/useConfirm';
 import { supabase } from '@/lib/supabase';
@@ -15,6 +15,8 @@ import { captureVideoThumb, capaDoStream, valeCapturarCapa, capaJaFalhou, marcar
 import { useVideoFonte } from '@/hooks/useVideoFonte';
 import GuiasDeEnquadramento, { PROPORCOES, type GuiaId } from '@/components/producao/GuiasDeEnquadramento';
 import ColarComentarios from '@/components/producao/ColarComentarios';
+import ExportarMarcadoresModal from '@/components/producao/ExportarMarcadoresModal';
+import { normalizarFps, type ComentarioParaExportar } from '@/lib/exportarMarcadoresRevisao';
 import FundoDeck from '@/components/common/FundoDeck';
 import { carregarFontesDeck } from '@/lib/fontesDeck';
 import { useAlturaVisivel } from '@/hooks/useAlturaVisivel';
@@ -95,7 +97,10 @@ export default function InternalReviewModal({ versionId, token, fileName, versao
    * Versão ANTIGA entra em modo leitura: comentar ou aprovar sobre um corte que
    * já foi substituído confunde mais do que ajuda. Para agir, volta pra atual.
    */
-  const [versoes, setVersoes] = useState<{ id: string; versao: number; file_name: string; status: string; stream_hls: string | null; stream_status: string | null }[]>([]);
+  const [versoes, setVersoes] = useState<{ id: string; versao: number; file_name: string; status: string; stream_hls: string | null; stream_status: string | null; fps?: number | string | null; duration_ms?: number | null }[]>([]);
+  // Vídeo sem grupo de versões: o fps/duração gravados vêm direto da linha dele (só para exportar marcadores).
+  const [versaoSolo, setVersaoSolo] = useState<{ fps: number | string | null; duration_ms: number | null } | null>(null);
+  const [exportando, setExportando] = useState(false);
   const [versaoAtiva, setVersaoAtiva] = useState(versionId);
   const [menuVersao, setMenuVersao] = useState(false);
   const [colando, setColando] = useState(false);
@@ -158,6 +163,14 @@ export default function InternalReviewModal({ versionId, token, fileName, versao
   const [fps, setFps] = useState(25);
   const fpsMedido = useRef(false);
   const [durationMs, setDurationMs] = useState(0);
+
+  // EXPORTAR MARCADORES: sempre a versão que está na tela (`comments` já é a da `versaoAtiva`; o `historico` de versões
+  // anteriores pertence a outro corte e fica de fora). FPS: o gravado da versão ativa; sem ele, o medido pelo player.
+  const fpsGravado = normalizarFps(atual ? atual.fps : versaoSolo?.fps);
+  const comentariosParaExportar = useMemo<ComentarioParaExportar[]>(() => comments.map(c => ({
+    id: c.id, timecode_ms: c.timecode_ms, body: c.body, author_name: c.author_name, author_tipo: c.author_tipo ?? null,
+    is_team: c.is_team, resolved: c.resolved ?? false, created_at: c.created_at, temDesenho: c.annotations.length > 0,
+  })), [comments]);
   const [speed, setSpeed] = useState(1);
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
@@ -271,9 +284,13 @@ export default function InternalReviewModal({ versionId, token, fileName, versao
     let vivo = true;
     (async () => {
       const { data: essa } = await supabase.from('video_versions').select('group_id').eq('id', versionId).maybeSingle();
-      if (!essa?.group_id) return;
+      if (!essa?.group_id) {
+        const { data: solo } = await supabase.from('video_versions').select('fps, duration_ms').eq('id', versionId).maybeSingle();
+        if (vivo && solo) setVersaoSolo(solo as any);
+        return;
+      }
       const { data } = await supabase.from('video_versions')
-        .select('id, versao, file_name, status, stream_hls, stream_status')
+        .select('id, versao, file_name, status, stream_hls, stream_status, fps, duration_ms')
         .eq('group_id', essa.group_id).order('versao', { ascending: false });
       if (vivo && data) setVersoes(data as any);
     })();
@@ -621,6 +638,14 @@ export default function InternalReviewModal({ versionId, token, fileName, versao
       {/* Sem isto o confirm() nunca aparecia e a promessa ficava pendurada:
           excluir comentário simplesmente não acontecia, em silêncio. */}
       {dialogoConfirmar}
+      <ExportarMarcadoresModal
+        aberto={exportando} onClose={() => setExportando(false)}
+        comentarios={comentariosParaExportar}
+        fileName={atual?.file_name ?? fileName} versao={atual?.versao ?? versao}
+        fpsPadrao={fpsGravado ?? fps} fpsVeioDoBanco={fpsGravado !== null}
+        durationMs={(atual ? atual.duration_ms : versaoSolo?.duration_ms) || durationMs || null}
+        permitirCliente
+      />
       {colando && (
         <ColarComentarios fps={fps} duracaoMs={durationMs}
           onConfirmar={criarColados} onClose={() => setColando(false)} />
@@ -694,6 +719,10 @@ export default function InternalReviewModal({ versionId, token, fileName, versao
           <span className="text-lumos-text-secondary font-bold normal-case tracking-normal hidden md:inline truncate min-w-0">· {atual?.file_name ?? fileName}</span>
         </span>
         <div className="flex items-center gap-1.5">
+          <button onClick={() => setExportando(true)} title="Exportar marcadores" aria-label="Exportar marcadores"
+            className="h-9 lg:h-8 px-3 rounded-full border border-lumos-border text-[11px] font-bold text-lumos-text-secondary hover:text-lumos-text-primary hover:border-lumos-yellow/50 transition-colors flex items-center gap-1.5 whitespace-nowrap">
+            <Download className="w-3.5 h-3.5" /><span className="hidden md:inline">Exportar marcadores</span>
+          </button>
           {/* Mesmo link do cliente, em modo "ver como o cliente" (?cliente=1 não redireciona para cá). */}
           <a href={caminhoComoCliente(token)} target="_blank" rel="noopener noreferrer" title="Abre a página que o cliente vê, em outra aba"
             className="h-9 lg:h-8 px-3 rounded-full border border-lumos-border text-[11px] font-bold text-lumos-text-secondary hover:text-lumos-text-primary hover:border-lumos-yellow/50 transition-colors flex items-center whitespace-nowrap">
