@@ -16,6 +16,10 @@ import {
   MENSAGEM_LINK_SEM_FUNCAO, TITULO_SEM_ACESSO, versaoDaUrl,
 } from '@/lib/freela/regras';
 import { useVideoFonte } from '@/hooks/useVideoFonte';
+import { validarNomeVisitante, MENSAGEM_NOME_INVALIDO } from '@/lib/validarNomeVisitante';
+import {
+  higienizarNomesSalvos, gravarIdentificacao, esquecerIdentificacao, nomeParaEntrarSozinho,
+} from '@/lib/nomeSalvoDaRevisao';
 import { useConfirm } from '@/components/ui/useConfirm';
 import GuiasDeEnquadramento, { PROPORCOES, type GuiaId } from '@/components/producao/GuiasDeEnquadramento';
 import ColarComentarios from '@/components/producao/ColarComentarios';
@@ -111,13 +115,14 @@ export default function RevisaoPublica() {
   // mas o NOME é da pessoa, não do link. Guardando por link, cada vídeo novo
   // fazia o cliente digitar tudo de novo — atrito à toa, num público que já
   // estava desconfiado de "mais um cadastro".
-  const NOME_SALVO = 'rev_nome';
-  const [viewerId, setViewerId] = useState<string | null>(() => localStorage.getItem(`rev_viewer_${token}`));
-  const [viewerName, setViewerName] = useState<string>(
-    () => localStorage.getItem(`rev_name_${token}`) || localStorage.getItem(NOME_SALVO) || ''
-  );
-  const [nameInput, setNameInput] = useState(() => localStorage.getItem(NOME_SALVO) || '');
+  // Nome lembrado que não passa na validação ("A", "oi"…) é descartado aqui, antes de tudo.
+  const [salvos] = useState(() => higienizarNomesSalvos(token, localStorage));
+  const [viewerId, setViewerId] = useState<string | null>(salvos.viewerId);
+  const [viewerName, setViewerName] = useState<string>(salvos.nome);
+  const [nameInput, setNameInput] = useState(salvos.nomeGlobal);
+  const [nomeErro, setNomeErro] = useState<string | null>(null);
   const [entrandoSozinho, setEntrandoSozinho] = useState(false);
+  const tentouEntrarSozinho = useRef(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -310,13 +315,17 @@ export default function RevisaoPublica() {
   }, [data?.video?.id]);
 
   const identify = async (nomeDireto?: string) => {
-    const nome = (nomeDireto ?? nameInput).trim();
-    if (!nome) return;
+    const v = validarNomeVisitante(nomeDireto ?? nameInput);
+    if (!v.ok) { setNomeErro(v.mensagem); return; }
+    setNomeErro(null);
+    const nome = v.nome;
     const { data: vid, error: err } = await supabase.rpc('review_identify', { p_token: token, p_name: nome });
-    if (err) { setError('Não foi possível entrar. Tente novamente.'); return; }
-    localStorage.setItem(`rev_viewer_${token}`, vid as string);
-    localStorage.setItem(`rev_name_${token}`, nome);
-    localStorage.setItem(NOME_SALVO, nome);   // vale pro próximo vídeo também
+    if (err) {
+      // O servidor aplica a mesma regra: se recusou o nome, a pessoa corrige aqui mesmo, sem perder a página.
+      if (/nome inv[aá]lido/i.test(err.message || '')) { setNomeErro(MENSAGEM_NOME_INVALIDO); return; }
+      setError('Não foi possível entrar. Tente novamente.'); return;
+    }
+    gravarIdentificacao(token, vid as string, nome, localStorage);   // o nome vale pro próximo vídeo também
     setViewerId(vid as string);
     setViewerName(nome);
   };
@@ -324,9 +333,10 @@ export default function RevisaoPublica() {
   // Já sabemos quem é? Entra direto. A pessoa continua podendo trocar de nome
   // depois, então nada fica preso a um chute.
   useEffect(() => {
-    if (viewerId || !data || entrandoSozinho) return;
-    const salvo = localStorage.getItem(NOME_SALVO);
+    if (viewerId || !data || entrandoSozinho || tentouEntrarSozinho.current) return;
+    const salvo = nomeParaEntrarSozinho(localStorage);
     if (!salvo) return;
+    tentouEntrarSozinho.current = true;   // uma vez só: se o servidor recusar, cai na tela de nome sem repetir
     setEntrandoSozinho(true);
     identify(salvo).finally(() => setEntrandoSozinho(false));
   }, [viewerId, data, entrandoSozinho]);
@@ -681,10 +691,15 @@ export default function RevisaoPublica() {
         <div className={`${CARTAO_VIDRO} p-7 sm:p-9`}>
           <label className={ROTULO_PUBLICO} style={{ fontFamily: MONO }}>Seu nome</label>
           <input
-            autoFocus value={nameInput} onChange={e => setNameInput(e.target.value)}
+            autoFocus value={nameInput} onChange={e => { setNameInput(e.target.value); setNomeErro(null); }}
             onKeyDown={e => e.key === 'Enter' && identify()}
-            placeholder="Como você se chama?" className={`${CAMPO_PUBLICO} h-12 mb-5 !text-[16px]`}
+            placeholder="Como você se chama?" maxLength={120}
+            aria-invalid={!!nomeErro} aria-describedby={nomeErro ? 'erro-nome-visitante' : undefined}
+            className={`${CAMPO_PUBLICO} h-12 !text-[16px] ${nomeErro ? 'mb-2' : 'mb-5'}`}
           />
+          {nomeErro && (
+            <p id="erro-nome-visitante" role="alert" className="mb-5 text-[13px] leading-snug text-[#ff8a80]">{nomeErro}</p>
+          )}
           <button onClick={() => identify()} disabled={!nameInput.trim()} className={`${BOTAO_AMARELO} h-12 w-full text-[15px] uppercase tracking-[2px]`}>
             Entrar
           </button>
@@ -716,9 +731,7 @@ export default function RevisaoPublica() {
   // Trocar o nome com que se comenta (o nome também vai na marca d'água). Usado no cabeçalho (tela grande) e no "Info" (celular).
   const trocarDeNome = async () => {
     if (!await confirm({ title: 'Trocar de nome', message: `Você está comentando como "${viewerName}". Quer entrar com outro nome?`, confirmLabel: 'Trocar' })) return;
-    localStorage.removeItem(NOME_SALVO);
-    localStorage.removeItem(`rev_viewer_${token}`);
-    localStorage.removeItem(`rev_name_${token}`);
+    esquecerIdentificacao(token, localStorage);
     setViewerId(null); setViewerName(''); setNameInput('');
   };
 
