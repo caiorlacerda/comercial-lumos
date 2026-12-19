@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { aberturaDoLink, caminhoComoCliente, caminhoDaRevisaoInterna, ehModoCliente } from '../../src/lib/linkDeRevisao.ts';
+import { aberturaDoLink, caminhoComoCliente, caminhoDaRevisaoInterna, ehCaminhoDeRevisaoInterna, ehModoCliente, urlDaRevisaoInterna } from '../../src/lib/linkDeRevisao.ts';
 
 const RAIZ = fileURLToPath(new URL('../../', import.meta.url));
 const ler = c => readFileSync(join(RAIZ, c), 'utf8');
@@ -86,4 +86,41 @@ test('painel e modal: "Ver como o cliente" existe e "Copiar link para freela" sa
 test('a faixa da visão do cliente leva de volta à revisão interna do vídeo', () => {
   const src = ler('src/pages/RevisaoPublica.tsx');
   assert.match(src, /caminhoDaRevisaoInterna\(\{ projectId: souDaLumos\.projetoId, versionId: data\.video\.id \}\)/);
+});
+
+// ── Link da revisão interna (copiado pelo botão do vídeo) ──
+
+test('urlDaRevisaoInterna: endereço do app + o deep link que as notificações já usam', () => {
+  assert.equal(urlDaRevisaoInterna('https://app.exemplo.com/', { projectId: PRJ, versionId: VID }),
+    `https://app.exemplo.com/producao/projetos?projectId=${PRJ}&review=${VID}`);
+  assert.equal(urlDaRevisaoInterna('https://app.exemplo.com', { projectId: PRJ, versionId: VID, versao: 2 }),
+    `https://app.exemplo.com/producao/projetos?projectId=${PRJ}&review=${VID}&rv=2`);
+});
+
+test('ehCaminhoDeRevisaoInterna: só aceita o caminho exato que o botão gera', () => {
+  assert.equal(ehCaminhoDeRevisaoInterna(caminhoDaRevisaoInterna({ projectId: PRJ, versionId: VID })), true);
+  assert.equal(ehCaminhoDeRevisaoInterna(caminhoDaRevisaoInterna({ projectId: PRJ, versionId: VID, versao: 3 })), true);
+  const ok = `/producao/projetos?projectId=${PRJ}&review=${VID}`;
+  const ruins = [
+    null, undefined, '', '/', '/producao/projetos', '/producao/projetos?projectId=x&review=y',
+    `/producao/projetos?projectId=${PRJ}`, `/producao/projetos?review=${VID}`,
+    `${ok}&taskId=${VID}`, `${ok}&tab=arquivos`, `${ok}&rv=0`, `${ok}&rv=-1`, `${ok}&rv=1.5`, `${ok}&rv=abc`, `${ok}&rv=1234567`,
+    `https://evil.com${ok}`, `//evil.com${ok}`, `/\\evil.com${ok}`, `/financeiro?projectId=${PRJ}&review=${VID}`,
+    `/producao/projetos/?projectId=${PRJ}&review=${VID}`, `${ok}#x`, `/producao/projetos?review=${VID}&projectId=${PRJ}`,
+    `/producao/projetos?projectId=${encodeURIComponent(PRJ)}%20&review=${VID}`,
+  ];
+  for (const r of ruins) assert.equal(ehCaminhoDeRevisaoInterna(r), false, String(r));
+});
+
+test('painel: botão "Copiar link da revisão interna" em qualquer status, sem criar link nem mudar status', () => {
+  const src = ler('src/components/producao/VideoReviewPanel.tsx');
+  assert.match(src, /aria-label="Copiar link da revisão interna"/);
+  const marca = src.indexOf('aria-label="Copiar link da revisão interna"');
+  const botao = src.slice(src.lastIndexOf('<button', marca), src.indexOf('</button>', marca));
+  assert.doesNotMatch(botao, /v\.status|liberadoPraCliente|canManage/);          // sem condição de status nem de gestão
+  const fn = src.slice(src.indexOf('const copiarLinkInterno'), src.indexOf('// ── Portfólio ──'));
+  assert.match(fn, /urlDaRevisaoInterna\(window\.location\.origin, \{ projectId: v\.project_id, versionId: v\.id \}\)/);
+  assert.doesNotMatch(fn, /supabase|transition|generateLink|review_links/);       // só copia
+  // A trava do link do cliente na revisão interna continua.
+  assert.match(src, /Só após aval interno/);
 });

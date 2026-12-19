@@ -21,6 +21,27 @@ export function caminhoDaRevisaoInterna(a: { projectId: string; versionId: strin
   return `/producao/projetos?projectId=${encodeURIComponent(a.projectId)}&review=${encodeURIComponent(a.versionId)}${v}`;
 }
 
+/** Link completo (com o endereço do app) da revisão interna, para copiar e mandar para a equipe. Sem `versao`, abre a versão mais nova do vídeo. */
+export const urlDaRevisaoInterna = (origem: string, a: { projectId: string; versionId: string; versao?: number | null }): string =>
+  `${origem.replace(/\/+$/, '')}${caminhoDaRevisaoInterna(a)}`;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Só vale como destino do login exatamente o caminho que `caminhoDaRevisaoInterna` gera (projeto e vídeo em uuid,
+ * versão opcional em inteiro). A conferência é remontar o caminho e comparar: qualquer parâmetro extra, outro
+ * endereço, `//host` ou texto codificado de outro jeito não passa, então o login nunca vira redirecionamento aberto.
+ * Receber `caminho` com a query junto (`/producao/projetos?projectId=…`).
+ */
+export function ehCaminhoDeRevisaoInterna(caminho: string | null | undefined): boolean {
+  if (typeof caminho !== 'string' || !caminho.startsWith('/producao/projetos?') || caminho.length > 300) return false;
+  const q = new URLSearchParams(caminho.slice('/producao/projetos?'.length));
+  const projectId = q.get('projectId'), versionId = q.get('review'), rv = q.get('rv');
+  if (!projectId || !versionId || !UUID.test(projectId) || !UUID.test(versionId)) return false;
+  if (rv !== null && !/^[1-9]\d{0,5}$/.test(rv)) return false;
+  return caminhoDaRevisaoInterna({ projectId, versionId, versao: rv === null ? null : Number(rv) }) === caminho;
+}
+
 export type AberturaDoLink =
   | { tipo: 'esperar' }
   | { tipo: 'publica' }
