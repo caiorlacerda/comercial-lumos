@@ -149,8 +149,8 @@ function usePortaoDeAcesso(): React.ReactElement | null {
   }
   
   if (!user) {
-    // Link de tarefa aberto sem login: depois de entrar, a pessoa volta para ele.
-    guardarDestinoDoLogin(location.pathname);
+    // Link de tarefa ou de revisão interna aberto sem login: depois de entrar, a pessoa volta para ele.
+    guardarDestinoDoLogin(location.pathname, location.search);
     return <Navigate to="/login" />;
   }
 

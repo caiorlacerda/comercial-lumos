@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { EsqueletoItens } from '@/components/ui/Esqueleto';
 import { haQuanto, textoEnvio } from '@/lib/dataEnvio';
 import { createPortal } from 'react-dom';
-import { Ban, Lock, Film, ExternalLink, Check, AlertTriangle, RotateCcw, CircleCheckBig, Clock, Link2, Copy, Droplet, DownloadCloud, MessageSquare, FolderUp, RefreshCw, ChevronDown, Pencil, Layers, Scissors, Upload, Play, Trash2, Search, MoreHorizontal, Send, UserCheck, LayoutGrid, List, Loader2, Folder, FolderPlus, FolderInput, ChevronRight, Star } from 'lucide-react';
+import { Ban, Lock, Film, ExternalLink, Check, AlertTriangle, RotateCcw, CircleCheckBig, Clock, Link2, Copy, Droplet, DownloadCloud, MessageSquare, FolderUp, RefreshCw, ChevronDown, Pencil, Layers, Scissors, Upload, Play, Trash2, Search, MoreHorizontal, Send, UserCheck, Users, LayoutGrid, List, Loader2, Folder, FolderPlus, FolderInput, ChevronRight, Star } from 'lucide-react';
 import { clsx } from 'clsx';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
@@ -20,7 +20,7 @@ import SeletorMes from '@/components/common/SeletorMes';
 import { chaveMes } from '@/lib/filtroMes';
 import { type ReviewStatus, STATUS_UI, taskStatusToVideo } from '@/lib/reviewStatus';
 import { sincronizarTarefa } from '@/lib/reviewTransition';
-import { caminhoComoCliente } from '@/lib/linkDeRevisao';
+import { caminhoComoCliente, urlDaRevisaoInterna } from '@/lib/linkDeRevisao';
 import { captureVideoThumb, capaDoStream, valeCapturarCapa, capaJaFalhou, marcarCapaFalhou } from '@/lib/videoThumb';
 import { moverEtapa, moverEtapaEmLote, mensagemDaEtapa, atualizacaoDeEtapa, garantirLinkDoCliente } from '@/lib/reviewTransition';
 
@@ -243,6 +243,14 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
     toast.success('Link de revisão gerado e copiado ✓');
   };
   const copyLink = async (tk: string) => { await navigator.clipboard.writeText(publicUrl(tk)).catch(() => {}); toast.success('Link copiado ✓'); };
+  // Link da revisão INTERNA: só leva ao vídeo quem está logado na equipe (o app confere permissão e RLS ao abrir) —
+  // quem não está logado passa pelo login e volta. Não cria link do cliente nem mexe no status. Sem `rv`: abre a versão mais nova.
+  const copiarLinkInterno = async (g: Group) => {
+    const v = g.current;
+    const url = urlDaRevisaoInterna(window.location.origin, { projectId: v.project_id, versionId: v.id });
+    try { await navigator.clipboard.writeText(url); toast.success('Link da revisão interna copiado ✓'); }
+    catch { toast.error('Não consegui copiar. Copie o link na barra de endereço do vídeo aberto.'); }
+  };
 
   // ── Portfólio ──
   const noPortfolio = (g: Group): PortfolioRow | null => (podePortfolio ? portfolioPorGrupo[g.id] || null : null);
@@ -627,7 +635,11 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
   useEffect(() => {
     if (!abrirVersao || jaAbriuPorLink.current || loading) return;
     const alvo = groups.find(g => g.versions.some(v => v.id === abrirVersao));
-    if (!alvo) return;
+    if (!alvo) {
+      jaAbriuPorLink.current = true;
+      toast.error('Não encontrei esse vídeo neste projeto. Ele pode ter sido excluído ou movido.');
+      return;
+    }
     jaAbriuPorLink.current = true;
     openReview(alvo, abrirNumeroDaVersao ? alvo.versions.find(v => v.versao === abrirNumeroDaVersao) : undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -958,19 +970,26 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
       <div className={clsx('flex items-center gap-1.5', compact && 'flex-shrink-0')}>
         {v.status === 'APROVADO' && v.approved_file_id ? (
           <a href={driveFileUrl(v.approved_file_id)} target="_blank" rel="noopener noreferrer"
-            className={clsx(h, compact ? 'px-2.5' : 'flex-1', 'rounded-lumos bg-green-500/15 border border-green-500/40 text-green-500 text-[11px] font-black flex items-center justify-center gap-1.5 hover:bg-green-500/25 whitespace-nowrap')}>
+            className={clsx(h, compact ? 'px-2.5' : 'flex-1 min-w-0', 'rounded-lumos bg-green-500/15 border border-green-500/40 text-green-500 text-[11px] font-black flex items-center justify-center gap-1.5 hover:bg-green-500/25 whitespace-nowrap')}>
             <DownloadCloud className={iconSz} /> vFINAL
           </a>
         ) : v.status === 'APROVADO' ? (
-          <span className={clsx(h, compact ? 'px-2.5' : 'flex-1', 'rounded-lumos border border-lumos-border text-lumos-text-secondary text-[11px] font-bold flex items-center justify-center gap-1.5 whitespace-nowrap')}>
+          <span className={clsx(h, compact ? 'px-2.5' : 'flex-1 min-w-0', 'rounded-lumos border border-lumos-border text-lumos-text-secondary text-[11px] font-bold flex items-center justify-center gap-1.5 whitespace-nowrap')}>
             <Clock className="w-3 h-3 animate-pulse" /> {compact ? '…' : 'vFINAL…'}
           </span>
         ) : (
           <button type="button" onClick={() => openReview(g)} disabled={isBusy}
-            className={clsx(h, compact ? 'px-2.5' : 'flex-1', 'rounded-lumos bg-lumos-yellow/15 border border-lumos-yellow/40 text-lumos-yellow text-[11px] font-black flex items-center justify-center gap-1.5 hover:bg-lumos-yellow/25 disabled:opacity-50 whitespace-nowrap')}>
+            className={clsx(h, compact ? 'px-2.5' : 'flex-1 min-w-0', 'rounded-lumos bg-lumos-yellow/15 border border-lumos-yellow/40 text-lumos-yellow text-[11px] font-black flex items-center justify-center gap-1.5 hover:bg-lumos-yellow/25 disabled:opacity-50 whitespace-nowrap')}>
             <Play className={iconSz} /> Revisar
           </button>
         )}
+
+        <button type="button" onClick={() => copiarLinkInterno(g)}
+          title="Copiar link da revisão interna — só a equipe logada abre; não muda o status do vídeo"
+          aria-label="Copiar link da revisão interna"
+          className={clsx(h, 'w-8 flex-shrink-0 rounded-lumos border border-lumos-border text-lumos-text-secondary hover:text-lumos-text-primary hover:border-lumos-yellow/50 flex items-center justify-center')}>
+          <Users className={iconSz} />
+        </button>
 
         {canManage && !liberadoPraCliente(v.status) ? (
           // Em revisão interna não existe link pra copiar. O botão fica visível
@@ -978,19 +997,19 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
           // pro cliente, e a pessoa entende o processo em vez de só ser barrada.
           <button type="button" disabled
             title="O link é do cliente. Aprove internamente primeiro (menu ··· → Aprovado internamente)."
-            className={clsx(h, compact ? 'px-2.5' : 'flex-1', 'rounded-lumos border border-lumos-border/60 text-lumos-text-secondary/70 text-[11px] font-black flex items-center justify-center gap-1.5 cursor-not-allowed whitespace-nowrap')}>
-            <Lock className={iconSz} /> {compact ? '' : 'Só após aval interno'}
+            className={clsx(h, compact ? 'px-2.5' : 'flex-1 min-w-0', 'rounded-lumos border border-lumos-border/60 text-lumos-text-secondary/70 text-[11px] font-black flex items-center justify-center gap-1.5 cursor-not-allowed whitespace-nowrap')}>
+            <Lock className={clsx(iconSz, 'flex-shrink-0')} /> {compact ? '' : <span className="truncate">Só após aval interno</span>}
           </button>
         ) : canManage && link ? (
           <button type="button" onClick={() => copyLink(link.token)}
             title="Copia o link do cliente — não muda o status do vídeo"
-            className={clsx(h, compact ? 'px-2.5' : 'flex-1', 'rounded-lumos border border-lumos-border text-lumos-text-primary text-[11px] font-black flex items-center justify-center gap-1.5 hover:border-lumos-yellow/50 whitespace-nowrap')}>
-            <Copy className={iconSz} /> {compact ? '' : 'Link do cliente'}
+            className={clsx(h, compact ? 'px-2.5' : 'flex-1 min-w-0', 'rounded-lumos border border-lumos-border text-lumos-text-primary text-[11px] font-black flex items-center justify-center gap-1.5 hover:border-lumos-yellow/50 whitespace-nowrap')}>
+            <Copy className={clsx(iconSz, 'flex-shrink-0')} /> {compact ? '' : <span className="truncate">Link do cliente</span>}
           </button>
         ) : canManage ? (
           <button type="button" onClick={() => generateLink(g)} disabled={isBusy}
-            className={clsx(h, compact ? 'px-2.5' : 'flex-1', 'rounded-lumos border border-lumos-border text-lumos-text-primary text-[11px] font-black flex items-center justify-center gap-1.5 hover:border-lumos-yellow/50 disabled:opacity-50 whitespace-nowrap')}>
-            <Link2 className={iconSz} /> {compact ? '' : 'Gerar link do cliente'}
+            className={clsx(h, compact ? 'px-2.5' : 'flex-1 min-w-0', 'rounded-lumos border border-lumos-border text-lumos-text-primary text-[11px] font-black flex items-center justify-center gap-1.5 hover:border-lumos-yellow/50 disabled:opacity-50 whitespace-nowrap')}>
+            <Link2 className={clsx(iconSz, 'flex-shrink-0')} /> {compact ? '' : <span className="truncate">Gerar link do cliente</span>}
           </button>
         ) : null}
 
