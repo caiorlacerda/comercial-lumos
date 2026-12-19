@@ -11,9 +11,17 @@ export interface LinhaDeAcesso {
   grupo_id: string;
   viewer_id: string;
   nome: string;
+  /** E-mail informado ao se identificar (minúsculas). Ausente/nulo nos acessos de antes do campo existir ou se a função ainda não devolve a coluna. */
+  email?: string | null;
   primeiro_acesso: string | null;
   ultimo_acesso: string | null;
 }
+
+/** E-mail para exibir: sem espaços e em minúsculas; vazio vira null (acesso antigo, nada para mostrar). */
+export const emailParaExibir = (email: string | null | undefined): string | null => {
+  const e = String(email ?? '').trim().toLowerCase();
+  return e === '' ? null : e;
+};
 
 /** Nome para comparar: sem espaço sobrando, sem diferença de maiúscula e sem acento. */
 export const nomeParaComparar = (nome: string | null | undefined): string =>
@@ -31,11 +39,11 @@ export interface ResumoDosAcessos {
   /** Quantos nomes diferentes (ignorando maiúscula, acento e espaços). */
   nomesDistintos: number;
   /** Do mais recente para o mais antigo. */
-  lista: { id: string; nome: string; quando: string | null }[];
+  lista: { id: string; nome: string; email: string | null; quando: string | null }[];
 }
 
 export function resumirAcessos(linhas: LinhaDeAcesso[] | null | undefined): ResumoDosAcessos {
-  const itens = (linhas ?? []).map(l => ({ id: l.viewer_id, nome: String(l.nome ?? '').trim() || '(sem nome)', quando: l.primeiro_acesso ?? l.ultimo_acesso ?? null }));
+  const itens = (linhas ?? []).map(l => ({ id: l.viewer_id, nome: String(l.nome ?? '').trim() || '(sem nome)', email: emailParaExibir(l.email), quando: l.primeiro_acesso ?? l.ultimo_acesso ?? null }));
   itens.sort((a, b) => (b.quando ? Date.parse(b.quando) : 0) - (a.quando ? Date.parse(a.quando) : 0));
   return {
     registros: itens.length,

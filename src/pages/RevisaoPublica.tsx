@@ -17,8 +17,9 @@ import {
 } from '@/lib/freela/regras';
 import { useVideoFonte } from '@/hooks/useVideoFonte';
 import { validarNomeVisitante, MENSAGEM_NOME_INVALIDO } from '@/lib/validarNomeVisitante';
+import { validarEmailVisitante, MENSAGEM_EMAIL_INVALIDO } from '@/lib/validarEmailVisitante';
 import {
-  higienizarNomesSalvos, gravarIdentificacao, esquecerIdentificacao, nomeParaEntrarSozinho,
+  higienizarNomesSalvos, gravarIdentificacao, esquecerIdentificacao, nomeParaEntrarSozinho, emailParaEntrarSozinho,
 } from '@/lib/nomeSalvoDaRevisao';
 import { useConfirm } from '@/components/ui/useConfirm';
 import GuiasDeEnquadramento, { PROPORCOES, type GuiaId } from '@/components/producao/GuiasDeEnquadramento';
@@ -123,6 +124,10 @@ export default function RevisaoPublica() {
   const [viewerName, setViewerName] = useState<string>(salvos.nome);
   const [nameInput, setNameInput] = useState(salvos.nomeGlobal);
   const [nomeErro, setNomeErro] = useState<string | null>(null);
+  const [emailInput, setEmailInput] = useState(salvos.email);
+  const [emailErro, setEmailErro] = useState<string | null>(null);
+  const nomeRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
   const [entrandoSozinho, setEntrandoSozinho] = useState(false);
   const tentouEntrarSozinho = useRef(false);
 
@@ -321,18 +326,37 @@ export default function RevisaoPublica() {
     return () => { vivo = false; };
   }, [data?.video?.id]);
 
-  const identify = async (nomeDireto?: string) => {
-    const v = validarNomeVisitante(nomeDireto ?? nameInput);
-    if (!v.ok) { setNomeErro(v.mensagem); return; }
-    setNomeErro(null);
-    const nome = v.nome;
-    const { data: vid, error: err } = await supabase.rpc('review_identify', { p_token: token, p_name: nome });
+  /**
+   * Identifica o visitante. Na TELA (sem argumento) nome e e-mail válidos são obrigatórios. Na entrada sozinha (`auto`),
+   * quem já tinha nome salvo de antes do campo de e-mail entra direto: e-mail vazio vai como "sem e-mail", sem travar.
+   */
+  const identify = async (auto?: { nome: string; email: string }) => {
+    const vn = validarNomeVisitante(auto ? auto.nome : nameInput);
+    const ve = auto ? (auto.email ? validarEmailVisitante(auto.email) : null) : validarEmailVisitante(emailInput);
+    setNomeErro(vn.ok ? null : vn.mensagem);
+    setEmailErro(ve && !ve.ok ? ve.mensagem : null);
+    if (!vn.ok || (ve && !ve.ok)) {
+      if (!auto) (vn.ok ? emailRef : nomeRef).current?.focus();   // leva o foco ao campo com problema
+      return;
+    }
+    const nome = vn.nome;
+    const email = ve && ve.ok ? ve.email : null;
+
+    // Sem e-mail, a chamada é a de sempre (2 argumentos): funciona antes e depois da migration do e-mail.
+    let res = await supabase.rpc('review_identify', { p_token: token, p_name: nome, ...(email ? { p_email: email } : {}) });
+    // Página nova no ar antes do SQL: o servidor ainda não conhece p_email. Entra sem registrar o e-mail em vez de travar todo mundo.
+    if (res.error && email && (res.error.code === 'PGRST202' || /p_email|could not find the function/i.test(res.error.message || ''))) {
+      res = await supabase.rpc('review_identify', { p_token: token, p_name: nome });
+    }
+    const { data: vid, error: err } = res;
     if (err) {
-      // O servidor aplica a mesma regra: se recusou o nome, a pessoa corrige aqui mesmo, sem perder a página.
-      if (/nome inv[aá]lido/i.test(err.message || '')) { setNomeErro(MENSAGEM_NOME_INVALIDO); return; }
+      // O servidor aplica as mesmas regras: se recusou, a pessoa corrige aqui mesmo, sem perder a página.
+      const msg = err.message || '';
+      if (/nome inv[aá]lido/i.test(msg)) { setNomeErro(MENSAGEM_NOME_INVALIDO); return; }
+      if (/e-?mail inv[aá]lido/i.test(msg)) { setEmailErro(MENSAGEM_EMAIL_INVALIDO); return; }
       setError('Não foi possível entrar. Tente novamente.'); return;
     }
-    gravarIdentificacao(token, vid as string, nome, localStorage);   // o nome vale pro próximo vídeo também
+    gravarIdentificacao(token, vid as string, nome, email, localStorage);   // vale pro próximo vídeo também
     setViewerId(vid as string);
     setViewerName(nome);
   };
@@ -345,7 +369,7 @@ export default function RevisaoPublica() {
     if (!salvo) return;
     tentouEntrarSozinho.current = true;   // uma vez só: se o servidor recusar, cai na tela de nome sem repetir
     setEntrandoSozinho(true);
-    identify(salvo).finally(() => setEntrandoSozinho(false));
+    identify({ nome: salvo, email: emailParaEntrarSozinho(token, localStorage) }).finally(() => setEntrandoSozinho(false));
   }, [viewerId, data, entrandoSozinho]);
 
   // --- Decisão do cliente (aprovar / pedir ajustes) ---
@@ -696,21 +720,34 @@ export default function RevisaoPublica() {
           Revisão de vídeo
         </h1>
         <div className={`${CARTAO_VIDRO} p-7 sm:p-9`}>
-          <label className={ROTULO_PUBLICO} style={{ fontFamily: MONO }}>Seu nome</label>
+          <label htmlFor="nome-visitante" className={ROTULO_PUBLICO} style={{ fontFamily: MONO }}>Seu nome</label>
           <input
-            autoFocus value={nameInput} onChange={e => { setNameInput(e.target.value); setNomeErro(null); }}
-            onKeyDown={e => e.key === 'Enter' && identify()}
-            placeholder="Como você se chama?" maxLength={120}
+            id="nome-visitante" ref={nomeRef} autoFocus value={nameInput} onChange={e => { setNameInput(e.target.value); setNomeErro(null); }}
+            onKeyDown={e => { if (e.key !== 'Enter') return; if (!emailInput.trim()) emailRef.current?.focus(); else identify(); }}
+            placeholder="Como você se chama?" maxLength={120} autoComplete="name"
             aria-invalid={!!nomeErro} aria-describedby={nomeErro ? 'erro-nome-visitante' : undefined}
             className={`${CAMPO_PUBLICO} h-12 !text-[16px] ${nomeErro ? 'mb-2' : 'mb-5'}`}
           />
           {nomeErro && (
             <p id="erro-nome-visitante" role="alert" className="mb-5 text-[13px] leading-snug text-[#ff8a80]">{nomeErro}</p>
           )}
-          <button onClick={() => identify()} disabled={!nameInput.trim()} className={`${BOTAO_AMARELO} h-12 w-full text-[15px] uppercase tracking-[2px]`}>
+          <label htmlFor="email-visitante" className={ROTULO_PUBLICO} style={{ fontFamily: MONO }}>Seu e-mail</label>
+          <input
+            id="email-visitante" ref={emailRef} type="email" inputMode="email" autoComplete="email"
+            autoCapitalize="none" autoCorrect="off" spellCheck={false}
+            value={emailInput} onChange={e => { setEmailInput(e.target.value); setEmailErro(null); }}
+            onKeyDown={e => e.key === 'Enter' && identify()}
+            placeholder="seu@email.com" maxLength={254}
+            aria-invalid={!!emailErro} aria-describedby={emailErro ? 'erro-email-visitante' : undefined}
+            className={`${CAMPO_PUBLICO} h-12 !text-[16px] ${emailErro ? 'mb-2' : 'mb-5'}`}
+          />
+          {emailErro && (
+            <p id="erro-email-visitante" role="alert" className="mb-5 text-[13px] leading-snug text-[#ff8a80]">{emailErro}</p>
+          )}
+          <button onClick={() => identify()} disabled={!nameInput.trim() && !emailInput.trim()} className={`${BOTAO_AMARELO} h-12 w-full text-[15px] uppercase tracking-[2px]`}>
             Entrar
           </button>
-          <p className="mt-5 text-center text-xs text-white/60">Ao entrar, seu nome fica registrado nesta revisão.</p>
+          <p className="mt-5 text-center text-xs text-white/60">Seu nome e e-mail servem para identificar seus comentários nesta revisão.</p>
         </div>
       </PaginaPublica>
     );
@@ -739,7 +776,7 @@ export default function RevisaoPublica() {
   const trocarDeNome = async () => {
     if (!await confirm({ title: 'Trocar de nome', message: `Você está comentando como "${viewerName}". Quer entrar com outro nome?`, confirmLabel: 'Trocar' })) return;
     esquecerIdentificacao(token, localStorage);
-    setViewerId(null); setViewerName(''); setNameInput('');
+    setViewerId(null); setViewerName(''); setNameInput(''); setEmailInput(''); setNomeErro(null); setEmailErro(null);
   };
 
   // No desktop a tela inteira cabe na viewport (sem rolar para achar os controles):
