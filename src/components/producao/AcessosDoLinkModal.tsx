@@ -29,15 +29,18 @@ export default function AcessosDoLinkModal({ titulo, resumo, onClose }: { titulo
         <div className="px-5 py-3 border-b border-lumos-border">
           <p className="text-xs font-bold text-lumos-text-primary" data-testid="resumo-acessos">{dicaDosAcessos(resumo)}</p>
           <p className="text-[11px] text-lumos-text-secondary mt-1">
-            Cada registro é uma vez que alguém informou o nome ao abrir o link. O nome é digitado pelo visitante: pode se repetir,
-            ser da equipe ou ser de teste, e quem saiu antes de informar o nome não aparece.
+            Cada registro é uma vez que alguém informou nome e e-mail ao abrir o link. Os dados são digitados pelo visitante: podem se repetir,
+            ser da equipe ou ser de teste, e quem saiu antes de se identificar não aparece. Acessos antigos não têm e-mail.
           </p>
         </div>
 
         <ul className="overflow-y-auto custom-scrollbar divide-y divide-lumos-border/60">
           {resumo.lista.map(a => (
             <li key={a.id} className="flex items-baseline justify-between gap-3 px-5 py-2">
-              <span className="text-sm text-lumos-text-primary break-words min-w-0">{a.nome}</span>
+              <span className="min-w-0">
+                <span className="block text-sm text-lumos-text-primary break-words">{a.nome}</span>
+                {a.email && <span className="block text-[11px] text-lumos-text-secondary break-all" data-testid="email-do-acesso">{a.email}</span>}
+              </span>
               <span className="text-[11px] text-lumos-text-secondary whitespace-nowrap tabular-nums">{horarioDeBrasilia(a.quando)}</span>
             </li>
           ))}

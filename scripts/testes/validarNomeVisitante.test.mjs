@@ -75,7 +75,7 @@ const loja = (inicial = {}) => {
 test('nome lembrado inválido ("A") é descartado e a pessoa volta à tela de nome', () => {
   const l = loja({ rev_nome: 'A', 'rev_name_tok': 'A', 'rev_viewer_tok': 'v1', 'rev_viewer_outro': 'v2' });
   const r = higienizarNomesSalvos('tok', l);
-  assert.deepEqual(r, { viewerId: null, nome: '', nomeGlobal: '', descartou: true });
+  assert.deepEqual(r, { viewerId: null, nome: '', nomeGlobal: '', email: '', descartou: true });
   assert.equal(l.m.has('rev_nome'), false);
   assert.equal(l.m.has('rev_viewer_tok'), false);
   assert.equal(l.m.has('rev_name_tok'), false);
@@ -93,10 +93,10 @@ test('basta um dos dois nomes ser inválido para limpar tudo', () => {
 
 test('nome lembrado válido segue como era: o do link primeiro, senão o da pessoa', () => {
   const l = loja({ rev_nome: 'Ana Souza', 'rev_name_tok': 'Ana S.', 'rev_viewer_tok': 'v1' });
-  assert.deepEqual(higienizarNomesSalvos('tok', l), { viewerId: 'v1', nome: 'Ana S.', nomeGlobal: 'Ana Souza', descartou: false });
+  assert.deepEqual(higienizarNomesSalvos('tok', l), { viewerId: 'v1', nome: 'Ana S.', nomeGlobal: 'Ana Souza', email: '', descartou: false });
   const so = loja({ rev_nome: 'Ana Souza' });
-  assert.deepEqual(higienizarNomesSalvos('tok', so), { viewerId: null, nome: 'Ana Souza', nomeGlobal: 'Ana Souza', descartou: false });
-  assert.deepEqual(higienizarNomesSalvos('tok', loja()), { viewerId: null, nome: '', nomeGlobal: '', descartou: false });
+  assert.deepEqual(higienizarNomesSalvos('tok', so), { viewerId: null, nome: 'Ana Souza', nomeGlobal: 'Ana Souza', email: '', descartou: false });
+  assert.deepEqual(higienizarNomesSalvos('tok', loja()), { viewerId: null, nome: '', nomeGlobal: '', email: '', descartou: false });
 });
 
 test('só entra sozinho com nome válido', () => {
@@ -105,15 +105,15 @@ test('só entra sozinho com nome válido', () => {
   assert.equal(nomeParaEntrarSozinho(loja()), '');
 });
 
-test('gravar e esquecer usam as mesmas três chaves; armazenamento negado não derruba', () => {
+test('gravar sem e-mail e esquecer usam as mesmas três chaves; armazenamento negado não derruba', () => {
   const l = loja();
-  gravarIdentificacao('tok', 'v9', 'Ana Souza', l);
+  gravarIdentificacao('tok', 'v9', 'Ana Souza', null, l);
   assert.deepEqual([...l.m.entries()].sort(), [['rev_name_tok', 'Ana Souza'], ['rev_nome', 'Ana Souza'], ['rev_viewer_tok', 'v9']]);
   esquecerIdentificacao('tok', l);
   assert.equal(l.m.size, 0);
   const negado = { getItem() { throw new Error('negado'); }, setItem() { throw new Error('negado'); }, removeItem() { throw new Error('negado'); } };
-  assert.deepEqual(higienizarNomesSalvos('tok', negado), { viewerId: null, nome: '', nomeGlobal: '', descartou: false });
-  assert.doesNotThrow(() => gravarIdentificacao('tok', 'v', 'Ana', negado));
+  assert.deepEqual(higienizarNomesSalvos('tok', negado), { viewerId: null, nome: '', nomeGlobal: '', email: '', descartou: false });
+  assert.doesNotThrow(() => gravarIdentificacao('tok', 'v', 'Ana', null, negado));
   assert.doesNotThrow(() => esquecerIdentificacao('tok', negado));
   assert.equal(nomeParaEntrarSozinho(negado), '');
 });
@@ -121,8 +121,8 @@ test('gravar e esquecer usam as mesmas três chaves; armazenamento negado não d
 // ---- Ligação na página e compatibilidade com o portal ----------------------------------
 test('a página valida antes de chamar o servidor e mostra o erro abaixo do campo', () => {
   const src = ler('src/pages/RevisaoPublica.tsx');
-  assert.match(src, /validarNomeVisitante\(nomeDireto \?\? nameInput\)/);
-  assert.ok(src.indexOf('validarNomeVisitante(nomeDireto') < src.indexOf("rpc('review_identify'"), 'valida antes da chamada');
+  assert.match(src, /validarNomeVisitante\(auto \? auto\.nome : nameInput\)/);
+  assert.ok(src.indexOf('validarNomeVisitante(auto') < src.indexOf("rpc('review_identify'"), 'valida antes da chamada');
   assert.match(src, /role="alert"[^>]*>\{nomeErro\}/);
   assert.match(src, /nome inv/);                       // recusa do servidor também vira mensagem no campo
   assert.match(src, /tentouEntrarSozinho\.current/);   // sem laço se o servidor recusar um nome lembrado
