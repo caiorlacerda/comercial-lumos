@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { clsx } from 'clsx';
-import { ArrowLeft, ArrowUpRight, CheckCircle2, Download, Pencil, RotateCcw, Square, Undo2 } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, CheckCircle2, Download, Pencil, Plug, RotateCcw, Square, Undo2 } from 'lucide-react';
 import { assinarVideo, comentar, marcarResolvido, revisaoDoVideo } from '@/lib/freela/api';
 import {
   ehSemAcesso, filtrarComentarios, mensagemDeErro, rotuloDaVersao, rotuloDoAutor, rotuloDoStatusDoVideo,
@@ -243,6 +243,17 @@ function RevisaoDaVersao({ versionId }: { versionId: string }) {
             <Button variant="secondary" size="sm" icon={<Download className="h-4 w-4" />} loading={baixando} onClick={baixar}>Baixar</Button>
           )}
           <Button variant="secondary" size="sm" icon={<Download className="h-4 w-4" />} onClick={() => setExportando(true)}>Exportar marcadores</Button>
+          {/* Guia do plugin do Premiere em outra aba (não sai da revisão). */}
+          <a
+            href="/plugin"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Plugin do Premiere (abre em outra aba)"
+            className="inline-flex h-8 items-center justify-center gap-2 whitespace-nowrap rounded-lumos border border-lumos-border bg-lumos-surface px-3 text-xs font-semibold text-lumos-text-primary transition-colors duration-150 hover:bg-lumos-text-secondary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lumos-yellow"
+          >
+            <Plug className="h-4 w-4" />
+            Plugin do Premiere
+          </a>
         </div>
       </div>
 

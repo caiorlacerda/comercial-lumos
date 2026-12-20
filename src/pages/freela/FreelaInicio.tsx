@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { FolderOpen } from 'lucide-react';
+import { FolderOpen, Plug } from 'lucide-react';
 import { meusProjetos } from '@/lib/freela/api';
 import { liberadosNoProjeto, mensagemDeErro, rotuloDoStatusDoProjeto } from '@/lib/freela/regras';
 import type { ProjetoDoFreela } from '@/lib/freela/tipos';
@@ -29,7 +29,17 @@ export default function FreelaInicio() {
 
   return (
     <div className="space-y-5">
-      <h1 className="text-4xl font-normal leading-none" style={{ fontFamily: SERIF }}>Meus projetos</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-4xl font-normal leading-none" style={{ fontFamily: SERIF }}>Meus projetos</h1>
+        {/* Guia e download do plugin do Premiere Pro. */}
+        <Link
+          to="/plugin"
+          className="inline-flex h-8 items-center justify-center gap-2 whitespace-nowrap rounded-lumos border border-lumos-border bg-lumos-surface px-3 text-xs font-semibold text-lumos-text-primary transition-colors duration-150 hover:bg-lumos-text-secondary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lumos-yellow"
+        >
+          <Plug className="h-4 w-4" />
+          Plugin do Premiere
+        </Link>
+      </div>
       {aviso && (
         <p role="status" className="rounded-lumos border border-lumos-border bg-lumos-surface/70 px-4 py-3 text-sm text-lumos-text-secondary">{aviso}</p>
       )}

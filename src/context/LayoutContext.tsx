@@ -37,7 +37,8 @@ export function getSectionFromPath(path: string): SectionType {
     path === '/equipe' ||
     path === '/monitoramento' ||
     path === '/mural' ||
-    path === '/comunicados'
+    path === '/comunicados' ||
+    path === '/plugin'
   ) {
     return 'configuracoes';
   }

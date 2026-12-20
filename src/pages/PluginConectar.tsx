@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, AlertTriangle, Plug } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/lib/supabase';
@@ -15,6 +15,10 @@ const Moldura = ({ children }: { children: React.ReactNode }) => (
         <img src="/logo-lumos.svg" width={56} height={56} alt="Lumos" />
       </div>
       <div className="bg-lumos-surface border border-lumos-border rounded-lumos p-6 text-center">{children}</div>
+      <p className="mt-4 text-center text-xs text-lumos-text-secondary">
+        Precisa instalar o plugin?{' '}
+        <Link to="/plugin" className="font-semibold underline underline-offset-2 hover:text-lumos-text-primary">Veja o guia e baixe aqui</Link>
+      </p>
     </div>
   </div>
 );

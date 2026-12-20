@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Play, Pause, Maximize, Pencil, MoveUpRight, Square, Eraser, Send, Clock, X, Volume2, VolumeX, Sun, Moon, MoreVertical, Trash2, AlertTriangle, ChevronDown, Check, RotateCcw, Search, SlidersHorizontal, Frame, ClipboardPaste, ChevronLeft, ChevronRight, Download } from 'lucide-react';
+import { Play, Pause, Maximize, Pencil, MoveUpRight, Square, Eraser, Send, Clock, X, Volume2, VolumeX, Sun, Moon, MoreVertical, Trash2, AlertTriangle, ChevronDown, Check, RotateCcw, Search, SlidersHorizontal, Frame, ClipboardPaste, ChevronLeft, ChevronRight, Download, Plug } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useConfirm } from '@/components/ui/useConfirm';
 import { supabase } from '@/lib/supabase';
@@ -723,6 +723,11 @@ export default function InternalReviewModal({ versionId, token, fileName, versao
             className="h-9 lg:h-8 px-3 rounded-full border border-lumos-border text-[11px] font-bold text-lumos-text-secondary hover:text-lumos-text-primary hover:border-lumos-yellow/50 transition-colors flex items-center gap-1.5 whitespace-nowrap">
             <Download className="w-3.5 h-3.5" /><span className="hidden md:inline">Exportar marcadores</span>
           </button>
+          {/* Guia do plugin do Premiere em outra aba (não fecha a revisão). */}
+          <a href="/plugin" target="_blank" rel="noopener noreferrer" title="Plugin do Premiere (abre em outra aba)" aria-label="Plugin do Premiere"
+            className="h-9 lg:h-8 px-3 rounded-full border border-lumos-border text-[11px] font-bold text-lumos-text-secondary hover:text-lumos-text-primary hover:border-lumos-yellow/50 transition-colors flex items-center gap-1.5 whitespace-nowrap">
+            <Plug className="w-3.5 h-3.5" /><span className="hidden md:inline">Plugin do Premiere</span>
+          </a>
           {/* Mesmo link do cliente, em modo "ver como o cliente" (?cliente=1 não redireciona para cá). */}
           <a href={caminhoComoCliente(token)} target="_blank" rel="noopener noreferrer" title="Abre a página que o cliente vê, em outra aba"
             className="h-9 lg:h-8 px-3 rounded-full border border-lumos-border text-[11px] font-bold text-lumos-text-secondary hover:text-lumos-text-primary hover:border-lumos-yellow/50 transition-colors flex items-center whitespace-nowrap">

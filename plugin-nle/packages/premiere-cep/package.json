@@ -1,0 +1,21 @@
+{
+  "name": "@lulu/premiere-cep",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Painel CEP da Lulu para Adobe Premiere Pro 24, 25 e 26.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "package:zxp": "node scripts/package-zxp.mjs"
+  },
+  "dependencies": {
+    "@lulu/core": "0.1.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.2.0"
+  }
+}

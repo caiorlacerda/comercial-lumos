@@ -186,7 +186,8 @@ export default function Home() {
         const items = getSectionItems(sec.id, ctx);
         items.forEach(item => {
           // Exclude configuration details and raw list pages to keep it clean
-          if (item.path !== '/configuracoes' && item.path !== '/financeiro/configuracao') {
+          // (um mesmo destino pode estar em duas seções do menu: só entra uma vez)
+          if (item.path !== '/configuracoes' && item.path !== '/financeiro/configuracao' && !visibleShortcuts.some(a => a.path === item.path)) {
             visibleShortcuts.push({
               label: item.label,
               path: item.path,

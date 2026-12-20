@@ -24,6 +24,10 @@ const CAMINHO_DO_PLUGIN = /^\/plugin\/conectar\?code=(LULU-[A-Z2-9]{4})$/i;
 export const ehCaminhoDeConectarPlugin = (destino: string | null | undefined): boolean =>
   typeof destino === 'string' && destino.length <= 40 && CAMINHO_DO_PLUGIN.test(destino);
 
+/** Página do guia e do download do plugin. Como destino do login, só vale exatamente "/plugin" (sem barra final, sem query). */
+export const CAMINHO_DO_GUIA_DO_PLUGIN = '/plugin';
+export const ehCaminhoDoGuiaDoPlugin = (destino: string | null | undefined): boolean => destino === CAMINHO_DO_GUIA_DO_PLUGIN;
+
 /** O destino guardado sempre com o código em maiúsculas. */
 export const caminhoDeConectarPlugin = (codigo: string) => `/plugin/conectar?code=${codigo.toUpperCase()}`;
 

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.zxp
+.DS_Store
+*.log
+coverage/
+.vite/
+*.tsbuildinfo
+.idea/
+.vscode/

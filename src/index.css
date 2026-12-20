@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* O código do plugin do Premiere vive em plugin-nle/ e não é do app: o Tailwind não deve ler essa pasta. */
+@source not "../plugin-nle";
 
 /* Celular deitado (pouca altura, largura de celular): reorganiza telas em duas colunas sem tocar no computador. */
 @custom-variant paisagem-curta (@media (orientation: landscape) and (max-height: 500px) and (max-width: 1023px));
