@@ -11,7 +11,7 @@
 //   Lulu-DaVinci-Resolve-v<versão>/
 //     Instalar-macOS.command, instalar-macos.sh, instalar-windows.ps1, LEIA-ME.txt
 //     com.produtoralumos.lulu.resolve/  manifest.xml, package.json, main.js, preload.js,
-//                                       client/ (index.html, assets/panel.js, assets/style.css)
+//                                       client/ (index.html, loader.js, assets/panel.js, assets/style.css)
 // NÃO leva o WorkflowIntegration.node: ele é da Blackmagic e o instalador copia o que vem com o Resolve do próprio computador.
 // O zip é determinístico (data fixa, ordem fixa), então o mesmo código gera o mesmo arquivo.
 
@@ -21,6 +21,7 @@ import { createHash } from "node:crypto";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { criarZip } from "./lib/zip.mjs";
+import { conferirPublicacao } from "./lib/plugin-app.mjs";
 
 const aqui = dirname(fileURLToPath(import.meta.url));
 const raizPlugin = resolve(aqui, "..");
@@ -53,6 +54,8 @@ if (existsSync(destino) && !tem("--sobrescrever")) {
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 if (!tem("--sem-build")) execFileSync(npm, ["run", "build", "-w", "@lulu/davinci-resolve"], { cwd: raizPlugin, stdio: "inherit" });
 if (!existsSync(join(dist, "client/index.html"))) throw new Error("dist ausente: rode o build (sem --sem-build).");
+// O manifest publicado em public/plugin-app/ tem de descrever exatamente a interface que vai neste pacote.
+conferirPublicacao("davinci");
 
 // 2) Arquivos do pacote: [caminho dentro do zip, conteúdo, modo unix].
 const entradas = [];
@@ -81,7 +84,7 @@ adicionar("instalar-macos.sh", modelo("instalar-macos.sh", "lf"), 0o755);
 adicionar("instalar-windows.ps1", modelo("instalar-windows.ps1", "crlf"));
 adicionar("LEIA-ME.txt", modelo("LEIA-ME.txt", "lf"));
 
-for (const obrigatorio of ["manifest.xml", "package.json", "main.js", "preload.js", "client/index.html", "client/assets/panel.js"]) {
+for (const obrigatorio of ["manifest.xml", "package.json", "main.js", "preload.js", "client/index.html", "client/loader.js", "client/assets/panel.js", "client/assets/style.css"]) {
   if (!entradas.some((e) => e.caminho === `${pasta}/${NOME_DO_PLUGIN}/${obrigatorio}`)) throw new Error(`Faltou ${obrigatorio} no pacote.`);
 }
 

@@ -128,3 +128,6 @@ export {
   ticksPerFrameFor,
 } from "./timecode/ticks";
 export type { FpsId, Rational } from "./timecode/ticks";
+
+export { PLUGIN_PAGE_URL, installerVersionLabel, markUiMounted, readLoaderInfo, uiVersionLabel } from "./loaderInfo";
+export type { LoaderInfo, UpdateState } from "./loaderInfo";

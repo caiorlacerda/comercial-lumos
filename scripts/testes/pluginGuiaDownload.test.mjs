@@ -23,7 +23,7 @@ globalThis.sessionStorage = {
 };
 beforeEach(() => memoria.clear());
 
-const SHA256_DO_PACOTE = 'b8586cf8e84de3387e2d2d9a81e72853744ce5a6a423f9d177cd410d7b657829';
+const SHA256_DO_PACOTE = '24f48c0ee23fd55679a8c869d5097ceae00ed19d5bfc13b6da51a84f0c97d96a';
 
 test('o pacote publicado existe e tem o sha256 esperado', () => {
   const caminho = `public/downloads/Lulu-Premiere-CEP-v${PLUGIN_VERSAO}.zip`;
@@ -149,6 +149,8 @@ test('o instalador do pacote bate com o que a página explica', () => {
   assert.match(script, /--saida/);
 });
 
-test('o vercel.json do app não foi alterado para o download (o arquivo em public/ é servido antes do rewrite)', () => {
-  assert.doesNotMatch(ler('vercel.json'), /downloads|plugin/);
+test('o vercel.json não tem regra para o download (o arquivo em public/ é servido antes do rewrite); só /plugin-app tem cabeçalhos', () => {
+  const v = ler('vercel.json');
+  assert.doesNotMatch(v, /downloads/);
+  assert.doesNotMatch(v.replace(/\/plugin-app\//g, ''), /plugin/, 'só /plugin-app/ é citado');
 });

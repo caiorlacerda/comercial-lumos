@@ -51,6 +51,8 @@ export default defineConfig(({ command }) => {
           // não existe mais.
           cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+          // Interface do plugin do Premiere/Resolve (public/plugin-app/): é baixada pelo loader do plugin, não pelo app; fora do precache.
+          globIgnores: ['plugin-app/**'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           // Handlers de Web Push (push + notificationclick) — arquivo em public/.
           importScripts: ['/push-sw.js'],

@@ -37,6 +37,9 @@ import { hostText, type HostName } from "./hostText";
 import { ReconcilePanel } from "./ReconcilePanel";
 import { UploadPanel } from "./UploadPanel";
 import { useTheme } from "./theme";
+import { UpdateNotice } from "./UpdateNotice";
+import { VersionFooter } from "./VersionFooter";
+import { readLoaderInfo } from "../loaderInfo";
 
 export interface LuluAppProps {
   bridge: NleBridge;
@@ -101,6 +104,7 @@ function timebaseForVersion(fps: number): { ticksPerFrame: bigint; nominal: numb
 export function LuluApp({ bridge, openExternal, simulated = false, hostName = "premiere" }: LuluAppProps) {
   const store = useMemo(() => createBrowserStore(), []);
   const { theme, toggle: toggleTheme } = useTheme();
+  const loaderInfo = useMemo(() => readLoaderInfo(), []);
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings(store));
   const [session, setSession] = useState<Session | null>(() => loadSession(store));
   const [pairing, setPairing] = useState<Pairing | null>(null);
@@ -518,6 +522,7 @@ export function LuluApp({ bridge, openExternal, simulated = false, hostName = "p
   if (!session) {
     return (
       <div id="lulu-root" className="lulu-app">
+        <UpdateNotice info={loaderInfo} openExternal={openExternal} />
         <LoginScreen
           host={hostName}
           theme={theme}
@@ -543,6 +548,7 @@ export function LuluApp({ bridge, openExternal, simulated = false, hostName = "p
           }}
           onEnterDemo={enterDemo}
         />
+        <VersionFooter hostLabel={hostText(hostName).footer} info={loaderInfo} />
       </div>
     );
   }
@@ -553,6 +559,7 @@ export function LuluApp({ bridge, openExternal, simulated = false, hostName = "p
 
   return (
     <div id="lulu-root" className="lulu-app">
+      <UpdateNotice info={loaderInfo} openExternal={openExternal} />
       <header className="lulu-header">
         <div className="lulu-brand">
           <Logo theme={theme} />
@@ -718,7 +725,7 @@ export function LuluApp({ bridge, openExternal, simulated = false, hostName = "p
           <p className="lulu-empty">Escolha a versão do vídeo para carregar os comentários.</p>
         ) : null}
       </div>
-      <footer className="lulu-footer">{hostText(hostName).footer}</footer>
+      <VersionFooter hostLabel={hostText(hostName).footer} info={loaderInfo} />
     </div>
   );
 }

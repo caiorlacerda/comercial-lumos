@@ -11,7 +11,7 @@
 //   Lulu-Premiere-CEP-v<versão>/
 //     Instalar-macOS.command, instalar-macos.sh, instalar-windows.ps1, LEIA-ME.txt, lulu-revisao-unsigned.zxp
 //     com.produtoralumos.lulu.cep/  .debug, CSXS/manifest.xml (MainPath ./client/index.html), host/index.jsx,
-//                                   client/ (index.html, CSInterface.js, assets/panel.js, assets/style.css)
+//                                   client/ (index.html, loader.js, CSInterface.js, assets/panel.js, assets/style.css)
 // O zip é determinístico (data fixa, ordem fixa), então o mesmo código gera o mesmo arquivo.
 
 import { execFileSync } from "node:child_process";
@@ -20,6 +20,7 @@ import { createHash } from "node:crypto";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { criarZip } from "./lib/zip.mjs";
+import { conferirPublicacao } from "./lib/plugin-app.mjs";
 
 const aqui = dirname(fileURLToPath(import.meta.url));
 const raizPlugin = resolve(aqui, "..");
@@ -52,6 +53,8 @@ if (existsSync(destino) && !tem("--sobrescrever")) {
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 if (!tem("--sem-build")) execFileSync(npm, ["run", "build"], { cwd: raizPlugin, stdio: "inherit" });
 if (!existsSync(join(dist, "index.html"))) throw new Error("dist ausente: rode o build (sem --sem-build).");
+// O manifest publicado em public/plugin-app/ tem de descrever exatamente a interface que vai neste pacote.
+conferirPublicacao("premiere");
 execFileSync(process.execPath, [join(cep, "scripts/package-zxp.mjs")], { cwd: cep, stdio: "inherit" });
 
 // 2) Arquivos do pacote: [caminho dentro do zip, conteúdo, modo unix].
@@ -89,7 +92,7 @@ adicionar("instalar-macos.sh", modelo("instalar-macos.sh"), 0o755);
 adicionar("instalar-windows.ps1", modelo("instalar-windows.ps1"));
 adicionar("LEIA-ME.txt", modelo("LEIA-ME.txt"));
 
-for (const obrigatorio of [`${ext}/CSXS/manifest.xml`, `${ext}/client/index.html`, `${ext}/host/index.jsx`, `${ext}/.debug`, `${ext}/client/assets/panel.js`]) {
+for (const obrigatorio of [`${ext}/CSXS/manifest.xml`, `${ext}/client/index.html`, `${ext}/host/index.jsx`, `${ext}/.debug`, `${ext}/client/assets/panel.js`, `${ext}/client/assets/style.css`, `${ext}/client/loader.js`, `${ext}/client/CSInterface.js`]) {
   if (!entradas.some((e) => e.caminho === `${pasta}/${obrigatorio}`)) throw new Error(`Faltou ${obrigatorio} no pacote.`);
 }
 

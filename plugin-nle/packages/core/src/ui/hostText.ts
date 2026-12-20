@@ -29,7 +29,7 @@ const PREMIERE: HostText = {
   demoHelp:
     "Usa projetos de exemplo neste painel, sem falar com o servidor. Se o painel estiver no Premiere, os marcadores de exemplo ainda vão para a sequência.",
   suggestionLead: "A sequência ativa parece ser",
-  footer: "v0.2.0 · Premiere Pro 24, 25 e 26",
+  footer: "Premiere Pro 24, 25 e 26",
 };
 
 const RESOLVE: HostText = {
@@ -43,7 +43,7 @@ const RESOLVE: HostText = {
   demoHelp:
     "Usa projetos de exemplo neste painel, sem falar com o servidor. Se o painel estiver no DaVinci Resolve Studio, os marcadores de exemplo ainda vão para a timeline.",
   suggestionLead: "A timeline ativa parece ser",
-  footer: "v0.2.0 · DaVinci Resolve Studio",
+  footer: "DaVinci Resolve Studio",
 };
 
 export function hostText(host: HostName = "premiere"): HostText {

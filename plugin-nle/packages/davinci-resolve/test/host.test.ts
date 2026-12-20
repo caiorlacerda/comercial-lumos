@@ -66,9 +66,10 @@ describe("lista branca do IPC", () => {
 });
 
 describe("abrir no navegador", () => {
-  it("só https://app.produtoralumos.com.br/plugin/conectar", () => {
+  it("só https://app.produtoralumos.com.br/plugin/conectar (?code opcional) e https://app.produtoralumos.com.br/plugin", () => {
     expect(host.isAllowedExternalUrl("https://app.produtoralumos.com.br/plugin/conectar?code=LULU-7K3P")).toBe(true);
     expect(host.isAllowedExternalUrl("https://app.produtoralumos.com.br/plugin/conectar")).toBe(true);
+    expect(host.isAllowedExternalUrl("https://app.produtoralumos.com.br/plugin")).toBe(true);
   });
 
   it("recusa http, outro host, host parecido, usuário na URL, porta, outro caminho e outros parâmetros", () => {
@@ -80,7 +81,15 @@ describe("abrir no navegador", () => {
       "https://app.produtoralumos.com.br@evil.com/plugin/conectar",
       "https://user:pass@app.produtoralumos.com.br/plugin/conectar",
       "https://app.produtoralumos.com.br:8443/plugin/conectar",
-      "https://app.produtoralumos.com.br/plugin",
+      "https://app.produtoralumos.com.br/plugin/",
+      "https://app.produtoralumos.com.br/plugin?x=1",
+      "https://app.produtoralumos.com.br/plugin?",
+      "https://app.produtoralumos.com.br/plugin#x",
+      "https://app.produtoralumos.com.br/plugin-app/manifest.json",
+      "https://app.produtoralumos.com.br:8443/plugin",
+      "https://user:pass@app.produtoralumos.com.br/plugin",
+      "https://evilapp.produtoralumos.com.br/plugin",
+      "http://app.produtoralumos.com.br/plugin",
       "https://app.produtoralumos.com.br/plugin/conectar/outra",
       "https://app.produtoralumos.com.br/login",
       "https://app.produtoralumos.com.br/plugin/conectar?code=LULU-7K3P&next=https://evil.com",
@@ -472,9 +481,16 @@ describe("CSP e filtro de rede", () => {
   it("connect-src permite só o Supabase e o googleapis.com, sem curinga solto", () => {
     const csp = host.CONTENT_SECURITY_POLICY;
     const connect = csp.split(";").map((d) => d.trim()).find((d) => d.startsWith("connect-src"))!;
-    expect(connect.split(/\s+/).sort()).toEqual(["'self'", "connect-src", "https://*.googleapis.com", "https://*.supabase.co"].sort());
+    expect(connect.split(/\s+/).sort()).toEqual(
+      ["'self'", "connect-src", "https://*.googleapis.com", "https://*.supabase.co", "https://app.produtoralumos.com.br"].sort(),
+    );
     expect(csp).toContain("default-src 'none'");
-    expect(csp).toContain("script-src 'self'");
+    // Atualização automática: o código remoto só executa como blob: verificado pelo loader; o host do Lulu NÃO entra em script-src/style-src.
+    const directive = (name: string) => csp.split(";").map((d) => d.trim()).find((d) => d.startsWith(name + " "))!;
+    expect(directive("script-src").split(/\s+/).slice(1).sort()).toEqual(["'self'", "blob:"]);
+    expect(directive("style-src").split(/\s+/).slice(1).sort()).toEqual(["'self'", "'unsafe-inline'", "blob:"]);
+    expect(csp).not.toContain("unsafe-eval");
+    expect(csp).not.toMatch(/(^|[\s;])\*($|[\s;])/);
     expect(csp).toContain("object-src 'none'");
     expect(csp).not.toMatch(/script-src[^;]*unsafe/);
     expect(csp).not.toMatch(/connect-src[^;]*(\s\*|http:|ws:)/);
@@ -509,5 +525,36 @@ describe("CSP e filtro de rede", () => {
     expect(host.isAllowedNetworkRequest("http://customer-abc.cloudflarestream.com/x.jpg", "image")).toBe(false);
     expect(host.isAllowedNetworkRequest("https://customer-abc.cloudflarestream.com/x", "xhr")).toBe(false);
     expect(host.isAllowedNetworkRequest("https://customer-abc.cloudflarestream.com/x.js", "script")).toBe(false);
+  });
+
+  it("isAllowedNetworkRequest: host exato do Lulu só em /plugin-app/ e só script, stylesheet e fetch", () => {
+    const base = "https://app.produtoralumos.com.br/plugin-app/";
+    for (const type of ["xhr", "fetch", "script", "stylesheet"]) {
+      expect(host.isAllowedNetworkRequest(base + "manifest.json?t=1", type), type).toBe(true);
+      expect(host.isAllowedNetworkRequest(base + "premiere/panel.1a2b3c4d.js", type), type).toBe(true);
+    }
+    for (const url of [
+      "https://app.produtoralumos.com.br/",
+      "https://app.produtoralumos.com.br/plugin",
+      "https://app.produtoralumos.com.br/plugin/conectar",
+      "https://app.produtoralumos.com.br/plugin-app",
+      "https://app.produtoralumos.com.br/plugin-apps/x.js",
+      "https://app.produtoralumos.com.br/downloads/Lulu-Premiere-CEP-v0.3.0.zip",
+      "https://app.produtoralumos.com.br/version.json",
+      "https://app.produtoralumos.com.br/plugin-app/../downloads/x.zip",
+      "https://app.produtoralumos.com.br/plugin-app/%2e%2e/downloads/x.zip",
+      "https://sub.app.produtoralumos.com.br/plugin-app/manifest.json",
+      "https://evilapp.produtoralumos.com.br/plugin-app/manifest.json",
+      "https://app.produtoralumos.com.br.evil.com/plugin-app/manifest.json",
+      "http://app.produtoralumos.com.br/plugin-app/manifest.json",
+      "https://app.produtoralumos.com.br:8443/plugin-app/manifest.json",
+      "https://user:pass@app.produtoralumos.com.br/plugin-app/manifest.json",
+    ]) {
+      expect(host.isAllowedNetworkRequest(url, "xhr"), url).toBe(false);
+    }
+    // Outros tipos de recurso do host do Lulu continuam bloqueados (frame, websocket, mídia, fonte...).
+    for (const type of ["mainFrame", "subFrame", "webSocket", "media", "font", "other"]) {
+      expect(host.isAllowedNetworkRequest(base + "manifest.json", type), type).toBe(false);
+    }
   });
 });

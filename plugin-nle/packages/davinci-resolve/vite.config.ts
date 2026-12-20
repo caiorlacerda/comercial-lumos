@@ -2,6 +2,7 @@ import react from "@vitejs/plugin-react";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { defineConfig } from "vite";
+import { luluLoaderPlugin } from "../../scripts/lib/loader-plugin.mjs";
 import type * as Host from "./host/main";
 
 const root = __dirname;
@@ -13,6 +14,7 @@ export default defineConfig({
   publicDir: false,
   plugins: [
     react(),
+    luluLoaderPlugin("davinci", root),
     {
       // O painel abre por file:// dentro do Electron do Resolve: script clássico (defer), sem type="module" nem crossorigin.
       // Só no build: injeta o CSP (connect-src só Supabase e googleapis.com). No `vite dev` (modo navegador/demonstração) não há CSP,

@@ -54,6 +54,14 @@ WINDOWS
 
 NOVIDADES DA VERSÃO {{VERSAO}}
 ------------------------------
+- ATUALIZAÇÃO AUTOMÁTICA: a partir desta versão a interface do painel se atualiza sozinha a cada
+  novidade publicada no Lulu. Basta fechar e abrir o painel (ou clicar em "Verificar atualização"
+  no rodapé). Não precisa baixar nada para atualizações da interface. Offline, o painel abre com a
+  versão que veio neste pacote. O rodapé mostra a versão da interface e a do instalador.
+- Só será preciso baixar e instalar de novo quando o próprio painel avisar que o instalador está
+  desatualizado (aviso no topo, com o botão para abrir a página do plugin).
+- Quem está na v0.2.0 ou anterior precisa instalar esta v{{VERSAO}} UMA vez, manualmente, para começar
+  a receber as atualizações automáticas.
 - Responder comentários: cada comentário mostra as respostas e tem o botão "Responder".
   A resposta aparece também nas telas de revisão do Lulu.
 - Exportar desenhos em PNG: o botão "Exportar PNG" (em cada comentário com desenho) e

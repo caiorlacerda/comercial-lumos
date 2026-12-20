@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "uiVersion": "0.3.0",
+  "premiere": {
+    "js": "premiere/panel.c38192217405.js",
+    "css": "premiere/style.f1db4f250d7e.css",
+    "sha256": {
+      "js": "c38192217405fdec6e044da618ce2399721882b528442c2be485c8771af5cf1c",
+      "css": "f1db4f250d7e37495b7c657bdd88858b70de65f2cee43675c53051533047a71b"
+    },
+    "latestBridgeVersion": "0.3.0",
+    "minBridgeVersion": "0.3.0",
+    "latestInstallerVersion": "0.3.0"
+  },
+  "davinci": {
+    "js": "davinci/panel.ab0ce792e3ea.js",
+    "css": "davinci/style.f1db4f250d7e.css",
+    "sha256": {
+      "js": "ab0ce792e3ea5aebedb21fddd64316070d2a75b6da618ccf6c418a3d22b6b9ce",
+      "css": "f1db4f250d7e37495b7c657bdd88858b70de65f2cee43675c53051533047a71b"
+    },
+    "latestBridgeVersion": "0.3.0",
+    "minBridgeVersion": "0.3.0",
+    "latestInstallerVersion": "0.3.0"
+  },
+  "changelog": [
+    "A interface do plugin agora se atualiza sozinha a cada novidade do Lulu: basta fechar e abrir o painel.",
+    "O painel avisa quando for preciso baixar o instalador de novo e mostra, no rodapé, a versão da interface e a do instalador."
+  ],
+  "downloads": {
+    "premiereUrl": "https://app.produtoralumos.com.br/downloads/Lulu-Premiere-CEP-v0.3.0.zip",
+    "davinciUrl": "https://app.produtoralumos.com.br/downloads/Lulu-DaVinci-Resolve-v0.3.0.zip",
+    "pageUrl": "https://app.produtoralumos.com.br/plugin"
+  }
+}

@@ -1,4 +1,5 @@
 import { createRoot } from "react-dom/client";
+import { markUiMounted } from "@lulu/core";
 import { LuluApp } from "@lulu/core/ui";
 import { createIpcResolveApi } from "./resolve/api";
 import { createIpcPngExporter } from "./resolve/exporter";
@@ -54,3 +55,6 @@ if (!host) {
       ),
   );
 }
+
+// Marca de que a inicialização chegou ao fim: sem ela, o loader trata a interface remota como falha e volta à local.
+markUiMounted();
