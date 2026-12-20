@@ -2,8 +2,8 @@ import type { Comment, CommentsResponse, ProjectSummary, UserKind } from "./api/
 
 const THUMBNAIL = null;
 
-function comment(input: Comment): Comment {
-  return input;
+function comment(input: Omit<Comment, "replies"> & { replies?: Comment["replies"] }): Comment {
+  return { ...input, replies: input.replies ?? [] };
 }
 
 const COMMERCIAL_V03: Comment[] = [

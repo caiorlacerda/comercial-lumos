@@ -3,6 +3,9 @@
 // plugin-projects, plugin-video-comments e plugin-comment-resolve (e _shared/pluginSessao.ts).
 //
 // Contrato (nomes de campos e códigos de erro) é combinado com o plugin: não renomear.
+// V2 (respostas e envio de nova versão): plugin-comment-reply, plugin-video-upload-init e plugin-video-upload-complete.
+
+import { LIMITE_DE_TAMANHO_BYTES, nomeSeguroDoArquivo } from './envioFreela.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -317,11 +320,33 @@ export function montarVersao(v) {
   }
 }
 
+/** Resposta (review_comment_replies) no formato do plugin e das telas do app. */
+export function montarResposta(r) {
+  return {
+    id: r.id,
+    author_name: r.author_name ?? '',
+    author_tipo: tipoDoAutor(r),
+    is_team: r.is_team === true,
+    body: r.body ?? '',
+    created_at: r.created_at ?? null,
+  }
+}
+
+/** Respostas de um comentário, por created_at e depois id (estável quando o horário empata). */
+export function montarRespostas(linhas) {
+  return [...(linhas ?? [])]
+    .sort((a, b) => aTexto(a.created_at).localeCompare(aTexto(b.created_at)) || aTexto(a.id).localeCompare(aTexto(b.id)))
+    .map(montarResposta)
+}
+
 /**
  * Comentários no formato do plugin: só os visíveis, por timecode_ms e depois created_at; anotações de cada um
  * (já lidas e ordenadas por created_at) em `anotacoesPorComentario[comment_id]`.
+ * `respostasPorComentario[comment_id]` = linhas de review_comment_replies (4º argumento, opcional): vira `replies`
+ * (sempre uma lista; vazia quando não há). Resposta de comentário que não é visível nunca sai, porque o comentário
+ * nem entra na lista.
  */
-export function montarComentarios(comentarios, anotacoesPorComentario, permissoes) {
+export function montarComentarios(comentarios, anotacoesPorComentario, permissoes, respostasPorComentario = {}) {
   return (comentarios ?? [])
     .filter(c => comentarioVisivel(c, permissoes))
     .sort((a, b) => (a.timecode_ms - b.timecode_ms) || aTexto(a.created_at).localeCompare(aTexto(b.created_at)))
@@ -334,6 +359,7 @@ export function montarComentarios(comentarios, anotacoesPorComentario, permissoe
       resolved: c.resolved === true,
       created_at: c.created_at,
       annotations: (anotacoesPorComentario?.[c.id] ?? []).map(mapearAnotacao),
+      replies: montarRespostas(respostasPorComentario?.[c.id]),
     }))
 }
 
@@ -344,6 +370,209 @@ export function lerPedidoDeResolver(corpo) {
   if (!corpo || typeof corpo !== 'object') return null
   if (!ehUuid(corpo.comment_id) || typeof corpo.resolved !== 'boolean') return null
   return { comment_id: corpo.comment_id, resolved: corpo.resolved }
+}
+
+// ── V2: respostas a comentários ─────────────────────────────────────────────────────────────────
+
+/** Mesmo limite dos comentários do app (review_comments / freela_add_comment) e da tabela review_comment_replies. */
+export const LIMITE_DO_TEXTO = 5000
+/** Nota que acompanha a nova versão enviada pelo plugin. */
+export const LIMITE_DA_NOTA = 2000
+
+const tamanhoEmCaracteres = (texto) => Array.from(texto).length
+
+/** Valida { comment_id: uuid, body: 1..5000 caracteres depois do trim }; null se inválido. */
+export function lerPedidoDeResposta(corpo) {
+  if (!corpo || typeof corpo !== 'object') return null
+  if (!ehUuid(corpo.comment_id) || typeof corpo.body !== 'string') return null
+  const body = corpo.body.trim()
+  const n = tamanhoEmCaracteres(body)
+  if (n < 1 || n > LIMITE_DO_TEXTO) return null
+  return { comment_id: corpo.comment_id, body }
+}
+
+/**
+ * Pode responder: o comentário existe, o vídeo é acessível (permissoes != null) e o comentário é visível para quem
+ * pergunta (freela sem ver_comentarios_cliente nunca responde comentário de cliente). Equipe responde tudo.
+ */
+export const podeResponderComentario = (comentario, permissoes) =>
+  !!comentario && !!permissoes && comentarioVisivel(comentario, permissoes)
+
+// ── V2: enviar nova versão pelo plugin ──────────────────────────────────────────────────────────
+
+/** Só estes dois formatos (por extensão E por tipo): é o que o Premiere e o Resolve exportam para revisão. */
+export const TIPOS_DE_VIDEO_DO_PLUGIN = { mp4: 'video/mp4', mov: 'video/quicktime' }
+
+/** Estados que o plugin-video-upload-complete devolve em `status`. */
+export const STATUS_DO_UPLOAD = { INCOMPLETO: 'incompleto', PROCESSANDO: 'processando', REGISTRADA: 'registrada' }
+
+export const LIMITE_DE_UPLOADS_POR_HORA = 20
+/** Folga para trás ao procurar o vídeo registrado pelo nome (relógio do banco x do Drive). */
+export const FOLGA_DA_BUSCA_DO_UPLOAD_MS = 10 * 60 * 1000
+/** Upload sem versão registrada há mais que isto não segura mais o nome (a sessão do Drive já venceu). */
+export const VALIDADE_DO_UPLOAD_PENDENTE_MS = 24 * 60 * 60 * 1000
+
+/** { video_version_id, file_name, mime_type, size_bytes } só com o formato certo; a regra do arquivo é validarArquivoDoUpload. */
+export function lerPedidoDeUploadInit(corpo) {
+  if (!corpo || typeof corpo !== 'object') return null
+  if (!ehUuid(corpo.video_version_id)) return null
+  if (typeof corpo.file_name !== 'string' || typeof corpo.mime_type !== 'string') return null
+  if (typeof corpo.size_bytes !== 'number' || !Number.isFinite(corpo.size_bytes)) return null
+  const nome = nomeSeguroDoArquivo(corpo.file_name)
+  if (!nome) return null
+  return {
+    video_version_id: corpo.video_version_id,
+    file_name: nome,
+    mime_type: corpo.mime_type.trim().toLowerCase().slice(0, 100),
+    size_bytes: corpo.size_bytes,
+  }
+}
+
+/** Extensão (minúscula, sem ponto) de até 5 letras/números; '' quando não há. */
+export const extensaoDoArquivo = (nome) => /\.([A-Za-z0-9]{1,5})$/.exec(String(nome ?? ''))?.[1]?.toLowerCase() ?? ''
+
+/**
+ * MP4 ou MOV (extensão E tipo), tamanho inteiro > 0 e até LIMITE_DE_TAMANHO_BYTES.
+ *   { ok: false, status, error: 'arquivo_nao_e_video' | 'tamanho_invalido' | 'arquivo_grande_demais' }
+ *   { ok: true, extensao: 'mp4'|'mov', mime }   (o tipo vem da extensão, nunca do que o plugin disse)
+ */
+export function validarArquivoDoUpload({ file_name, mime_type, size_bytes }) {
+  const extensao = extensaoDoArquivo(file_name)
+  const mimeOk = Object.values(TIPOS_DE_VIDEO_DO_PLUGIN).includes(String(mime_type ?? '').trim().toLowerCase())
+  if (!Object.hasOwn(TIPOS_DE_VIDEO_DO_PLUGIN, extensao) || !mimeOk) {
+    return { ok: false, status: 400, error: 'arquivo_nao_e_video' }
+  }
+  if (!Number.isSafeInteger(size_bytes) || size_bytes <= 0) return { ok: false, status: 400, error: 'tamanho_invalido' }
+  if (size_bytes > LIMITE_DE_TAMANHO_BYTES) return { ok: false, status: 413, error: 'arquivo_grande_demais' }
+  return { ok: true, extensao, mime: TIPOS_DE_VIDEO_DO_PLUGIN[extensao] }
+}
+
+/** { upload_id: uuid, nota: texto de até 2000 caracteres | null }; nota vazia vira null; tipo errado ou nota longa: null. */
+export function lerPedidoDeUploadComplete(corpo) {
+  if (!corpo || typeof corpo !== 'object' || !ehUuid(corpo.upload_id)) return null
+  let nota = null
+  if (corpo.nota !== undefined && corpo.nota !== null) {
+    if (typeof corpo.nota !== 'string') return null
+    const limpa = corpo.nota.trim()
+    if (tamanhoEmCaracteres(limpa) > LIMITE_DA_NOTA) return null
+    nota = limpa || null
+  }
+  return { upload_id: corpo.upload_id, nota }
+}
+
+/**
+ * Quem pode enviar nova versão a partir de uma versão: a equipe sempre; o freela só se a versão tem tarefa E o banco
+ * (freela_envio_permitido) diz que ele pode enviar nela. Versão inexistente: ninguém.
+ */
+export function podeEnviarVersao({ tipo, versao, freelaPermitido }) {
+  if (!versao) return false
+  if (tipo === 'equipe') return true
+  if (tipo === 'freela') return !!versao.task_id && freelaPermitido === true
+  return false
+}
+
+/** O upload é desta sessão do plugin? (outra sessão, mesmo da mesma pessoa, não o enxerga) */
+export const podeSessaoUsarUpload = (upload, sessaoId) =>
+  !!upload && typeof sessaoId === 'string' && sessaoId !== '' && upload.plugin_session_id === sessaoId
+
+/** "Desde quando" procurar o vídeo registrado: o início do envio menos a folga. */
+export const desdeDoUpload = (createdAt) => {
+  const t = Date.parse(String(createdAt ?? ''))
+  return new Date((Number.isFinite(t) ? t : Date.now()) - FOLGA_DA_BUSCA_DO_UPLOAD_MS).toISOString()
+}
+
+/**
+ * Resposta do Google à consulta de status da sessão resumível (PUT sem corpo, com o cabeçalho Content-Range "bytes ASTERISCO/tamanho").
+ *   200/201 → { tipo: 'completo' }   308 → { tipo: 'incompleto', received }
+ *   404/410 → { tipo: 'encerrado' } (sessão vencida ou inexistente)   outro → { tipo: 'indisponivel' }
+ */
+export function interpretarConsultaDoUpload(status, cabecalhoRange) {
+  if (status === 200 || status === 201) return { tipo: 'completo' }
+  if (status === 308) {
+    const m = /^bytes=0-(\d+)$/.exec(String(cabecalhoRange ?? '').trim())
+    return { tipo: 'incompleto', received: m ? Number(m[1]) + 1 : 0 }
+  }
+  if (status === 404 || status === 410) return { tipo: 'encerrado' }
+  return { tipo: 'indisponivel' }
+}
+
+/** Estado devolvido pelo complete: arquivo incompleto no Drive, completo mas sem registro ainda, ou registrado. */
+export const estadoDoComplete = ({ completo, versao }) =>
+  !completo ? STATUS_DO_UPLOAD.INCOMPLETO : versao ? STATUS_DO_UPLOAD.REGISTRADA : STATUS_DO_UPLOAD.PROCESSANDO
+
+// ── V2: nome e grupo da próxima versão (espelham o gatilho autolink_video_to_task) ───────────────
+
+// public.unaccent_safe: translate() só destes caracteres. Sem normalização Unicode, de propósito (o banco não faz).
+const COM_ACENTO = 'áàâãäéèêëíìîïóòôõöúùûüçÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇ'
+const SEM_ACENTO = 'aaaaaeeeeiiiiooooouuuucAAAAAEEEEIIIIOOOOOUUUUC'
+const TABELA_SEM_ACENTO = new Map(Array.from(COM_ACENTO).map((c, i) => [c, SEM_ACENTO[i]]))
+
+/** public.norm_label: sem acento (lista do banco), minúsculas, só [a-z0-9]. */
+export function normLabel(texto) {
+  return Array.from(String(texto ?? ''))
+    .map(c => TABELA_SEM_ACENTO.get(c) ?? c)
+    .join('')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+}
+
+/** Nome sem extensão e sem sufixo de versão (_v01, -v2, " v03"…): as duas regexp_replace do gatilho. */
+export const nomeBaseDaVersao = (nome) =>
+  String(nome ?? '').replace(/\.[^.]+$/, '').replace(/[ _-]*v[0-9]+$/i, '')
+
+/**
+ * Próximo nome: "<base>_v<NN>.<ext>", NN = versaoMax + 1 com 2 dígitos (3 a partir de 100). A extensão é a do arquivo
+ * ENVIADO (padrão: a do nome atual, ou mp4). Se o nome já existir (sem diferença de maiúscula), avança o número.
+ * "Filme.mp4" (v1, sem sufixo) → "Filme_v02.mp4"; "Filme_v03.mp4" com versaoMax 3 → "Filme_v04.mp4".
+ * null quando o nome-base fica vazio (ex.: "v02.mp4"): o gatilho não agruparia, então não dá para montar o nome.
+ */
+export function proximoNomeDeVersao(nomeAtual, versaoMax, nomesExistentes = [], extensao) {
+  // 180 caracteres de base deixam espaço para "_vNNN.ext" dentro dos 200 do nomeSeguroDoArquivo (sem cortar o sufixo).
+  const base = nomeBaseDaVersao(nomeAtual).trim().slice(0, 180).trim()
+  if (!normLabel(base)) return null
+  const ext = String(extensao ?? '').replace(/^\./, '').toLowerCase() || extensaoDoArquivo(nomeAtual) || 'mp4'
+  const usados = new Set((nomesExistentes ?? []).map(n => String(n ?? '').toLowerCase()))
+  let n = Math.max(0, Math.floor(Number(versaoMax) || 0)) + 1
+  for (let tentativas = 0; tentativas < 10000; tentativas++, n++) {
+    const nome = nomeSeguroDoArquivo(`${base}_v${String(n).padStart(2, '0')}.${ext}`)
+    if (!usados.has(nome.toLowerCase())) return nome
+  }
+  return null
+}
+
+/**
+ * Qual grupo e qual número o gatilho vai dar ao arquivo novo, e que nome ele deve ter.
+ * O gatilho (BEFORE INSERT em video_versions) agrupa pelo NOME-BASE normalizado, no projeto todo: pega o vídeo de maior
+ * `versao` com o mesmo nome-base e usa o grupo dele (COALESCE(group_id, id)); a versão nova é max(versao do grupo) + 1.
+ * Em empate de `versao` entre grupos diferentes o banco escolhe um qualquer; aqui preferimos o grupo da versão de origem.
+ *   versoesDoProjeto: [{ id, group_id, versao, file_name }] de TODAS as versões do projeto
+ *   nomesPendentes:   nomes de envios abertos do plugin que ainda não viraram versão (evita dois nomes iguais)
+ * → { ok: true, file_name_final, group_id, versao_max } | { ok: false, error: 'nome_base_invalido' }
+ */
+export function planejarProximaVersao({ nomeAtual, versaoAtualId, versoesDoProjeto, nomesPendentes = [], extensao }) {
+  const chave = normLabel(nomeBaseDaVersao(nomeAtual))
+  if (!chave) return { ok: false, error: 'nome_base_invalido' }
+
+  const lista = versoesDoProjeto ?? []
+  const grupoDe = (v) => v.group_id ?? v.id
+  const doMesmoNome = lista.filter(v => normLabel(nomeBaseDaVersao(v.file_name)) === chave)
+
+  let grupo = null
+  if (doMesmoNome.length) {
+    const maior = Math.max(...doMesmoNome.map(v => Number(v.versao) || 0))
+    const empatadas = doMesmoNome.filter(v => (Number(v.versao) || 0) === maior)
+    const origem = lista.find(v => v.id === versaoAtualId)
+    const escolhida = (origem && empatadas.find(v => grupoDe(v) === grupoDe(origem))) ?? empatadas[0]
+    grupo = grupoDe(escolhida)
+  }
+
+  const doGrupo = grupo ? lista.filter(v => grupoDe(v) === grupo) : []
+  const versaoMax = doGrupo.reduce((m, v) => Math.max(m, Number(v.versao) || 0), 0)
+  const nomes = [...doMesmoNome, ...doGrupo].map(v => v.file_name).concat(nomesPendentes ?? [])
+
+  const file_name_final = proximoNomeDeVersao(nomeAtual, versaoMax, nomes, extensao)
+  if (!file_name_final) return { ok: false, error: 'nome_base_invalido' }
+  return { ok: true, file_name_final, group_id: grupo, versao_max: versaoMax }
 }
 
 /** Tradução do retorno de plugin_auth_autorizar em status HTTP. */
@@ -368,4 +597,16 @@ export const MENSAGENS_DE_ERRO = {
   codigo_ja_autorizado: 'Este código já foi autorizado por outra conta.',
   muitas_tentativas: 'Muitas tentativas. Aguarde alguns minutos.',
   erro_interno: 'Não foi possível concluir agora. Tente de novo.',
+  // V2 (respostas e envio de nova versão)
+  sem_permissao_responder: 'Você não tem permissão para responder a este comentário.',
+  sem_permissao_enviar: 'Você não tem permissão para enviar uma nova versão deste vídeo.',
+  arquivo_nao_e_video: 'Envie um arquivo de vídeo MP4 ou MOV.',
+  tamanho_invalido: 'Não foi possível ler o tamanho do arquivo.',
+  arquivo_grande_demais: 'O arquivo passa do limite de 10 GB.',
+  nome_base_invalido: 'Não foi possível montar o nome da nova versão a partir do nome do vídeo atual.',
+  upload_invalido: 'Envio não encontrado ou já encerrado. Comece o envio de novo.',
+  drive_indisponivel: 'O Google Drive não respondeu agora. Tente de novo em instantes.',
+  sem_pasta_revisao: 'Este projeto ainda não tem pasta de revisão no Drive.',
+  pasta_revisao_na_lixeira: 'A pasta de revisão deste projeto está na lixeira do Drive. Avise a equipe.',
+  pasta_revisao_indeterminada: 'Não foi possível confirmar a pasta de revisão no Drive agora. Tente de novo em instantes.',
 }

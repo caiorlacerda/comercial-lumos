@@ -52,6 +52,21 @@ WINDOWS
 5. Abra uma timeline e vá em Workspace > Workflow Integrations > Lulu Revisão.
 
 
+NOVIDADES DA VERSÃO {{VERSAO}}
+------------------------------
+- Responder comentários: cada comentário mostra as respostas e tem o botão "Responder".
+  A resposta aparece também nas telas de revisão do Lulu.
+- Exportar desenhos em PNG: o botão "Exportar PNG" (em cada comentário com desenho) e
+  "Exportar desenhos PNG" (todos da versão) salvam imagens transparentes numa pasta que você
+  escolhe, para usar como camada de referência na timeline.
+- Reconciliar marcadores: ao trocar da v1 para a v2 do mesmo vídeo, o painel avisa e mostra
+  quantos marcadores da Lulu foram resolvidos, mantidos, novos ou obsoletos. Você confirma
+  antes de qualquer mudança, e os marcadores que você criou nunca são mexidos.
+- Enviar nova versão: manda um MP4 ou MOV para o Drive da Lulu como a próxima versão do vídeo,
+  com uma nota opcional, direto do painel.
+
+Guia completo, com passo a passo e solução de problemas: https://app.produtoralumos.com.br/plugin
+
 COMO USAR
 ---------
 Na primeira tela, marque "Modo demonstração (offline)" e entre como Equipe
@@ -68,7 +83,7 @@ deslocamento se o playhead não cair no quadro certo e clique em
 
 COMO OS MARCADORES FICAM NA TIMELINE
 ------------------------------------
-- Um marcador por comentário, com a cor do estado: verde = resolvido, vermelho = desenho,
+- Um marcador por comentário (comentários no mesmo quadro ficam juntos em um só marcador, veja abaixo), com a cor do estado: verde = resolvido, vermelho = desenho,
   amarelo = cliente, ciano = freela, azul = equipe.
 - O Resolve aceita um marcador por quadro. Dois ou mais comentários no MESMO quadro aparecem
   juntos em um só marcador: o nome mostra "[N comentários]" e a nota traz todos os textos,

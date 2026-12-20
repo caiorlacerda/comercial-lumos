@@ -23,7 +23,7 @@ globalThis.sessionStorage = {
 };
 beforeEach(() => memoria.clear());
 
-const SHA256_DO_PACOTE = '882bdf22719e808fc097a80057809f8b3a24e98584b2c46d6aff5d93cbac201d';
+const SHA256_DO_PACOTE = 'a13bb7ab1dc8631be590c6886445a603051b71fa3852074a2b705595a203aa9a';
 
 test('o pacote publicado existe e tem o sha256 esperado', () => {
   const caminho = `public/downloads/Lulu-Premiere-CEP-v${PLUGIN_VERSAO}.zip`;

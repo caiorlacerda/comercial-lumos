@@ -67,9 +67,9 @@ test('as constantes do Resolve apontam para o zip que está em public/downloads'
 });
 
 test('as constantes do Premiere continuam as mesmas', () => {
-  assert.equal(PLUGIN_ARQUIVO, 'Lulu-Premiere-CEP-v0.1.0.zip');
-  assert.equal(PLUGIN_CAMINHO_DO_DOWNLOAD, '/downloads/Lulu-Premiere-CEP-v0.1.0.zip');
-  assert.equal(PLUGIN_TAMANHO, '139 KB');
+  assert.equal(PLUGIN_ARQUIVO, 'Lulu-Premiere-CEP-v0.2.0.zip');
+  assert.equal(PLUGIN_CAMINHO_DO_DOWNLOAD, '/downloads/Lulu-Premiere-CEP-v0.2.0.zip');
+  assert.equal(PLUGIN_TAMANHO, '158 KB');
   assert.equal(PLUGIN_COMPATIBILIDADE, 'Adobe Premiere Pro 24, 25 e 26+ · macOS e Windows');
 });
 

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { LuluApiError, LuluClient } from "../api/client";
-import type { Comment, CommentsResponse, ProjectSummary, UserKind, VersionSummary, VideoSummary } from "../api/types";
+import type { Comment, CommentsResponse, ProjectSummary, Reply, UploadedVersion, UserKind, VersionSummary, VideoSummary } from "../api/types";
+import type { ExportFolder } from "../bridge/types";
+import { commentsWithDrawing, exportCommentsAsPng, formatExportSummary } from "../export/run";
 import type { NleBridge } from "../bridge/types";
 import { demoProjects, getDemoComments } from "../demo";
 import { filterProjects, suggestVersion } from "../match";
@@ -32,6 +34,8 @@ import { LoginScreen, type PairingView } from "./LoginScreen";
 import { Logo } from "./Logo";
 import { ProjectPicker } from "./ProjectPicker";
 import { hostText, type HostName } from "./hostText";
+import { ReconcilePanel } from "./ReconcilePanel";
+import { UploadPanel } from "./UploadPanel";
 
 export interface LuluAppProps {
   bridge: NleBridge;
@@ -120,6 +124,13 @@ export function LuluApp({ bridge, openExternal, simulated = false, hostName = "p
   const [syncing, setSyncing] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [exportFolder, setExportFolder] = useState<ExportFolder | null>(null);
+  const [exportingId, setExportingId] = useState<string | null>(null);
+  const [exportFeedback, setExportFeedback] = useState<string | null>(null);
+  const [reconcileToken, setReconcileToken] = useState(0);
+  const [reconcileHint, setReconcileHint] = useState<string | null>(null);
+  const [projectsRefresh, setProjectsRefresh] = useState(0);
+  const [pendingSelectId, setPendingSelectId] = useState<string | null>(null);
   const sequence = useActiveSequence(bridge);
 
   const client = useMemo(
@@ -205,10 +216,25 @@ export function LuluApp({ bridge, openExternal, simulated = false, hostName = "p
     return () => {
       cancelled = true;
     };
-  }, [session, debouncedQuery, client, store]);
+  }, [session, debouncedQuery, client, store, projectsRefresh]);
 
   useEffect(() => {
-    if (!selection || projectsLoading) return;
+    if (!pendingSelectId || projectsLoading) return;
+    for (const project of projects) {
+      for (const video of project.videos) {
+        if (video.versoes.some((version) => version.id === pendingSelectId)) {
+          setSelection({ projectId: project.id, videoId: video.id, versionId: pendingSelectId });
+          setPendingSelectId(null);
+          setReconcileHint(`Nova versão selecionada.`);
+          setReconcileToken((value) => value + 1);
+          return;
+        }
+      }
+    }
+  }, [pendingSelectId, projects, projectsLoading]);
+
+  useEffect(() => {
+    if (!selection || projectsLoading || pendingSelectId) return;
     if (!findSelection(projects, selection)) setSelection(null);
   }, [projects, selection, projectsLoading]);
 
@@ -376,6 +402,73 @@ export function LuluApp({ bridge, openExternal, simulated = false, hostName = "p
     }
   }
 
+  async function onReply(comment: Comment, body: string): Promise<void> {
+    if (!bundle || !session) return;
+    let reply: Reply;
+    if (session.mode === "demo") {
+      reply = {
+        id: `demo-reply-${Date.now()}`,
+        author_name: session.role === "freela" ? "Helena Dias" : "Ana Lumos",
+        author_tipo: session.role,
+        is_team: true,
+        body,
+        created_at: new Date().toISOString(),
+      };
+    } else {
+      try {
+        reply = (await client.replyToComment(comment.id, body)).reply;
+      } catch (error) {
+        if (isUnauthorized(error)) {
+          clearSession(store);
+          setSession(null);
+        }
+        throw error;
+      }
+    }
+    setBundle((current) =>
+      current
+        ? {
+            ...current,
+            comments: current.comments.map((item) =>
+              item.id === comment.id && !item.replies.some((existing) => existing.id === reply.id)
+                ? { ...item, replies: [...item.replies, reply] }
+                : item,
+            ),
+          }
+        : current,
+    );
+  }
+
+  async function ensureExportFolder(): Promise<ExportFolder | null> {
+    const exporter = bridge.pngExporter;
+    if (!exporter) return null;
+    if (exportFolder) return exportFolder;
+    const chosen = await exporter.chooseFolder();
+    if (chosen) setExportFolder(chosen);
+    return chosen;
+  }
+
+  async function runExport(list: Comment[], single: Comment | null) {
+    const exporter = bridge.pngExporter;
+    if (!exporter || !bundle) return;
+    setActionError(null);
+    setExportFeedback(null);
+    setExportingId(single ? single.id : "__lote__");
+    try {
+      const folder = await ensureExportFolder();
+      if (!folder) return;
+      const result = await exportCommentsAsPng(exporter, folder, list, bundle.version.fps || selected?.version.fps || 25);
+      const failure = result.failed[0];
+      setExportFeedback(
+        `${formatExportSummary(result)} em “${folder.name}”.${failure ? ` Erro: ${failure.message}` : ""}`,
+      );
+    } catch (error) {
+      setActionError(errorText(error));
+    } finally {
+      setExportingId(null);
+    }
+  }
+
   async function startLogin() {
     setAuthBusy(true);
     setAuthError(null);
@@ -516,6 +609,18 @@ export function LuluApp({ bridge, openExternal, simulated = false, hostName = "p
           host={hostName}
           suggestion={visibleSuggestion}
           onSelectVersion={(projectId, videoId, versionId) => {
+            if (selection && selection.videoId === videoId && selection.versionId !== versionId && selected) {
+              const label = projects
+                .find((project) => project.id === projectId)
+                ?.videos.find((video) => video.id === videoId)
+                ?.versoes.find((version) => version.id === versionId);
+              setReconcileHint(
+                `Você trocou para a v${label?.numero ?? "?"} deste vídeo. Reconcilie os marcadores para tirar os da v${selected.version.numero} e trazer os novos.`,
+              );
+              setReconcileToken((value) => value + 1);
+            } else {
+              setReconcileHint(null);
+            }
             setSelection({ projectId, videoId, versionId });
             setPickerOpen(false);
             setExpandedId(null);
@@ -528,6 +633,8 @@ export function LuluApp({ bridge, openExternal, simulated = false, hostName = "p
             {commentsError}
           </p>
         ) : null}
+        {reconcileHint ? <p className="lulu-hint" role="status">{reconcileHint}</p> : null}
+        {exportFeedback ? <p className="lulu-note" role="status">{exportFeedback}</p> : null}
         {commentsLoading ? <p className="lulu-empty">Carregando comentários…</p> : null}
         {!commentsLoading && bundle ? (
           <CommentList
@@ -542,7 +649,58 @@ export function LuluApp({ bridge, openExternal, simulated = false, hostName = "p
             onSeek={(comment) => void onSeek(comment)}
             onToggleResolved={(comment) => void onToggleResolved(comment)}
             onToggleDrawing={(commentId) => setExpandedId((current) => (current === commentId ? null : commentId))}
+            canReply
+            onReply={onReply}
+            onExportPng={bridge.pngExporter ? (comment) => void runExport([comment], comment) : undefined}
+            exportingId={exportingId}
           />
+        ) : null}
+        {!commentsLoading && bundle && selected ? (
+          <details className="lulu-card lulu-tools" open={Boolean(reconcileHint)}>
+            <summary>Ferramentas da versão</summary>
+            <ReconcilePanel
+              bridge={bridge}
+              comments={commentsForMarkerSync(bundle.comments, bundle.permissions)}
+              offsetMs={calibration.offsetMs}
+              autoCheckToken={reconcileToken}
+              versionLabel={`v${selected.version.numero}`}
+              disabled={!sequence}
+              onApplied={() => setReconcileHint(null)}
+            />
+            {bridge.pngExporter ? (
+              <section className="lulu-tool" aria-label="Exportar desenhos">
+                <h3>Exportar desenhos PNG</h3>
+                <p>
+                  Salva cada desenho da revisão como PNG transparente (1920×1080) para usar como camada de referência na timeline.
+                  {exportFolder ? ` Pasta: ${exportFolder.name}.` : ""}
+                </p>
+                <div className="lulu-actions">
+                  <button
+                    type="button"
+                    className="lulu-ghost"
+                    disabled={exportingId !== null || commentsWithDrawing(bundle.comments).length === 0}
+                    onClick={() => void runExport(commentsWithDrawing(bundle.comments), null)}
+                  >
+                    {exportingId === "__lote__" ? "Exportando…" : `Exportar desenhos PNG (${commentsWithDrawing(bundle.comments).length})`}
+                  </button>
+                  {exportFolder ? (
+                    <button type="button" className="lulu-ghost" disabled={exportingId !== null} onClick={() => setExportFolder(null)}>
+                      Trocar pasta
+                    </button>
+                  ) : null}
+                </div>
+              </section>
+            ) : null}
+            <UploadPanel
+              client={client}
+              demo={session.mode === "demo"}
+              versionId={selected.version.id}
+              currentFileName={bundle.version.file_name || selected.version.file_name}
+              currentVersionNumber={Math.max(...selected.video.versoes.map((version) => version.numero))}
+              onRefreshProjects={() => setProjectsRefresh((value) => value + 1)}
+              onRegistered={(version: UploadedVersion) => setPendingSelectId(version.id)}
+            />
+          </details>
         ) : null}
         {!commentsLoading && !bundle && !commentsError ? (
           <p className="lulu-empty">Escolha a versão do vídeo para carregar os comentários.</p>

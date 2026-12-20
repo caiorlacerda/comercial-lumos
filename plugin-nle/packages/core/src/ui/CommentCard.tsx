@@ -2,6 +2,7 @@ import type { Comment } from "../api/types";
 import { hasDrawableAnnotations } from "../annotations";
 import { markerStyleForComment } from "../markers";
 import { DrawingOverlay } from "./DrawingOverlay";
+import { ReplyThread } from "./ReplyThread";
 
 interface CommentCardProps {
   comment: Comment;
@@ -13,6 +14,11 @@ interface CommentCardProps {
   onSeek: (comment: Comment) => void;
   onToggleResolved: (comment: Comment) => void;
   onToggleDrawing: (commentId: string) => void;
+  canReply?: boolean;
+  onReply?: (comment: Comment, body: string) => Promise<void>;
+  /** Presente quando o editor consegue salvar PNG. */
+  onExportPng?: (comment: Comment) => void;
+  exporting?: boolean;
 }
 
 export function CommentCard(props: CommentCardProps) {
@@ -50,7 +56,22 @@ export function CommentCard(props: CommentCardProps) {
               {open ? "Ocultar desenho" : "Ver desenho"}
             </button>
           ) : null}
+          {props.onExportPng && hasDrawableAnnotations(props.comment.annotations) ? (
+            <button
+              type="button"
+              className="lulu-ghost"
+              disabled={props.exporting}
+              onClick={() => props.onExportPng?.(props.comment)}
+            >
+              {props.exporting ? "Exportando…" : "Exportar PNG"}
+            </button>
+          ) : null}
         </div>
+        <ReplyThread
+          replies={props.comment.replies}
+          canReply={Boolean(props.canReply && props.onReply)}
+          onReply={(body) => (props.onReply ? props.onReply(props.comment, body) : Promise.resolve())}
+        />
         {open ? (
           <DrawingOverlay
             thumbnailBaseUrl={props.thumbnailBaseUrl}

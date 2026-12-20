@@ -9,6 +9,22 @@ Caminho: Janela > Extensões > Lulu Revisão
 A extensão instalada fica na pasta com.produtoralumos.lulu.cep.
 
 
+NOVIDADES DA VERSÃO {{VERSAO}}
+------------------------------
+- Responder comentários: cada comentário mostra as respostas e tem o botão "Responder".
+  A resposta aparece também nas telas de revisão do Lulu.
+- Exportar desenhos em PNG: o botão "Exportar PNG" (em cada comentário com desenho) e
+  "Exportar desenhos PNG" (todos da versão) salvam imagens transparentes numa pasta que você
+  escolhe, para usar como camada de referência na timeline.
+- Reconciliar marcadores: ao trocar da v1 para a v2 do mesmo vídeo, o painel avisa e mostra
+  quantos marcadores da Lulu foram resolvidos, mantidos, novos ou obsoletos. Você confirma
+  antes de qualquer mudança, e os marcadores que você criou nunca são mexidos.
+- Enviar nova versão: manda um MP4 ou MOV para o Drive da Lulu como a próxima versão do vídeo,
+  com uma nota opcional, direto do painel.
+
+Guia completo, com passo a passo e solução de problemas: https://app.produtoralumos.com.br/plugin
+
+
 MACOS
 -----
 1. Descompacte Lulu-Premiere-CEP-v{{VERSAO}}.zip.

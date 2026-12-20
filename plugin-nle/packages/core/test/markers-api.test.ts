@@ -28,6 +28,7 @@ function comment(partial: Partial<Comment> & Pick<Comment, "id" | "author_tipo">
     resolved: false,
     created_at: "2026-12-18T12:00:00.000Z",
     annotations: [],
+    replies: [],
     ...partial,
   };
 }

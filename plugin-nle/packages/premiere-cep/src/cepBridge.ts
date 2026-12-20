@@ -5,9 +5,11 @@ import {
   type Comment,
   type MarkerSyncResult,
   type NleBridge,
+  type PngExporter,
   type SequenceInfo,
   type TimecodeMode,
 } from "@lulu/core";
+import { createPngExporter } from "./exportFiles";
 
 interface HostEnvelope {
   ok: boolean;
@@ -22,6 +24,9 @@ interface HostEnvelope {
   timebaseTicks?: string;
   playheadTicks?: string;
   videoDisplayFormat?: number;
+  ids?: string[];
+  removed?: number;
+  failed?: number;
 }
 
 function evalHost(cs: CSInterfaceHost, script: string): Promise<string> {
@@ -81,8 +86,12 @@ export class PremiereBridge implements NleBridge {
   private signature = "";
   private latest: SequenceInfo | null = null;
   private emitted = false;
+  readonly pngExporter: PngExporter;
 
-  constructor(cs?: CSInterfaceHost) {
+  /** `exporter` só existe para teste; no painel vale `window.cep.fs` (ou download, no navegador). */
+  constructor(cs?: CSInterfaceHost, exporter?: PngExporter) {
+    const cep = typeof window !== "undefined" ? window.cep : undefined;
+    this.pngExporter = exporter ?? createPngExporter(cep?.fs, cep?.encoding?.Base64);
     if (cs) {
       this.cs = cs;
       return;
@@ -147,6 +156,24 @@ export class PremiereBridge implements NleBridge {
     const result = await this.invoke(`updateSingleMarker(${hostArgument({ marker })})`);
     if (!result.ok) throw new Error(translate(result.error));
     return counts(result, payload.clamped);
+  }
+
+  async listLuluMarkerIds(): Promise<string[]> {
+    const result = await this.invoke("luluListMarkerIds()");
+    if (!result.ok) throw new Error(translate(result.error));
+    if (!Array.isArray(result.ids)) throw new Error("Resposta inválida do Premiere.");
+    return result.ids.filter((id): id is string => typeof id === "string" && id.length > 0);
+  }
+
+  async removeLuluMarkers(ids: string[]): Promise<number> {
+    const clean = ids.filter((id) => typeof id === "string" && id.length > 0);
+    if (clean.length === 0) return 0;
+    const result = await this.invoke(`luluRemoveMarkers(${hostArgument({ ids: clean })})`);
+    if (!result.ok) throw new Error(translate(result.error));
+    if ((result.failed ?? 0) > 0) {
+      throw new Error(`O Premiere não conseguiu remover ${result.failed} marcador(es) da Lulu.`);
+    }
+    return result.removed ?? 0;
   }
 
   onSequenceChange(listener: (sequence: SequenceInfo | null) => void): () => void {

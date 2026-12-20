@@ -446,3 +446,43 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Respostas, ferramentas (reconciliar, PNG, nova versão) */
+.lulu-replies { margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--line); }
+.lulu-reply-list { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 8px; }
+.lulu-reply-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; margin: 0; font-size: 12px; }
+.lulu-reply-tag { color: var(--gold-2); font-size: 11px; }
+.lulu-reply-time { color: var(--faint); font-size: 11px; }
+.lulu-reply-body { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lulu-reply-open { font-size: 12px; min-height: 28px; padding: 3px 8px; }
+.lulu-reply-form { display: grid; gap: 8px; }
+.lulu-reply-input {
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  background: #100e0c;
+  color: var(--text);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+}
+.lulu-tools { margin: 0 12px 10px; padding: 10px; }
+.lulu-tools summary { cursor: pointer; font-weight: 650; }
+.lulu-tool { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.lulu-tool h3 { margin: 0 0 4px; font-size: 13px; }
+.lulu-tool p { margin: 4px 0; color: var(--muted); }
+.lulu-summary { color: var(--text); font-variant-numeric: tabular-nums; }
+.lulu-progress { width: 100%; height: 8px; border-radius: 999px; background: var(--bg-3); overflow: hidden; margin: 8px 0; }
+.lulu-progress > span { display: block; height: 100%; background: var(--gold); transition: width 0.2s linear; }
+.lulu-hint { margin: 0 12px 10px; padding: 8px 10px; border-radius: 8px; background: rgba(110, 176, 255, 0.12); color: var(--text); }
+.lulu-field textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: #100e0c;
+  color: var(--text);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+  outline: none;
+}

@@ -8,6 +8,9 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
 import UserAvatar from '@/components/common/UserAvatar';
 import MenuDoComentario from '@/components/producao/MenuDoComentario';
+import RespostasDoComentario from '@/components/producao/RespostasDoComentario';
+import { mesclarResposta, removerResposta, type RespostaDoComentario } from '@/lib/respostasDeComentario';
+import { apagarRespostaDaEquipe, carregarRespostasDaEquipe, responderComoEquipe } from '@/lib/respostasDeComentarioApi';
 import { caminhoComoCliente } from '@/lib/linkDeRevisao';
 import { COLORS, SPEEDS, STREAM_BASE, timecode, estimarFps, drawShape, type Shape, type Point } from '@/lib/reviewCanvas';
 import { STATUS_UI, type ReviewStatus } from '@/lib/reviewStatus';
@@ -279,6 +282,21 @@ export default function InternalReviewModal({ versionId, token, fileName, versao
   }, [versaoAtiva]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Respostas (thread) dos comentários. Consulta SEPARADA da dos comentários: se a tabela ainda não existe
+  // (migration não aplicada) ou falhar, a revisão segue como sempre, sem respostas e sem o "Responder".
+  const [respostas, setRespostas] = useState<Record<string, RespostaDoComentario[]>>({});
+  const [respostasDisponiveis, setRespostasDisponiveis] = useState(true);
+  useEffect(() => {
+    let vivo = true;
+    if (!comments.length) { setRespostas({}); return; }
+    carregarRespostasDaEquipe(comments.map(c => c.id)).then(r => {
+      if (!vivo) return;
+      setRespostas(r.porComentario);
+      setRespostasDisponiveis(r.disponivel);
+    });
+    return () => { vivo = false; };
+  }, [comments]);
 
   useEffect(() => {
     let vivo = true;
@@ -567,6 +585,23 @@ export default function InternalReviewModal({ versionId, token, fileName, versao
     if (error) { toast.error('Não foi possível editar o comentário.'); return; }
     cancelEdit(); await load();
   };
+
+  /** Responde pelo painel e atualiza só a thread local. Lança se falhar (o campo mostra o erro e guarda o texto). */
+  const responderComentario = async (c: TeamComment, texto: string) => {
+    const nova = await responderComoEquipe({ commentId: c.id, authorName, authorUserId: profile?.id ?? null, texto });
+    setRespostas(m => ({ ...m, [c.id]: mesclarResposta(m[c.id] ?? [], nova) }));
+  };
+  const apagarResposta = async (c: TeamComment, r: RespostaDoComentario) => {
+    if (!await confirm({ title: 'Apagar resposta', message: 'Não dá para desfazer.', confirmLabel: 'Apagar', danger: true })) return;
+    try {
+      if (!await apagarRespostaDaEquipe(r.id)) { toast.error('Não foi possível apagar a resposta.'); return; }
+      setRespostas(m => ({ ...m, [c.id]: removerResposta(m[c.id] ?? [], r.id) }));
+    } catch {
+      toast.error('Não foi possível apagar a resposta.');
+    }
+  };
+  // Só a equipe interna apaga, e só a própria resposta (a RLS do banco também só deixa ao autor).
+  const minhaResposta = (r: RespostaDoComentario) => !!profile?.id && r.author_tipo === 'equipe' && r.author_user_id === profile.id;
 
   const removeComment = async (c: TeamComment) => {
     setMenuFor(null);
@@ -1155,6 +1190,14 @@ export default function InternalReviewModal({ versionId, token, fileName, versao
                           )}
                           {c.edited_at && <span className="text-[9px] text-lumos-text-secondary/50 italic">editado</span>}
                         </div>
+                        <RespostasDoComentario
+                          tamanho="compacto"
+                          respostas={respostas[c.id] ?? []}
+                          podeResponder={respostasDisponiveis && !vendoAntiga}
+                          onResponder={texto => responderComentario(c, texto)}
+                          podeApagar={minhaResposta}
+                          onApagar={r => apagarResposta(c, r)}
+                        />
                       </>
                     )}
                   </div>

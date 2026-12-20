@@ -11,7 +11,14 @@ export type {
   LuluUser,
   ProjectSummary,
   ProjectsResponse,
+  Reply,
+  ReplyResponse,
   ResolveResponse,
+  UploadCompleteResponse,
+  UploadInitRequest,
+  UploadInitResponse,
+  UploadStatus,
+  UploadedVersion,
   UserKind,
   VersionDetail,
   VersionSummary,
@@ -23,7 +30,46 @@ export { assertHttpUrl, formatPairingCode } from "./api/pairing";
 export { buildThumbnailUrl } from "./api/thumbnail";
 export { hasDrawableAnnotations, layoutAnnotations, safeAnnotationColor } from "./annotations";
 export type { SvgShape } from "./annotations";
-export type { MarkerSyncResult, NleBridge } from "./bridge/types";
+export type { ExportFolder, MarkerSyncResult, NleBridge, PngExporter } from "./bridge/types";
+export {
+  EXPORT_DEFAULT_HEIGHT,
+  EXPORT_DEFAULT_WIDTH,
+  REVIEW_COLORS,
+  base64ToBytes,
+  clampExportSize,
+  colorForExport,
+  drawAnnotations,
+  renderAnnotationsToPng,
+} from "./export/pngRenderer";
+export type { Canvas2DLike, RenderResult, RenderWarning, RenderedPng } from "./export/pngRenderer";
+export { exportFileName, exportTimecode, slugify, uniqueFileNames } from "./export/filename";
+export {
+  applyReconcile,
+  formatReconcileSummary,
+  parseCustomDataIds,
+  planReconcile,
+  reconcileHasChanges,
+} from "./reconcile/plan";
+export type { ReconcileApplyResult, ReconcilePlan, ReconcileStatus, ReconcileSummary } from "./reconcile/plan";
+export {
+  UPLOAD_CHUNK_BYTES,
+  UploadError,
+  assertGoogleUploadUrl,
+  contentRangeHeader,
+  fetchPutChunk,
+  receivedFromRange,
+  uploadFile,
+} from "./upload/engine";
+export type { PutChunk, PutResult, UploadOptions, UploadOutcome, UploadPhase, UploadProgress } from "./upload/engine";
+export {
+  UPLOAD_EXTENSIONS,
+  UPLOAD_MAX_BYTES,
+  checkUploadFile,
+  mimeForUpload,
+  nextVersionFileName,
+  splitFileName,
+  versionBaseName,
+} from "./upload/versionName";
 export { demoProjects, getDemoComments } from "./demo";
 export { filterProjects, normalizeMatchKey, similarity, suggestVersion } from "./match";
 export type { VersionSuggestion } from "./match";

@@ -18,7 +18,7 @@ type Editor = 'premiere' | 'davinci';
 const editorDaUrl = (valor: string | null): Editor => (valor === 'davinci' ? 'davinci' : 'premiere');
 
 const ESTILO_BOTAO_DOWNLOAD =
-  'inline-flex h-12 flex-shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lumos border border-lumos-yellow bg-lumos-yellow px-6 text-sm font-semibold text-[#161616] transition-colors duration-150 hover:brightness-95 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lumos-yellow';
+  'inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lumos py-2 text-center border border-lumos-yellow bg-lumos-yellow px-4 text-sm font-semibold text-[#161616] transition-colors duration-150 hover:brightness-95 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lumos-yellow';
 
 /** Sistema do navegador, só para abrir a aba certa (quem estiver no celular cai em macOS). */
 function sistemaDoNavegador(): Sistema {
@@ -246,11 +246,78 @@ function ProblemasResolve() {
   );
 }
 
+/** Seções da wiki, na ordem do índice. O id é a âncora (#instalar). */
+const SECOES = [
+  { id: 'visao-geral', titulo: '1. Visão geral e downloads' },
+  { id: 'instalar', titulo: '2. Instalar passo a passo' },
+  { id: 'conectar', titulo: '3. Conectar sua conta' },
+  { id: 'usar', titulo: '4. Guia de uso' },
+  { id: 'problemas', titulo: '5. Problemas e perguntas frequentes' },
+  { id: 'sem-plugin', titulo: '6. Alternativa sem plugin' },
+] as const;
+
+/** Cartão de download: o link é um <a download> (arquivo em public/downloads), nunca uma rota do app. */
+function CartaoPremiere() {
+  return (
+    <Panel className="border-lumos-yellow/40">
+      <div className="flex flex-col gap-4">
+        <div className="min-w-0 space-y-1">
+          <p className="text-base font-semibold text-lumos-text-primary">Plugin para Adobe Premiere Pro</p>
+          <p className="text-sm text-lumos-text-secondary">Versão v{PLUGIN_VERSAO} · {PLUGIN_TAMANHO}</p>
+          <p className="text-sm text-lumos-text-secondary">{PLUGIN_COMPATIBILIDADE}</p>
+          <p className="text-xs text-lumos-text-secondary">Premiere Pro 24 ou mais novo. Não precisa instalar Node.js nem npm.</p>
+        </div>
+        <a
+          href={PLUGIN_CAMINHO_DO_DOWNLOAD}
+          download={PLUGIN_ARQUIVO}
+          className={ESTILO_BOTAO_DOWNLOAD}
+        >
+          <Download className="h-4 w-4" />
+          Baixar plugin para Premiere Pro
+        </a>
+      </div>
+    </Panel>
+  );
+}
+
+function CartaoResolve() {
+  return (
+    <Panel className="border-lumos-yellow/40">
+      <div className="flex flex-col gap-4">
+        <div className="min-w-0 space-y-1">
+          <p className="text-base font-semibold text-lumos-text-primary">Plugin para DaVinci Resolve Studio</p>
+          <p className="text-sm text-lumos-text-secondary">Versão v{RESOLVE_VERSAO} · {RESOLVE_TAMANHO}</p>
+          <p className="text-sm text-lumos-text-secondary">{RESOLVE_COMPATIBILIDADE}</p>
+          <p className="text-xs text-lumos-text-secondary">Resolve Studio (versão paga) 18 a 20+. Não precisa instalar Node.js nem npm.</p>
+        </div>
+        <a
+          href={RESOLVE_CAMINHO_DO_DOWNLOAD}
+          download={RESOLVE_ARQUIVO}
+          className={ESTILO_BOTAO_DOWNLOAD}
+        >
+          <Download className="h-4 w-4" />
+          Baixar plugin para DaVinci Resolve Studio
+        </a>
+      </div>
+    </Panel>
+  );
+}
+
+const Titulo = ({ id, children }: { id: string; children: React.ReactNode }) => (
+  <h2 id={id} className="scroll-mt-24 text-lg font-bold text-lumos-text-primary">{children}</h2>
+);
+
+const Sub = ({ children }: { children: React.ReactNode }) => (
+  <h3 className="pt-2 text-sm font-semibold text-lumos-text-primary">{children}</h3>
+);
+
 export default function PluginGuia() {
   const [sistema, setSistema] = useState<Sistema>(sistemaDoNavegador);
   const [busca, setBusca] = useSearchParams();
   const editor = editorDaUrl(busca.get('editor'));
   const doResolve = editor === 'davinci';
+  const nomeEditor = doResolve ? 'DaVinci Resolve Studio' : 'Premiere Pro';
+  const nomeTimeline = doResolve ? 'timeline' : 'sequência';
 
   const trocarEditor = (id: string) => {
     const proximo = new URLSearchParams(busca);
@@ -260,152 +327,275 @@ export default function PluginGuia() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6">
+    <div className="mx-auto w-full max-w-5xl space-y-6">
       <PageHeader
         title="Plugin Lulu Revisão"
-        subtitle="Veja os comentários da revisão do Lulu direto na timeline do Premiere Pro ou do DaVinci Resolve Studio."
+        subtitle="Veja e responda os comentários da revisão do Lulu direto na timeline do Premiere Pro ou do DaVinci Resolve Studio."
         icon={<Plug className="h-7 w-7 text-lumos-yellow" />}
       />
 
-      <Tabs
-        items={[{ id: 'premiere', label: 'Premiere Pro' }, { id: 'davinci', label: 'DaVinci Resolve Studio' }]}
-        value={editor}
-        onChange={trocarEditor}
-      />
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[13rem_minmax(0,1fr)]">
+        {/* Índice: lateral no desktop, em linha no celular */}
+        <nav aria-label="Índice do guia" className="lg:sticky lg:top-4 lg:self-start">
+          <ul className="flex gap-2 overflow-x-auto pb-1 no-scrollbar lg:flex-col lg:gap-1 lg:overflow-visible">
+            {SECOES.map(secao => (
+              <li key={secao.id} className="flex-shrink-0">
+                <a
+                  href={`#${secao.id}`}
+                  className="block whitespace-nowrap rounded-lumos border border-lumos-border px-3 py-1.5 text-xs font-medium text-lumos-text-secondary transition-colors hover:bg-lumos-text-secondary/10 hover:text-lumos-text-primary focus-visible:outline-2 focus-visible:outline-lumos-yellow lg:whitespace-normal lg:border-transparent"
+                >
+                  {secao.titulo}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
 
-      {/* Download */}
-      {doResolve ? (
-        <Panel className="border-lumos-yellow/40">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0 space-y-1">
-              <p className="text-base font-semibold text-lumos-text-primary">Plugin para DaVinci Resolve Studio</p>
-              <p className="text-sm text-lumos-text-secondary">Versão v{RESOLVE_VERSAO} · {RESOLVE_TAMANHO}</p>
-              <p className="text-sm text-lumos-text-secondary">{RESOLVE_COMPATIBILIDADE}</p>
-              <p className="text-xs text-lumos-text-secondary">Não precisa instalar Node.js nem npm.</p>
+        <div className="min-w-0 space-y-10">
+          {/* 1 — Visão geral */}
+          <section className="space-y-4" aria-labelledby="visao-geral">
+            <Titulo id="visao-geral">1. Visão geral e downloads</Titulo>
+            <p className="text-sm leading-relaxed text-lumos-text-secondary">
+              O <Nome>Lulu Revisão</Nome> é um painel que roda dentro do editor. Ele mostra os comentários da revisão do Lulu, leva o
+              playhead até cada um, cria marcadores na timeline, deixa você responder e marcar como resolvido, exporta os desenhos em
+              PNG e envia uma nova versão do vídeo. A versão atual é a <Nome>v{PLUGIN_VERSAO}</Nome>.
+            </p>
+            <div className="grid gap-4 md:grid-cols-2">
+              <CartaoPremiere />
+              <CartaoResolve />
             </div>
-            {/* Âncora com download: é um arquivo, não uma rota do app. */}
-            <a
-              href={RESOLVE_CAMINHO_DO_DOWNLOAD}
-              download={RESOLVE_ARQUIVO}
-              className={ESTILO_BOTAO_DOWNLOAD}
-            >
-              <Download className="h-4 w-4" />
-              Baixar plugin para DaVinci Resolve Studio
-            </a>
-          </div>
-        </Panel>
-      ) : (
-        <Panel className="border-lumos-yellow/40">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0 space-y-1">
-              <p className="text-base font-semibold text-lumos-text-primary">Plugin para Adobe Premiere Pro</p>
-              <p className="text-sm text-lumos-text-secondary">Versão v{PLUGIN_VERSAO} · {PLUGIN_TAMANHO}</p>
-              <p className="text-sm text-lumos-text-secondary">{PLUGIN_COMPATIBILIDADE}</p>
-              <p className="text-xs text-lumos-text-secondary">Não precisa instalar Node.js nem npm.</p>
+            <div role="note" className="flex items-start gap-3 rounded-lumos border border-lumos-yellow/50 bg-lumos-yellow/10 px-4 py-3 text-sm leading-relaxed text-lumos-text-primary">
+              <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-lumos-yellow" aria-hidden="true" />
+              <p>
+                <strong className="font-semibold">O plugin funciona só no DaVinci Resolve Studio (versão paga).</strong> A versão gratuita
+                do Resolve não tem o menu Workflow Integrations, que é por onde o plugin abre. Na versão gratuita do Resolve, use o botão{' '}
+                <Nome>Exportar marcadores</Nome> (EDL, CSV ou FCPXML) no player de revisão do Lulu: veja a seção 6.
+              </p>
             </div>
-            {/* Âncora com download: é um arquivo, não uma rota do app. */}
-            <a
-              href={PLUGIN_CAMINHO_DO_DOWNLOAD}
-              download={PLUGIN_ARQUIVO}
-              className={ESTILO_BOTAO_DOWNLOAD}
-            >
-              <Download className="h-4 w-4" />
-              Baixar plugin para Premiere Pro
-            </a>
-          </div>
-        </Panel>
-      )}
+            <Dica>
+              Escolha abaixo o seu editor: as seções 2 a 5 mostram o passo a passo dele. Na seção 2, escolha também o seu sistema (macOS
+              ou Windows).
+            </Dica>
+            <Tabs
+              items={[{ id: 'premiere', label: 'Premiere Pro' }, { id: 'davinci', label: 'DaVinci Resolve Studio' }]}
+              value={editor}
+              onChange={trocarEditor}
+            />
+          </section>
 
-      {doResolve && (
-        <div role="note" className="flex items-start gap-3 rounded-lumos border border-lumos-yellow/50 bg-lumos-yellow/10 px-4 py-3 text-sm leading-relaxed text-lumos-text-primary">
-          <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-lumos-yellow" aria-hidden="true" />
-          <p>
-            <strong className="font-semibold">O plugin funciona só no DaVinci Resolve Studio (versão paga).</strong> Na versão gratuita do
-            Resolve, use o botão <Nome>Exportar marcadores</Nome> (EDL, CSV ou FCPXML) no player de revisão do Lulu.
-          </p>
-        </div>
-      )}
-
-      {/* Instalar */}
-      <Panel title="Como instalar">
-        <Tabs
-          items={[{ id: 'macos', label: 'macOS' }, { id: 'windows', label: 'Windows' }]}
-          value={sistema}
-          onChange={id => setSistema(id as Sistema)}
-          className="mb-5"
-        />
-        {doResolve ? <InstalarResolve sistema={sistema} /> : <InstalarPremiere sistema={sistema} />}
-      </Panel>
-
-      {/* Usar */}
-      <Panel title="Como conectar e usar">
-        <Passos>
-          <Passo>
-            <p>
-              No painel Lulu Revisão, clique em <Nome>Entrar com Lulu</Nome>. O plugin mostra um código <Cod>LULU-XXXX</Cod> e abre o
-              navegador na tela /plugin/conectar do Lulu.
-            </p>
-          </Passo>
-          <Passo>
-            <p>
-              Entre com sua conta do Lulu (equipe interna ou Acesso Freela), confira se o código é o mesmo e clique em{' '}
-              <Nome>Autorizar plugin no Premiere / DaVinci</Nome>. Depois volte para o editor.
-            </p>
-          </Passo>
-          <Passo>
-            <p>
-              Escolha o projeto, o vídeo e a versão. O plugin sugere a versão com nome parecido com o da{' '}
-              {doResolve ? 'timeline aberta' : 'sequência aberta'}.
-            </p>
-          </Passo>
-          <Passo>
-            <p>Clique num comentário para levar o playhead ao quadro certo. Se o playhead não cair no quadro certo, ajuste o <Nome>Deslocamento</Nome>.</p>
-          </Passo>
-          <Passo>
-            <p>
-              Clique em <Nome>Sincronizar marcadores</Nome>: os comentários viram marcadores na timeline, sem duplicar quando sincronizar de novo.
-            </p>
-            {doResolve && (
+          {/* 2 — Instalar */}
+          <section className="space-y-4" aria-labelledby="instalar">
+            <Titulo id="instalar">2. Instalar passo a passo ({nomeEditor})</Titulo>
+            <Panel title="Como instalar">
+              <Tabs
+                items={[{ id: 'macos', label: 'macOS' }, { id: 'windows', label: 'Windows' }]}
+                value={sistema}
+                onChange={id => setSistema(id as Sistema)}
+                className="mb-5"
+              />
+              {doResolve ? <InstalarResolve sistema={sistema} /> : <InstalarPremiere sistema={sistema} />}
+            </Panel>
+            {doResolve ? (
               <Dica>
-                O Resolve aceita um marcador por quadro. Dois comentários no mesmo quadro aparecem juntos em um só marcador (o nome mostra
-                “[2 comentários]” e a nota traz os dois textos).
+                O instalador do Resolve também copia o módulo <Cod>WorkflowIntegration.node</Cod> que já vem com o seu DaVinci Resolve
+                Studio. Por isso o Resolve precisa estar instalado no computador antes de rodar o instalador, e o módulo não vai dentro do zip.
+              </Dica>
+            ) : (
+              <Dica>
+                O instalador liga o <Cod>PlayerDebugMode</Cod> do Premiere para o painel aparecer. Isso é normal para extensões que não
+                passam pela loja da Adobe.
               </Dica>
             )}
-          </Passo>
-          <Passo>
-            <p>Clique no marcador ou no comentário para ver o desenho feito na revisão sobre o quadro.</p>
-          </Passo>
-          <Passo>
-            <p>
-              Marque <Nome>Resolvido</Nome> no comentário para dar o ajuste como resolvido no Lulu; o marcador fica verde. O freela só
-              resolve quando a permissão dele permite, e só vê comentários de cliente quando liberado.
-            </p>
-          </Passo>
-        </Passos>
-        <Dica>
-          Quer testar antes? Na primeira tela do painel, marque “Modo demonstração (offline)” e entre como Equipe ou Acesso Freela. A
-          demonstração usa projetos de exemplo e não mexe em nada real
-          {doResolve ? ' (no Resolve, os marcadores de exemplo ainda vão para a timeline aberta).' : ' (no Premiere, os marcadores de exemplo ainda vão para a sequência aberta).'}
-        </Dica>
-      </Panel>
+          </section>
 
-      {/* Problemas */}
-      <Panel title="Solução de problemas comuns">
-        <dl className="space-y-4 text-sm leading-relaxed">
-          {doResolve ? <ProblemasResolve /> : <ProblemasPremiere />}
-          <Item titulo="O código ou o link expirou">
-            <p>
-              Aparece “Este código expirou. Gere um novo código no plugin.” No painel, clique em <Nome>Entrar com Lulu</Nome> de novo para gerar outro código.
-            </p>
-          </Item>
-          <Item titulo="Entrou com a conta errada">
-            <p>Na tela /plugin/conectar, use “Não é você? Sair” e entre com a conta certa.</p>
-          </Item>
-          <Item titulo="“Sessão expirada. Entre de novo.”">
-            <p>Entre de novo pelo plugin.</p>
-          </Item>
-        </dl>
-      </Panel>
+          {/* 3 — Conectar */}
+          <section className="space-y-4" aria-labelledby="conectar">
+            <Titulo id="conectar">3. Conectar sua conta</Titulo>
+            <Panel title="Entrar com o Lulu">
+              <Passos>
+                <Passo>
+                  <p>
+                    No painel Lulu Revisão, clique em <Nome>Entrar com Lulu</Nome>. O plugin mostra um código <Cod>LULU-XXXX</Cod> e abre o
+                    navegador na tela /plugin/conectar do Lulu.
+                  </p>
+                </Passo>
+                <Passo>
+                  <p>
+                    Entre com sua conta do Lulu, confira se o código é o mesmo e clique em <Nome>Autorizar plugin no Premiere / DaVinci</Nome>.
+                    Depois volte para o editor.
+                  </p>
+                </Passo>
+                <Passo>
+                  <p>
+                    <Nome>Equipe interna:</Nome> entre com o seu login de sempre. O plugin enxerga os projetos e os comentários que você
+                    já vê no Lulu, inclusive os do cliente.
+                  </p>
+                </Passo>
+                <Passo>
+                  <p>
+                    <Nome>Acesso Freela:</Nome> entre com a conta de freela. O plugin mostra só os projetos, vídeos e comentários que a Lumos liberou
+                    para você. Comentários de cliente só aparecem se a sua permissão incluir isso.
+                  </p>
+                </Passo>
+              </Passos>
+              <Dica>
+                Quer testar antes? Na primeira tela do painel, marque “Modo demonstração (offline)” e entre como Equipe ou Acesso Freela. A
+                demonstração usa projetos de exemplo e não mexe em nada real
+                {doResolve ? ' (no Resolve, os marcadores de exemplo ainda vão para a timeline aberta).' : ' (no Premiere, os marcadores de exemplo ainda vão para a sequência aberta).'}
+              </Dica>
+            </Panel>
+          </section>
+
+          {/* 4 — Guia de uso */}
+          <section className="space-y-4" aria-labelledby="usar">
+            <Titulo id="usar">4. Guia de uso ({nomeEditor})</Titulo>
+            <Panel title="Do projeto aos marcadores">
+              <Passos>
+                <Passo>
+                  <p>
+                    <Nome>Abra o projeto e a versão.</Nome> Abra uma {nomeTimeline}
+                    {doResolve ? ' na página Edit' : ''}, escolha o projeto, o vídeo e a versão no painel. Dá para buscar por projeto, cliente ou
+                    arquivo. O plugin sugere a versão com nome parecido com o da {nomeTimeline} aberta.
+                  </p>
+                </Passo>
+                <Passo>
+                  <p>
+                    <Nome>Sincronize os marcadores.</Nome> Clique em <Nome>Sincronizar marcadores</Nome>: os comentários viram marcadores na
+                    timeline, sem duplicar quando sincronizar de novo. Os marcadores que você mesmo criou nunca são apagados nem trocados.
+                  </p>
+                  {doResolve && (
+                    <Dica>
+                      O Resolve aceita um marcador por quadro. Dois comentários no mesmo quadro aparecem juntos em um só marcador (o nome mostra
+                      “[2 comentários]” e a nota traz os dois textos).
+                    </Dica>
+                  )}
+                </Passo>
+                <Passo>
+                  <p>
+                    <Nome>Navegue e filtre.</Nome> Clique num comentário para levar o playhead ao quadro certo. Se o playhead não cair no quadro
+                    certo, ajuste o <Nome>Deslocamento</Nome>. Os filtros Todos, Pendentes, Cliente e Equipe ajudam a achar o que falta.
+                  </p>
+                </Passo>
+                <Passo>
+                  <p>
+                    <Nome>Veja o desenho.</Nome> Em comentários com desenho, clique em <Nome>Ver desenho</Nome> para ver a marcação feita na
+                    revisão sobre o quadro.
+                  </p>
+                </Passo>
+                <Passo>
+                  <p>
+                    <Nome>Resolva.</Nome> Marque <Nome>Resolvido</Nome> no comentário para dar o ajuste como resolvido no Lulu; o marcador fica
+                    verde. O freela só resolve quando a permissão dele permite.
+                  </p>
+                </Passo>
+                <Passo>
+                  <p>
+                    <Nome>Responda.</Nome> Clique em <Nome>Responder</Nome>, escreva e envie. A resposta aparece embaixo do comentário no painel
+                    e também na tela de revisão do Lulu. Se a internet cair, o texto continua no campo para você tentar de novo.
+                  </p>
+                </Passo>
+              </Passos>
+            </Panel>
+
+            <Panel title="Ferramentas da versão">
+              <p className="mb-3 text-sm text-lumos-text-secondary">
+                No fim da lista de comentários há o bloco <Nome>Ferramentas da versão</Nome>, com as três ferramentas abaixo.
+              </p>
+              <div className="space-y-5 text-sm leading-relaxed text-lumos-text-primary">
+                <div className="space-y-2">
+                  <Sub>Exportar desenhos PNG</Sub>
+                  <p>
+                    Cada desenho da revisão vira um PNG com fundo transparente (1920×1080), pronto para colocar numa trilha acima do vídeo
+                    como referência. Use <Nome>Exportar PNG</Nome> num comentário ou <Nome>Exportar desenhos PNG</Nome> para todos da
+                    versão. Na primeira vez o painel pede a pasta de destino. Os arquivos se chamam, por exemplo,{' '}
+                    <Cod>00-01-12-04_ana-lumos-corrigir-o-logo.png</Cod>: o começo é o tempo do comentário (horas, minutos, segundos e quadros). O
+                    painel nunca sobrescreve um arquivo que já existe.
+                  </p>
+                  <Dica>O desenho cobre o quadro inteiro. Se a sua {nomeTimeline} não for 16:9, a camada precisa ser esticada ao quadro todo, como o player de revisão faz.</Dica>
+                </div>
+                <div className="space-y-2">
+                  <Sub>Reconciliar marcadores entre versões</Sub>
+                  <p>
+                    Quando você troca da v1 para a v2 do mesmo vídeo, o painel avisa. Clique em <Nome>Conferir marcadores</Nome> para ver o
+                    resumo: quantos marcadores da Lulu estão <Nome>resolvidos</Nome>, <Nome>mantidos</Nome> (abertos), <Nome>novos</Nome> e{' '}
+                    <Nome>removidos</Nome> (que não existem na versão escolhida). Nada muda até você clicar em <Nome>Aplicar</Nome>. Só
+                    marcadores criados pela Lulu são alterados ou apagados; os seus ficam como estão.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Sub>Enviar nova versão</Sub>
+                  <p>
+                    Escolha um arquivo MP4 ou MOV (até 10 GB), escreva uma nota se quiser e clique em <Nome>Enviar nova versão</Nome>. O vídeo
+                    vai direto para o Drive da Lulu, com barra de progresso. Se a conexão cair, clique em tentar de novo: o que já subiu
+                    não sobe outra vez. No fim aparece “Nova versão vNN registrada” ou “a nova versão aparece em até 3 minutos”, e o painel
+                    pode abrir a versão nova para você reconciliar os marcadores. O nome do arquivo vira o da próxima versão
+                    (por exemplo, <Cod>Filme_v03.mp4</Cod>).
+                  </p>
+                  <Dica>
+                    Equipe pode enviar em qualquer vídeo. Freela só envia na tarefa que está atribuída a ele e enquanto ela estiver aberta.
+                  </Dica>
+                </div>
+              </div>
+            </Panel>
+          </section>
+
+          {/* 5 — Problemas */}
+          <section className="space-y-4" aria-labelledby="problemas">
+            <Titulo id="problemas">5. Problemas e perguntas frequentes ({nomeEditor})</Titulo>
+            <Panel title="Solução de problemas comuns">
+              <dl className="space-y-4 text-sm leading-relaxed">
+                {doResolve ? <ProblemasResolve /> : <ProblemasPremiere />}
+                <Item titulo="O código ou o link expirou">
+                  <p>
+                    Aparece “Este código expirou. Gere um novo código no plugin.” No painel, clique em <Nome>Entrar com Lulu</Nome> de novo para gerar outro código.
+                  </p>
+                </Item>
+                <Item titulo="Entrou com a conta errada">
+                  <p>Na tela /plugin/conectar, use “Não é você? Sair” e entre com a conta certa.</p>
+                </Item>
+                <Item titulo="“Sessão expirada. Entre de novo.”">
+                  <p>A sessão do plugin dura 30 dias, ou menos se o acesso for revogado. Entre de novo pelo plugin.</p>
+                </Item>
+                <Item titulo="Os marcadores caem no quadro errado (FPS e drop-frame)">
+                  <p>
+                    Confira o fps da {nomeTimeline} e o da versão no topo do painel. Se forem diferentes, o playhead usa o tempo real, na grade
+                    da {nomeTimeline}. Em 29,97 e 59,94 fps o painel segue o formato de tempo da {nomeTimeline} (com ou sem drop-frame). Se ainda
+                    estiver deslocado, ajuste o <Nome>Deslocamento</Nome> em frames e teste <Nome>TC absoluto</Nome> em vez de <Nome>Início do vídeo</Nome>.
+                  </p>
+                </Item>
+                <Item titulo="O envio da nova versão parou ou deu erro">
+                  <p>
+                    Confira a internet e clique em tentar de novo: o envio continua de onde parou. Só MP4 e MOV são aceitos. Se for
+                    freela, a tarefa do vídeo precisa estar atribuída a você e aberta.
+                  </p>
+                </Item>
+              </dl>
+            </Panel>
+          </section>
+
+          {/* 6 — Alternativa sem plugin */}
+          <section className="space-y-4" aria-labelledby="sem-plugin">
+            <Titulo id="sem-plugin">6. Alternativa sem plugin</Titulo>
+            <Panel title="Exportar marcadores (EDL, CSV ou FCPXML)">
+              <div className="space-y-3 text-sm leading-relaxed text-lumos-text-primary">
+                <p>
+                  Não dá para usar o plugin (Resolve gratuito, outro editor ou computador sem permissão para instalar)? Abra o vídeo na tela de
+                  revisão do Lulu e use o botão <Nome>Exportar marcadores</Nome>. Ele gera um arquivo com os comentários como marcadores:
+                </p>
+                <ul className="list-disc space-y-1 pl-5 text-lumos-text-secondary">
+                  <li><Nome>EDL</Nome> (DaVinci Resolve): no Resolve, Media Pool &gt; Timelines &gt; Import &gt; Timeline Markers from EDL.</li>
+                  <li><Nome>CSV</Nome> (Premiere / planilha): lista dos marcadores, útil para conferir ou para scripts de importação.</li>
+                  <li><Nome>FCPXML</Nome> (Resolve, Premiere, Final Cut): importa como uma timeline nova com os marcadores.</li>
+                </ul>
+                <p>
+                  Informe o timecode em que a sua timeline começa (no Resolve, timelines novas começam em 01:00:00:00). Esse caminho é só de
+                  ida: não tem resposta, resolvido nem envio de versão.
+                </p>
+              </div>
+            </Panel>
+          </section>
+        </div>
+      </div>
     </div>
   );
 }

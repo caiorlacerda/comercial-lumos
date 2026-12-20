@@ -15,6 +15,15 @@ export interface Annotation {
   points: AnnotationPoint[];
 }
 
+export interface Reply {
+  id: string;
+  author_name: string;
+  author_tipo: AuthorTipo;
+  is_team: boolean;
+  body: string;
+  created_at: string;
+}
+
 export interface Comment {
   id: string;
   timecode_ms: number;
@@ -24,6 +33,8 @@ export interface Comment {
   resolved: boolean;
   created_at: string;
   annotations: Annotation[];
+  /** Respostas do comentário (vazio quando não há ou quando a API ainda não as devolve). */
+  replies: Reply[];
 }
 
 export interface VersionSummary {
@@ -101,4 +112,37 @@ export interface AuthPollResponse {
 export interface ResolveResponse {
   id: string;
   resolved: boolean;
+}
+
+export interface ReplyResponse {
+  reply: Reply;
+}
+
+export type UploadStatus = "incompleto" | "processando" | "registrada";
+
+export interface UploadInitRequest {
+  video_version_id: string;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number;
+}
+
+export interface UploadInitResponse {
+  upload_id: string;
+  upload_url: string;
+  file_name_final: string;
+}
+
+export interface UploadedVersion {
+  id: string;
+  numero: number;
+  group_id: string | null;
+  file_name: string;
+}
+
+export interface UploadCompleteResponse {
+  status: UploadStatus;
+  /** Bytes que o Drive já recebeu (só quando status = incompleto). */
+  received: number | null;
+  version: UploadedVersion | null;
 }

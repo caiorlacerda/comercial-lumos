@@ -13,7 +13,14 @@ import type {
   LuluUser,
   ProjectSummary,
   ProjectsResponse,
+  Reply,
+  ReplyResponse,
   ResolveResponse,
+  UploadCompleteResponse,
+  UploadInitRequest,
+  UploadInitResponse,
+  UploadStatus,
+  UploadedVersion,
   UserKind,
   VersionDetail,
   VersionSummary,
@@ -115,6 +122,24 @@ function readAnnotation(value: unknown): Annotation | null {
   return { id, tool, color, points };
 }
 
+function readReply(value: unknown): Reply | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.id !== "string" || !value.id) return null;
+  return {
+    id: value.id,
+    author_name: typeof value.author_name === "string" ? value.author_name : "",
+    author_tipo: readAuthor(value.author_tipo),
+    is_team: typeof value.is_team === "boolean" ? value.is_team : true,
+    body: typeof value.body === "string" ? value.body : "",
+    created_at: typeof value.created_at === "string" ? value.created_at : "",
+  };
+}
+
+function readReplies(value: unknown): Reply[] {
+  if (!Array.isArray(value)) return [];
+  return value.map(readReply).filter((item): item is Reply => item !== null);
+}
+
 function readComment(value: unknown): Comment {
   if (!isRecord(value)) invalid(value);
   const annotations = Array.isArray(value.annotations)
@@ -129,6 +154,7 @@ function readComment(value: unknown): Comment {
     resolved: reqBoolean(value, "resolved"),
     created_at: typeof value.created_at === "string" ? value.created_at : "",
     annotations,
+    replies: readReplies(value.replies),
   };
 }
 
@@ -187,6 +213,16 @@ function readPermissions(value: unknown): CommentPermissions {
   return {
     can_see_client_comments: reqBoolean(value, "can_see_client_comments"),
     can_resolve: reqBoolean(value, "can_resolve"),
+  };
+}
+
+function readUploadedVersion(value: unknown): UploadedVersion {
+  if (!isRecord(value)) invalid(value);
+  return {
+    id: reqString(value, "id"),
+    numero: reqNumber(value, "numero"),
+    group_id: typeof value.group_id === "string" ? value.group_id : null,
+    file_name: typeof value.file_name === "string" ? value.file_name : "",
   };
 }
 
@@ -298,6 +334,47 @@ export class LuluClient {
       return {
         id: reqString(payload, "id"),
         resolved: reqBoolean(payload, "resolved"),
+      };
+    });
+  }
+
+  replyToComment(commentId: string, body: string): Promise<ReplyResponse> {
+    return this.request("/plugin-comment-reply", {
+      method: "POST",
+      auth: true,
+      body: { comment_id: commentId, body },
+    }).then((payload) => {
+      if (!isRecord(payload)) invalid(payload);
+      // A função devolve a resposta no formato de `replies`; aceita também `{ reply: {...} }`.
+      const reply = readReply(isRecord(payload.reply) ? payload.reply : payload);
+      if (!reply) invalid(payload);
+      return { reply };
+    });
+  }
+
+  initVideoUpload(request: UploadInitRequest): Promise<UploadInitResponse> {
+    return this.request("/plugin-video-upload-init", { method: "POST", auth: true, body: request }).then((payload) => {
+      if (!isRecord(payload)) invalid(payload);
+      return {
+        upload_id: reqString(payload, "upload_id"),
+        upload_url: assertHttpUrl(reqString(payload, "upload_url")),
+        file_name_final: reqString(payload, "file_name_final"),
+      };
+    });
+  }
+
+  completeVideoUpload(uploadId: string, note?: string | null): Promise<UploadCompleteResponse> {
+    const body: Record<string, unknown> = { upload_id: uploadId };
+    if (note && note.trim()) body.nota = note.trim();
+    return this.request("/plugin-video-upload-complete", { method: "POST", auth: true, body }).then((payload) => {
+      if (!isRecord(payload)) invalid(payload);
+      const status = payload.status;
+      if (status !== "incompleto" && status !== "processando" && status !== "registrada") invalid(payload);
+      const received = typeof payload.received === "number" && Number.isFinite(payload.received) ? payload.received : null;
+      return {
+        status: status as UploadStatus,
+        received,
+        version: payload.version == null ? null : readUploadedVersion(payload.version),
       };
     });
   }

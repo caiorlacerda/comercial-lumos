@@ -10,6 +10,9 @@ import {
 import type { ComentarioDaRevisao, Revisao } from '@/lib/freela/tipos';
 import { COLORS, timecode, type Shape } from '@/lib/reviewCanvas';
 import PortalPlayer from '@/components/freela/PortalPlayer';
+import RespostasDoComentario from '@/components/producao/RespostasDoComentario';
+import { mesclarResposta, mesclarRespostas, normalizarRespostas, type RespostaDoComentario } from '@/lib/respostasDeComentario';
+import { responderComoFreela } from '@/lib/respostasDeComentarioApi';
 import ExportarMarcadoresModal from '@/components/producao/ExportarMarcadoresModal';
 import { normalizarFps, type ComentarioParaExportar } from '@/lib/exportarMarcadoresRevisao';
 import { SERIF } from '@/components/publico/PaginaPublica';
@@ -32,6 +35,9 @@ const FERRAMENTAS = [
   { id: 'arrow' as const, nome: 'Seta', Icone: ArrowUpRight },
   { id: 'rect' as const, nome: 'Retângulo', Icone: Square },
 ];
+
+/** freela_get_review devolve 'respostas' em cada comentário depois da migration das respostas; antes dela o campo não existe. */
+type ComentarioComRespostas = ComentarioDaRevisao & { respostas?: unknown };
 
 const desenhosDoComentario = (c: ComentarioDaRevisao): Shape[] =>
   (c.review_annotations ?? []).map(a => ({ type: a.type, color: a.data?.color || COLORS[0], points: a.data?.points || [] }));
@@ -59,6 +65,8 @@ function RevisaoDaVersao({ versionId }: { versionId: string }) {
   const [mostrarResolvidos, setMostrarResolvidos] = useState(false);
   const [aberto, setAberto] = useState<string | null>(null);
   const [mudando, setMudando] = useState<string | null>(null);
+  // Respostas que este freela acabou de enviar: aparecem na hora, sem recarregar; a carga seguinte do servidor traz as mesmas (sem duplicar).
+  const [respostasNovas, setRespostasNovas] = useState<Record<string, RespostaDoComentario[]>>({});
 
   const [texto, setTexto] = useState('');
   const [noTempoAtual, setNoTempoAtual] = useState(true);
@@ -142,6 +150,11 @@ function RevisaoDaVersao({ versionId }: { versionId: string }) {
     } finally {
       setEnviando(false);
     }
+  };
+
+  const responder = async (c: ComentarioDaRevisao, textoDaResposta: string) => {
+    const nova = await responderComoFreela(c.id, textoDaResposta);
+    setRespostasNovas(m => ({ ...m, [c.id]: mesclarResposta(m[c.id] ?? [], nova) }));
   };
 
   // Enter envia; Shift+Enter quebra linha. No celular o Enter só quebra linha.
@@ -354,6 +367,11 @@ function RevisaoDaVersao({ versionId }: { versionId: string }) {
                     </span>
                     <span className="mt-1.5 block whitespace-pre-wrap break-words text-sm">{c.body}</span>
                   </button>
+                  <RespostasDoComentario
+                    respostas={mesclarRespostas(normalizarRespostas((c as ComentarioComRespostas).respostas, c.id), respostasNovas[c.id] ?? [])}
+                    podeResponder={Array.isArray((c as ComentarioComRespostas).respostas)}
+                    onResponder={t => responder(c, t)}
+                  />
                   <div className="mt-2 flex items-center justify-between gap-2 text-xs text-lumos-text-secondary">
                     <span>
                       {new Date(c.created_at).toLocaleDateString('pt-BR')}
