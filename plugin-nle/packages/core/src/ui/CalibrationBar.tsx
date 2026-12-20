@@ -2,6 +2,7 @@ import type { SequenceInfo } from "../timecode/sequence";
 import type { TimecodeMode } from "../timecode/place";
 import { formatPlayhead, formatZeroPoint } from "../timecode/place";
 import type { CalibrationRecord } from "../storage";
+import { hostText, type HostName } from "./hostText";
 
 interface CalibrationBarProps {
   sequence: SequenceInfo | null;
@@ -16,17 +17,19 @@ interface CalibrationBarProps {
   canSync: boolean;
   feedback: string | null;
   simulated: boolean;
+  host?: HostName;
 }
 
 export function CalibrationBar(props: CalibrationBarProps) {
   const sequence = props.sequence;
+  const text = hostText(props.host);
   const mismatch = Boolean(sequence && props.versionFpsLabel && props.versionFpsLabel !== sequence.fpsLabel);
   return (
     <section className="lulu-panel lulu-calibration" aria-label="Sincronia da timeline">
       <header>
         <div>
-          <p className="lulu-label">Sequência</p>
-          <p className="lulu-seq">{sequence ? sequence.name : "Nenhuma sequência ativa"}</p>
+          <p className="lulu-label">{text.timelineLabel}</p>
+          <p className="lulu-seq">{sequence ? sequence.name : text.noTimeline}</p>
         </div>
       </header>
       {sequence ? (
@@ -37,13 +40,11 @@ export function CalibrationBar(props: CalibrationBarProps) {
           {sequence.dropFrame ? <span className="lulu-stat">drop-frame</span> : null}
         </div>
       ) : (
-        <p className="lulu-help">Abra uma sequência no Premiere para posicionar o playhead e gravar marcadores.</p>
+        <p className="lulu-help">{text.openTimelineHelp}</p>
       )}
       {props.simulated ? <p className="lulu-help">Playhead simulado: o clique no comentário move o tempo abaixo.</p> : null}
       {mismatch ? (
-        <p className="lulu-help">
-          A versão está em {props.versionFpsLabel} fps e a sequência em {sequence?.fpsLabel} fps. O playhead usa o tempo real, na grade da sequência.
-        </p>
+        <p className="lulu-help">{text.fpsMismatch(props.versionFpsLabel ?? "", sequence?.fpsLabel ?? "")}</p>
       ) : null}
       <div className="lulu-offset">
         <label className="lulu-field">
@@ -74,9 +75,7 @@ export function CalibrationBar(props: CalibrationBarProps) {
       </div>
       <details className="lulu-details">
         <summary>Como o tempo é aplicado</summary>
-        <p className="lulu-help">
-          Início do vídeo: o comentário 0 cai no começo da timeline. TC absoluto desconta o TC inicial da sequência.
-        </p>
+        <p className="lulu-help">{text.absoluteHelp}</p>
       </details>
       <button type="button" className="lulu-button lulu-sync" onClick={props.onSync} disabled={!props.canSync}>
         {props.syncing ? "Sincronizando…" : "Sincronizar marcadores"}

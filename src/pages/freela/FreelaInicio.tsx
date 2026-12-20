@@ -31,13 +31,13 @@ export default function FreelaInicio() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-4xl font-normal leading-none" style={{ fontFamily: SERIF }}>Meus projetos</h1>
-        {/* Guia e download do plugin do Premiere Pro. */}
+        {/* Guia e download do plugin (Premiere Pro e DaVinci Resolve Studio). */}
         <Link
           to="/plugin"
           className="inline-flex h-8 items-center justify-center gap-2 whitespace-nowrap rounded-lumos border border-lumos-border bg-lumos-surface px-3 text-xs font-semibold text-lumos-text-primary transition-colors duration-150 hover:bg-lumos-text-secondary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lumos-yellow"
         >
           <Plug className="h-4 w-4" />
-          Plugin do Premiere
+          Plugin Premiere e DaVinci
         </Link>
       </div>
       {aviso && (

@@ -13,6 +13,12 @@
     "packages/core/test/**/*.ts",
     "packages/premiere-cep/src/**/*.ts",
     "packages/premiere-cep/src/**/*.tsx",
-    "packages/premiere-cep/vite.config.ts"
+    "packages/premiere-cep/vite.config.ts",
+    "packages/davinci-resolve/src/**/*.ts",
+    "packages/davinci-resolve/src/**/*.tsx",
+    "packages/davinci-resolve/test/**/*.ts",
+    "packages/davinci-resolve/host/main.d.ts",
+    "packages/davinci-resolve/vite.config.ts",
+    "packages/davinci-resolve/vitest.config.ts"
   ]
 }

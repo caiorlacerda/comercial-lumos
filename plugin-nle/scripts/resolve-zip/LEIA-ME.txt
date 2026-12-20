@@ -1,0 +1,99 @@
+Lulu Revisão — painel para DaVinci Resolve Studio
+Versão {{VERSAO}}
+
+Este pacote já vem compilado. O editor não precisa instalar Node.js nem npm.
+
+O nome no menu do Resolve é: Lulu Revisão
+Caminho: Workspace > Workflow Integrations > Lulu Revisão
+
+
+REQUISITOS
+----------
+- DaVinci Resolve STUDIO (versão paga), 18, 19, 20 ou mais novo, no macOS ou no Windows.
+- A versão gratuita do DaVinci Resolve NÃO tem Workflow Integrations. Nela, use o botão
+  "Exportar marcadores" (EDL, CSV ou FCPXML) no player de revisão do Lulu.
+- Um projeto com uma timeline aberta (página Edit).
+
+
+MACOS
+-----
+1. Descompacte Lulu-DaVinci-Resolve-v{{VERSAO}}.zip.
+2. Dê um duplo clique em Instalar-macOS.command.
+   Se o macOS bloquear o arquivo, clique com o botão direito, escolha Abrir
+   e confirme. Ou abra o Terminal nessa pasta e rode:
+
+   bash instalar-macos.sh
+
+3. A pasta de plugins do Resolve é do sistema. O instalador pode pedir a senha do Mac.
+   Ele copia o plugin para:
+
+   /Library/Application Support/Blackmagic Design/DaVinci Resolve/Workflow Integration Plugins/com.produtoralumos.lulu.resolve
+
+   e copia o WorkflowIntegration.node da Blackmagic (que vem com o Resolve, na pasta Developer) para dentro dele.
+4. Feche o DaVinci Resolve Studio por completo e abra de novo.
+5. Abra uma timeline e vá em Workspace > Workflow Integrations > Lulu Revisão.
+
+
+WINDOWS
+-------
+1. Descompacte Lulu-DaVinci-Resolve-v{{VERSAO}}.zip.
+2. Abra o PowerShell COMO ADMINISTRADOR (botão direito > Executar como administrador),
+   entre na pasta descompactada e rode:
+
+   powershell -ExecutionPolicy Bypass -File .\instalar-windows.ps1
+
+   Se você abrir um PowerShell comum, o script tenta pedir a permissão sozinho.
+3. O script copia o plugin para:
+
+   %PROGRAMDATA%\Blackmagic Design\DaVinci Resolve\Support\Workflow Integration Plugins\com.produtoralumos.lulu.resolve
+
+   e copia o WorkflowIntegration.node da Blackmagic (pasta Developer do Resolve) para dentro dele.
+4. Feche o DaVinci Resolve Studio por completo e abra de novo.
+5. Abra uma timeline e vá em Workspace > Workflow Integrations > Lulu Revisão.
+
+
+COMO USAR
+---------
+Na primeira tela, marque "Modo demonstração (offline)" e entre como Equipe
+ou Acesso Freela. Esse modo não fala com o servidor da Lulu, mas os marcadores de
+exemplo ainda vão para a timeline aberta no Resolve.
+
+Para entrar com a conta da Lulu, desmarque a demonstração e use
+"Entrar com Lulu". Confirme o código LULU-XXXX no navegador.
+
+Com uma timeline aberta na página Edit, escolha a versão do vídeo, ajuste o
+deslocamento se o playhead não cair no quadro certo e clique em
+"Sincronizar marcadores". Clicar num comentário leva o playhead até ele.
+
+
+COMO OS MARCADORES FICAM NA TIMELINE
+------------------------------------
+- Um marcador por comentário, com a cor do estado: verde = resolvido, vermelho = desenho,
+  amarelo = cliente, ciano = freela, azul = equipe.
+- O Resolve aceita um marcador por quadro. Dois ou mais comentários no MESMO quadro aparecem
+  juntos em um só marcador: o nome mostra "[N comentários]" e a nota traz todos os textos,
+  separados por uma linha "---". A cor é a do comentário mais importante do grupo
+  (Equipe/Freela, depois Cliente, depois Desenho, depois OK).
+- Sincronizar de novo não duplica nada: só atualiza o que mudou.
+- Marcadores que você mesmo criou na timeline nunca são apagados nem sobrescritos. Se o quadro de
+  um comentário já tem marcador seu, o da Lulu vai para o próximo quadro livre (até 24 quadros
+  à frente) e a nota avisa quantos quadros ele andou. Quando o quadro liberar, a próxima
+  sincronização devolve o marcador para o lugar certo.
+
+
+SE ALGO DER ERRADO
+------------------
+- "Lulu Revisão" não aparece em Workspace > Workflow Integrations: confira que é o Studio
+  (a versão gratuita não tem o menu), que a pasta de instalação é a do SISTEMA (não a do seu
+  usuário) e feche e abra o Resolve de novo.
+- "Não consegui conectar ao DaVinci Resolve": rode o instalador de novo, ele copia o módulo da Blackmagic.
+- O playhead não mexe: abra a página Edit do Resolve (nas páginas Media e Fusion ele não anda).
+
+
+O QUE TEM NO PLUGIN
+-------------------
+com.produtoralumos.lulu.resolve/
+  manifest.xml    descrição do plugin para o Resolve
+  main.js         processo principal (conversa com o Resolve)
+  preload.js      ponte segura entre o painel e o main.js
+  client/         painel já compilado (HTML, CSS e JavaScript)

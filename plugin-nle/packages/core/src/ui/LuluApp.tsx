@@ -31,11 +31,14 @@ import { useActiveSequence, useDebounced } from "./hooks";
 import { LoginScreen, type PairingView } from "./LoginScreen";
 import { Logo } from "./Logo";
 import { ProjectPicker } from "./ProjectPicker";
+import { hostText, type HostName } from "./hostText";
 
 export interface LuluAppProps {
   bridge: NleBridge;
   openExternal: (url: string) => void;
   simulated?: boolean;
+  /** Editor em que o painel roda; muda só os textos (padrão: premiere). */
+  hostName?: HostName;
 }
 
 interface Selection {
@@ -90,7 +93,7 @@ function timebaseForVersion(fps: number): { ticksPerFrame: bigint; nominal: numb
   };
 }
 
-export function LuluApp({ bridge, openExternal, simulated = false }: LuluAppProps) {
+export function LuluApp({ bridge, openExternal, simulated = false, hostName = "premiere" }: LuluAppProps) {
   const store = useMemo(() => createBrowserStore(), []);
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings(store));
   const [session, setSession] = useState<Session | null>(() => loadSession(store));
@@ -421,6 +424,7 @@ export function LuluApp({ bridge, openExternal, simulated = false }: LuluAppProp
     return (
       <div id="lulu-root" className="lulu-app">
         <LoginScreen
+          host={hostName}
           settings={settings}
           onSettings={(next) => {
             setSettings(next);
@@ -491,6 +495,7 @@ export function LuluApp({ bridge, openExternal, simulated = false }: LuluAppProp
         canSync={Boolean(sequence && bundle && !syncing)}
         feedback={syncFeedback}
         simulated={simulated}
+        host={hostName}
       />
       {actionError ? (
         <p className="lulu-banner" role="alert">
@@ -508,6 +513,7 @@ export function LuluApp({ bridge, openExternal, simulated = false }: LuluAppProp
           selectedLabel={selectedLabel}
           pickerOpen={pickerOpen}
           onTogglePicker={() => setPickerOpen((open) => !open)}
+          host={hostName}
           suggestion={visibleSuggestion}
           onSelectVersion={(projectId, videoId, versionId) => {
             setSelection({ projectId, videoId, versionId });
@@ -542,7 +548,7 @@ export function LuluApp({ bridge, openExternal, simulated = false }: LuluAppProp
           <p className="lulu-empty">Escolha a versão do vídeo para carregar os comentários.</p>
         ) : null}
       </div>
-      <footer className="lulu-footer">Fase 1 · Premiere Pro 24, 25 e 26</footer>
+      <footer className="lulu-footer">{hostText(hostName).footer}</footer>
     </div>
   );
 }

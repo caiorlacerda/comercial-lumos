@@ -15,3 +15,23 @@ export const PLUGIN_PASTA_INSTALADA_WINDOWS = '%APPDATA%\\Adobe\\CEP\\extensions
 
 export const PLUGIN_COMANDO_MACOS = 'bash instalar-macos.sh';
 export const PLUGIN_COMANDO_WINDOWS = 'powershell -ExecutionPolicy Bypass -File .\\instalar-windows.ps1';
+
+/**
+ * Pacote do plugin do DaVinci Resolve Studio (mesma página /plugin, outra aba).
+ * Para publicar uma versão nova: gere o zip (npm run package:resolve-zip dentro de plugin-nle/) e troque os valores abaixo.
+ */
+export const RESOLVE_VERSAO = '0.1.0';
+export const RESOLVE_PASTA_DO_PACOTE = `Lulu-DaVinci-Resolve-v${RESOLVE_VERSAO}`;
+export const RESOLVE_ARQUIVO = `${RESOLVE_PASTA_DO_PACOTE}.zip`;
+export const RESOLVE_CAMINHO_DO_DOWNLOAD = `/downloads/${RESOLVE_ARQUIVO}`;
+export const RESOLVE_TAMANHO = '77 KB';
+export const RESOLVE_COMPATIBILIDADE = 'DaVinci Resolve Studio 18, 19, 20+ · macOS e Windows';
+
+// Pastas do SISTEMA (a pasta do usuário não serve para o Resolve).
+export const RESOLVE_PASTA_INSTALADA_MACOS =
+  '/Library/Application Support/Blackmagic Design/DaVinci Resolve/Workflow Integration Plugins/com.produtoralumos.lulu.resolve';
+export const RESOLVE_PASTA_INSTALADA_WINDOWS =
+  '%PROGRAMDATA%\\Blackmagic Design\\DaVinci Resolve\\Support\\Workflow Integration Plugins\\com.produtoralumos.lulu.resolve';
+
+export const RESOLVE_COMANDO_MACOS = 'bash instalar-macos.sh';
+export const RESOLVE_COMANDO_WINDOWS = 'powershell -ExecutionPolicy Bypass -File .\\instalar-windows.ps1';
