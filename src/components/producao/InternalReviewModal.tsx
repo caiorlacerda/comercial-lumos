@@ -724,9 +724,9 @@ export default function InternalReviewModal({ versionId, token, fileName, versao
             <Download className="w-3.5 h-3.5" /><span className="hidden md:inline">Exportar marcadores</span>
           </button>
           {/* Guia do plugin do Premiere em outra aba (não fecha a revisão). */}
-          <a href="/plugin" target="_blank" rel="noopener noreferrer" title="Plugin do Premiere (abre em outra aba)" aria-label="Plugin do Premiere"
+          <a href="/plugin" target="_blank" rel="noopener noreferrer" title="Plugin Premiere e DaVinci (abre em outra aba)" aria-label="Plugin Premiere e DaVinci"
             className="h-9 lg:h-8 px-3 rounded-full border border-lumos-border text-[11px] font-bold text-lumos-text-secondary hover:text-lumos-text-primary hover:border-lumos-yellow/50 transition-colors flex items-center gap-1.5 whitespace-nowrap">
-            <Plug className="w-3.5 h-3.5" /><span className="hidden md:inline">Plugin do Premiere</span>
+            <Plug className="w-3.5 h-3.5" /><span className="hidden md:inline">Plugin Premiere e DaVinci</span>
           </a>
           {/* Mesmo link do cliente, em modo "ver como o cliente" (?cliente=1 não redireciona para cá). */}
           <a href={caminhoComoCliente(token)} target="_blank" rel="noopener noreferrer" title="Abre a página que o cliente vê, em outra aba"

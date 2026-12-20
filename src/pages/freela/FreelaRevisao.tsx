@@ -248,11 +248,11 @@ function RevisaoDaVersao({ versionId }: { versionId: string }) {
             href="/plugin"
             target="_blank"
             rel="noopener noreferrer"
-            title="Plugin do Premiere (abre em outra aba)"
+            title="Plugin Premiere e DaVinci (abre em outra aba)"
             className="inline-flex h-8 items-center justify-center gap-2 whitespace-nowrap rounded-lumos border border-lumos-border bg-lumos-surface px-3 text-xs font-semibold text-lumos-text-primary transition-colors duration-150 hover:bg-lumos-text-secondary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lumos-yellow"
           >
             <Plug className="h-4 w-4" />
-            Plugin do Premiere
+            Plugin Premiere e DaVinci
           </a>
         </div>
       </div>

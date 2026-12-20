@@ -1,5 +1,6 @@
 import type { ProjectSummary } from "../api/types";
 import type { VersionSuggestion } from "../match";
+import { hostText, type HostName } from "./hostText";
 
 interface ProjectPickerProps {
   projects: ProjectSummary[];
@@ -13,6 +14,7 @@ interface ProjectPickerProps {
   onTogglePicker: () => void;
   suggestion: VersionSuggestion | null;
   onSelectVersion: (projectId: string, videoId: string, versionId: string) => void;
+  host?: HostName;
 }
 
 export function ProjectPicker(props: ProjectPickerProps) {
@@ -22,7 +24,7 @@ export function ProjectPicker(props: ProjectPickerProps) {
       {suggestion ? (
         <div className="lulu-suggestion">
           <p>
-            A sequência ativa parece ser <strong>{suggestion.version.file_name}</strong>.
+            {hostText(props.host).suggestionLead} <strong>{suggestion.version.file_name}</strong>.
           </p>
           <button
             type="button"

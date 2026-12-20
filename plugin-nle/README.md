@@ -2,7 +2,7 @@
 
 > Este plugin vive dentro do repositório comercial-lumos, na pasta `plugin-nle/`. Rode `npm install`, `npm test` e `npm run build` dentro de `plugin-nle/`.
 
-Painel de revisão da Lulu para **Adobe Premiere Pro 24, 25 e 26** (macOS e Windows). A fase 1 é uma extensão CEP. O núcleo em `packages/core` concentra a interface, o timecode, os marcadores e o cliente da API, para o DaVinci Resolve Studio reutilizar a mesma base na fase 2.
+Painel de revisão da Lulu para **Adobe Premiere Pro 24, 25 e 26** (extensão CEP, `packages/premiere-cep`) e para **DaVinci Resolve Studio 18, 19 e 20+** (Workflow Integration em Electron, `packages/davinci-resolve`), em macOS e Windows. O núcleo em `packages/core` concentra a interface, o timecode, os marcadores e o cliente da API, e os dois editores usam o mesmo painel. O plugin do Resolve está descrito em [`packages/davinci-resolve/README.md`](packages/davinci-resolve/README.md).
 
 O painel não é um site. Ele abre dentro do Premiere, em **Janela → Extensões → Lulu Revisão**.
 
@@ -115,6 +115,14 @@ npm run package:editor-zip
 ```
 
 O arquivo sai em `../public/downloads/Lulu-Premiere-CEP-v<versão>.zip` (a versão vem do `package.json`) e o script imprime o caminho e o sha256. Os modelos dos instaladores e do LEIA-ME ficam em `scripts/editor-zip/`. O script recusa sobrescrever um zip que já exista: para testar, use `-- --saida <pasta>`; para trocar o arquivo de propósito, `-- --sobrescrever`. Ao publicar uma versão nova, atualize também `src/lib/pluginDownload.ts` no app.
+
+### Pacote do DaVinci Resolve Studio
+
+```bash
+npm run package:resolve-zip
+```
+
+Mesma ideia (mesmas opções `--saida`, `--sobrescrever` e `--sem-build`), gera `../public/downloads/Lulu-DaVinci-Resolve-v<versão>.zip` (a versão vem de `packages/davinci-resolve/package.json`). Os modelos ficam em `scripts/resolve-zip/`. O zip leva `com.produtoralumos.lulu.resolve/` (plugin compilado) e os instaladores, **sem** o `WorkflowIntegration.node` da Blackmagic: o instalador copia o que vem com o Resolve do próprio computador. Os dois pacotes usam o mesmo escritor de zip determinístico (`scripts/lib/zip.mjs`). Ao publicar uma versão nova, atualize também `src/lib/pluginDownload.ts` no app.
 
 ## Empacotar ZXP
 

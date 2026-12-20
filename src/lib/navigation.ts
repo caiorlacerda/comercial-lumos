@@ -60,7 +60,7 @@ export const NAV_SECTIONS: Section[] = [
       // Todos os vídeos de todos os projetos num lugar só (o que precisa de revisão, de ajuste, aprovado...).
       { icon: Film, label: 'Revisão de vídeos', path: '/producao/revisao-de-videos' },
       // Guia e download do plugin de revisão para o Premiere Pro (o mesmo item está em Configurações, que toda a equipe vê).
-      { icon: Plug, label: 'Plugin do Premiere', path: '/plugin' },
+      { icon: Plug, label: 'Plugins de edição', path: '/plugin' },
       { icon: Star, label: 'Portfólio', path: '/producao/portfolio', permission: 'portfolio' },
       { icon: Truck, label: 'Fornecedores', path: '/producao/fornecedores', permission: 'fornecedores' },
       { icon: Package, label: 'Equipamentos', path: '/producao/equipamentos', permission: 'equipamentos' },
@@ -97,7 +97,7 @@ export const NAV_SECTIONS: Section[] = [
       { icon: Users2, label: 'Equipe', path: '/equipe' },
       { icon: Megaphone, label: 'Comunicados', path: '/comunicados', permission: 'admin' },
       { icon: Radio, label: 'Monitoramento', path: '/monitoramento', permission: 'admin' },
-      { icon: Plug, label: 'Plugin do Premiere', path: '/plugin' },
+      { icon: Plug, label: 'Plugins de edição', path: '/plugin' },
       { icon: Settings, label: 'Configurações', path: '/configuracoes' },
       { icon: Bot, label: 'Automações', path: '/configuracoes/automacoes', permission: 'admin' },
       { icon: ClipboardList, label: 'Auditoria', path: '/auditoria', permission: 'admin' },

@@ -1,5 +1,5 @@
 // Rodar: node --test scripts/testes/pluginGuiaDownload.test.mjs
-// Guia e download do plugin do Premiere: pacote publicado, código-fonte em plugin-nle/, isolamento do app, rota /plugin,
+// Guia e download do plugin (Premiere e DaVinci): pacote publicado, código-fonte em plugin-nle/, isolamento do app, rota /plugin,
 // destino pós-login e pontos de entrada.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -103,7 +103,7 @@ test('o menu da equipe tem /plugin em Produção (depois de Revisão de vídeos)
   assert.equal((nav.match(/path: '\/plugin'/g) ?? []).length, 2);
   assert.ok(nav.indexOf("path: '/producao/revisao-de-videos'") < nav.indexOf("path: '/plugin'"));
   const configuracoes = nav.slice(nav.indexOf("id: 'configuracoes'"));
-  assert.match(configuracoes, /label: 'Plugin do Premiere', path: '\/plugin' \}/);
+  assert.match(configuracoes, /label: 'Plugins de edição', path: '\/plugin' \}/);
   assert.ok(configuracoes.indexOf("path: '/plugin'") < configuracoes.indexOf("label: 'Configurações'"));
   assert.doesNotMatch(nav.split('\n').filter((l) => l.includes("path: '/plugin'")).join('\n'), /permission/);
   assert.match(ler('src/context/LayoutContext.tsx'), /path === '\/plugin'/);

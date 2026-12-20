@@ -2,6 +2,7 @@ import type { AppSettings } from "../storage";
 import type { UserKind } from "../api/types";
 import { formatPairingCode } from "../api/pairing";
 import { Logo } from "./Logo";
+import { hostText, type HostName } from "./hostText";
 
 export interface PairingView {
   code: string;
@@ -23,6 +24,7 @@ interface LoginScreenProps {
   onCancelPairing: () => void;
   onOpenAuthorize: () => void;
   onEnterDemo: () => void;
+  host?: HostName;
 }
 
 function expiresLabel(iso: string): string | null {
@@ -37,6 +39,7 @@ function expiresLabel(iso: string): string | null {
 
 export function LoginScreen(props: LoginScreenProps) {
   const expiry = props.pairing ? expiresLabel(props.pairing.expiresAt) : null;
+  const text = hostText(props.host);
   return (
     <main className="lulu-login">
       <div className="lulu-login-hero">
@@ -46,7 +49,7 @@ export function LoginScreen(props: LoginScreenProps) {
           <h1 className="lulu-title">Lulu Revisão</h1>
         </div>
       </div>
-      <p className="lulu-subtitle">Comentários da Lulu no playhead do Premiere, com marcadores na timeline.</p>
+      <p className="lulu-subtitle">{text.loginSubtitle}</p>
 
       <section className="lulu-card" aria-labelledby="lulu-login-title">
         <h2 id="lulu-login-title" className="lulu-title">
@@ -98,9 +101,7 @@ export function LoginScreen(props: LoginScreenProps) {
           />
           Modo demonstração (offline)
         </label>
-        <p className="lulu-help">
-          Usa projetos de exemplo neste painel, sem falar com o servidor. Se o painel estiver no Premiere, os marcadores de exemplo ainda vão para a sequência.
-        </p>
+        <p className="lulu-help">{text.demoHelp}</p>
         {props.demoEnabled ? (
           <>
             <p className="lulu-label">Ver como</p>
