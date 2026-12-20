@@ -67,9 +67,9 @@ test('as constantes do Resolve apontam para o zip que está em public/downloads'
 });
 
 test('as constantes do Premiere continuam as mesmas', () => {
-  assert.equal(PLUGIN_ARQUIVO, 'Lulu-Premiere-CEP-v0.2.0.zip');
-  assert.equal(PLUGIN_CAMINHO_DO_DOWNLOAD, '/downloads/Lulu-Premiere-CEP-v0.2.0.zip');
-  assert.equal(PLUGIN_TAMANHO, '278 KB');
+  assert.equal(PLUGIN_ARQUIVO, 'Lulu-Premiere-CEP-v0.3.0.zip');
+  assert.equal(PLUGIN_CAMINHO_DO_DOWNLOAD, '/downloads/Lulu-Premiere-CEP-v0.3.0.zip');
+  assert.equal(PLUGIN_TAMANHO, '291 KB');
   assert.equal(PLUGIN_COMPATIBILIDADE, 'Adobe Premiere Pro 24, 25 e 26+ · macOS e Windows');
 });
 
@@ -80,7 +80,8 @@ test('o zip do Resolve tem a estrutura combinada e nenhum arquivo da Blackmagic'
     'Instalar-macOS.command', 'instalar-macos.sh', 'instalar-windows.ps1', 'LEIA-ME.txt',
     'com.produtoralumos.lulu.resolve/manifest.xml', 'com.produtoralumos.lulu.resolve/package.json',
     'com.produtoralumos.lulu.resolve/main.js', 'com.produtoralumos.lulu.resolve/preload.js',
-    'com.produtoralumos.lulu.resolve/client/index.html', 'com.produtoralumos.lulu.resolve/client/assets/panel.js',
+    'com.produtoralumos.lulu.resolve/client/index.html', 'com.produtoralumos.lulu.resolve/client/loader.js',
+    'com.produtoralumos.lulu.resolve/client/assets/panel.js', 'com.produtoralumos.lulu.resolve/client/assets/style.css',
   ]) assert.ok(arquivos.includes(dentro(esperado)), esperado);
   for (const nome of itens.keys()) {
     assert.ok(nome.startsWith(`${RESOLVE_PASTA_DO_PACOTE}/`) || nome === `${RESOLVE_PASTA_DO_PACOTE}/`, `fora da pasta raiz: ${nome}`);
@@ -108,7 +109,9 @@ test('main.js e preload.js do zip são os do código-fonte; o painel abre sem ty
   assert.equal(texto(itens, 'com.produtoralumos.lulu.resolve/preload.js'), ler('plugin-nle/packages/davinci-resolve/host/preload.js'));
   const html = texto(itens, 'com.produtoralumos.lulu.resolve/client/index.html');
   assert.doesNotMatch(html, /type="module"|crossorigin/);
-  assert.match(html, /src="\.\/assets\/panel\.js"/);
+  // v0.3.0: o index só carrega o loader local; o loader escolhe entre a interface publicada e a que veio no pacote.
+  assert.match(html, /<script src="\.\/loader\.js"><\/script>/);
+  assert.doesNotMatch(html, /assets\/panel\.js|assets\/style\.css/);
   assert.doesNotMatch(texto(itens, 'com.produtoralumos.lulu.resolve/main.js'), /^\s*(import|export)\s/m, 'main.js é CommonJS');
 });
 

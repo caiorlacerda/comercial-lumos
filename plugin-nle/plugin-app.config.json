@@ -1,0 +1,11 @@
+{
+  "_": "Versões da PONTE NATIVA (o que só muda com uma nova instalação) e texto de novidades do manifest publicado em public/plugin-app/. Só mexa nas versões da ponte quando host/index.jsx, CSInterface.js, o loader, host/main.js, preload.js ou o manifest do editor mudarem.",
+  "bridge": {
+    "premiere": { "version": "0.3.0", "latest": "0.3.0", "min": "0.3.0" },
+    "davinci": { "version": "0.3.0", "latest": "0.3.0", "min": "0.3.0" }
+  },
+  "changelog": [
+    "A interface do plugin agora se atualiza sozinha a cada novidade do Lulu: basta fechar e abrir o painel.",
+    "O painel avisa quando for preciso baixar o instalador de novo e mostra, no rodapé, a versão da interface e a do instalador."
+  ]
+}

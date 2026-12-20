@@ -2,6 +2,8 @@ import react from "@vitejs/plugin-react";
 import fs from "node:fs";
 import path from "node:path";
 import { defineConfig, type Plugin } from "vite";
+import { luluLoaderPlugin } from "../../scripts/lib/loader-plugin.mjs";
+import { CONTENT_SECURITY_POLICY } from "./csp";
 
 const root = __dirname;
 
@@ -51,13 +53,19 @@ export default defineConfig({
   plugins: [
     react(),
     cepAssets(),
+    luluLoaderPlugin("premiere", root),
     {
       name: "cep-html",
       transformIndexHtml: {
         order: "post",
         handler(html, ctx) {
           if (ctx.server) return html;
-          return html.replace(/\s+type="module"/g, " defer").replace(/\s+crossorigin(?:="[^"]*")?/g, "");
+          // Só no build: o `vite dev` (navegador/demonstração) injeta script inline e WebSocket de recarga que a política bloquearia.
+          const csp = `<meta http-equiv="Content-Security-Policy" content="${CONTENT_SECURITY_POLICY}" />`;
+          return html
+            .replace(/(<meta charset="[^"]*"\s*\/?>)/i, `$1\n    ${csp}`)
+            .replace(/\s+type="module"/g, " defer")
+            .replace(/\s+crossorigin(?:="[^"]*")?/g, "");
         },
       },
     },

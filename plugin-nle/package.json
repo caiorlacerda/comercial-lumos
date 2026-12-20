@@ -1,7 +1,7 @@
 {
   "name": "lulu-nle-plugin",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Plugin de revisão da Lulu para Adobe Premiere Pro (CEP), com núcleo compartilhado para o DaVinci Resolve na fase 2.",
   "workspaces": [
     "packages/*"
@@ -15,7 +15,8 @@
     "package:zxp": "npm run build -w @lulu/premiere-cep && npm run package:zxp -w @lulu/premiere-cep",
     "package:editor-zip": "node scripts/package-editor-zip.mjs",
     "package:resolve-zip": "node scripts/package-resolve-zip.mjs",
-    "dev:resolve": "npm run dev -w @lulu/davinci-resolve"
+    "dev:resolve": "npm run dev -w @lulu/davinci-resolve",
+    "publish:plugin-app": "node scripts/publish-plugin-app.mjs"
   },
   "engines": {
     "node": ">=18"

@@ -670,3 +670,22 @@ button:focus-visible, summary:focus-visible, .lulu-app a:focus-visible {
   cursor: pointer;
 }
 .lulu-field input[type="file"]::file-selector-button:hover { background: var(--hover); }
+
+/* Aviso de instalador desatualizado e rodapé de versões */
+.lulu-update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--yellow-faint);
+  border-bottom: 1px solid var(--yellow-line);
+  min-width: 0;
+}
+.lulu-update p { flex: 1 1 180px; min-width: 0; }
+.lulu-update.is-required { background: rgba(245, 158, 11, 0.14); border-bottom-color: rgba(245, 158, 11, 0.5); }
+
+.lulu-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.lulu-footer-versions { font-family: var(--mono); font-weight: 500; font-size: 12px; }
+.lulu-footer .lulu-ghost { min-height: 24px; padding: 2px 8px; font-size: 12px; }

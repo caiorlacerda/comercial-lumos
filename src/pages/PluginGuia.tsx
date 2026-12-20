@@ -252,8 +252,9 @@ const SECOES = [
   { id: 'instalar', titulo: '2. Instalar passo a passo' },
   { id: 'conectar', titulo: '3. Conectar sua conta' },
   { id: 'usar', titulo: '4. Guia de uso' },
-  { id: 'problemas', titulo: '5. Problemas e perguntas frequentes' },
-  { id: 'sem-plugin', titulo: '6. Alternativa sem plugin' },
+  { id: 'atualizacoes', titulo: '5. Atualizações automáticas' },
+  { id: 'problemas', titulo: '6. Problemas e perguntas frequentes' },
+  { id: 'sem-plugin', titulo: '7. Alternativa sem plugin' },
 ] as const;
 
 /** Cartão de download: o link é um <a download> (arquivo em public/downloads), nunca uma rota do app. */
@@ -369,11 +370,11 @@ export default function PluginGuia() {
               <p>
                 <strong className="font-semibold">O plugin funciona só no DaVinci Resolve Studio (versão paga).</strong> A versão gratuita
                 do Resolve não tem o menu Workflow Integrations, que é por onde o plugin abre. Na versão gratuita do Resolve, use o botão{' '}
-                <Nome>Exportar marcadores</Nome> (EDL, CSV ou FCPXML) no player de revisão do Lulu: veja a seção 6.
+                <Nome>Exportar marcadores</Nome> (EDL, CSV ou FCPXML) no player de revisão do Lulu: veja a seção 7.
               </p>
             </div>
             <Dica>
-              Escolha abaixo o seu editor: as seções 2 a 5 mostram o passo a passo dele. Na seção 2, escolha também o seu sistema (macOS
+              Escolha abaixo o seu editor: as seções 2 a 4 e 6 mostram o passo a passo dele. Na seção 2, escolha também o seu sistema (macOS
               ou Windows).
             </Dica>
             <Tabs
@@ -539,9 +540,42 @@ export default function PluginGuia() {
             </Panel>
           </section>
 
-          {/* 5 — Problemas */}
+          {/* 5 — Atualizações automáticas */}
+          <section className="space-y-4" aria-labelledby="atualizacoes">
+            <Titulo id="atualizacoes">5. Atualizações automáticas</Titulo>
+            <Panel title="A interface se atualiza sozinha">
+              <div className="space-y-3 text-sm leading-relaxed text-lumos-text-primary">
+                <p>
+                  A partir da <Nome>v0.3.0</Nome>, a interface do painel (telas, botões, comentários, respostas) se atualiza sozinha a cada
+                  novidade publicada no Lulu. Para receber, basta <Nome>fechar e abrir o painel</Nome> (ou clicar em <Nome>Verificar atualização</Nome>{' '}
+                  no rodapé). <Nome>Não precisa baixar nada</Nome> para atualizações da interface.
+                </p>
+                <ul className="list-disc space-y-1 pl-5 text-lumos-text-secondary">
+                  <li>
+                    <Nome>Só reinstale quando o painel avisar.</Nome> O instalador (a parte que conversa com o {nomeEditor}) muda raramente.
+                    Quando for preciso, aparece um aviso no topo do painel com o botão <Nome>Abrir página do plugin</Nome>; baixe o pacote novo
+                    aqui e rode o instalador de novo.
+                  </li>
+                  <li>
+                    <Nome>Sem internet, o painel abre normalmente</Nome>, com a versão que veio no instalador. O rodapé mostra{' '}
+                    <Nome>local (offline)</Nome>; com internet, mostra <Nome>atualizada online</Nome>.
+                  </li>
+                  <li>
+                    O rodapé mostra duas versões: a da <Nome>UI</Nome> (a interface, que se atualiza sozinha) e a do <Nome>Instalador</Nome>{' '}
+                    (o que você instalou).
+                  </li>
+                </ul>
+                <Dica>
+                  Quem está na v0.2.0 ou anterior precisa instalar a v0.3.0 <strong className="font-semibold">uma única vez, manualmente</strong>{' '}
+                  (baixe na seção 1). Depois disso, as atualizações da interface chegam sozinhas.
+                </Dica>
+              </div>
+            </Panel>
+          </section>
+
+          {/* 6 — Problemas */}
           <section className="space-y-4" aria-labelledby="problemas">
-            <Titulo id="problemas">5. Problemas e perguntas frequentes ({nomeEditor})</Titulo>
+            <Titulo id="problemas">6. Problemas e perguntas frequentes ({nomeEditor})</Titulo>
             <Panel title="Solução de problemas comuns">
               <dl className="space-y-4 text-sm leading-relaxed">
                 {doResolve ? <ProblemasResolve /> : <ProblemasPremiere />}
@@ -573,9 +607,9 @@ export default function PluginGuia() {
             </Panel>
           </section>
 
-          {/* 6 — Alternativa sem plugin */}
+          {/* 7 — Alternativa sem plugin */}
           <section className="space-y-4" aria-labelledby="sem-plugin">
-            <Titulo id="sem-plugin">6. Alternativa sem plugin</Titulo>
+            <Titulo id="sem-plugin">7. Alternativa sem plugin</Titulo>
             <Panel title="Exportar marcadores (EDL, CSV ou FCPXML)">
               <div className="space-y-3 text-sm leading-relaxed text-lumos-text-primary">
                 <p>

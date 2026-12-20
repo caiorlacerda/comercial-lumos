@@ -14,6 +14,9 @@ const fs = require("fs");
 const crypto = require("crypto");
 
 const PLUGIN_ID = "com.produtoralumos.lulu.resolve";
+/** Host do Lulu (único host fora Supabase/Google que o painel acessa) e a pasta onde o Lulu publica a interface do plugin. */
+const APP_HOST = "app.produtoralumos.com.br";
+const PLUGIN_APP_PATH_PREFIX = "/plugin-app/";
 const CHANNEL_CALL = "lulu:resolve:call";
 const CHANNEL_OPEN = "lulu:open-external";
 const CHANNEL_CHOOSE_FOLDER = "lulu:choose-export-folder";
@@ -116,7 +119,7 @@ function validateCall(method, args) {
   return { ok: true, spec: spec };
 }
 
-/** Só a tela de autorização do Lulu abre no navegador: https, host exato, sem usuário/porta, caminho /plugin/conectar. */
+/** Só duas telas do Lulu abrem no navegador: a de autorização (/plugin/conectar, com ?code opcional) e a página do plugin (/plugin). */
 function isAllowedExternalUrl(value) {
   if (typeof value !== "string" || value.length > 300) return false;
   let url;
@@ -126,10 +129,11 @@ function isAllowedExternalUrl(value) {
     return false;
   }
   if (url.protocol !== "https:") return false;
-  if (url.hostname !== "app.produtoralumos.com.br") return false;
+  if (url.hostname !== APP_HOST) return false;
   if (url.port !== "" || url.username !== "" || url.password !== "" || url.hash !== "") return false;
-  if (url.pathname !== "/plugin/conectar") return false;
   const keys = Array.from(url.searchParams.keys());
+  if (url.pathname === "/plugin") return keys.length === 0 && value.indexOf("?") === -1;
+  if (url.pathname !== "/plugin/conectar") return false;
   for (let i = 0; i < keys.length; i += 1) if (keys[i] !== "code") return false;
   if (keys.length > 1) return false;
   return true;
@@ -156,15 +160,19 @@ function jsonSafe(value) {
  *    o Drive pode responder em outro subdomínio de googleapis.com). Nada de "*" nem de http.
  *  - img-src: https qualquer (as miniaturas do vídeo vêm do host do Stream, que não é fixo), data: e blob:. Imagem não executa nada.
  *  - style-src com 'unsafe-inline': o React usa atributos style (sobreposição de desenhos, barras de progresso).
+ *  - Atualização automática da interface (client/loader.js): o loader baixa o manifest e os bundles de
+ *    https://app.produtoralumos.com.br/plugin-app/ (connect-src), confere o sha256 e só então executa o código a partir de um blob:
+ *    criado pelo próprio painel (script-src/style-src blob:). Por isso NÃO se libera o host do Lulu em script-src nem em style-src:
+ *    nenhum <script src="https://..."> externo executa; só arquivo local ou blob verificado.
  *  - Seleção de arquivo é <input type="file"> no próprio painel: o sandbox do Electron permite, nada a liberar aqui.
  */
 const CONTENT_SECURITY_POLICY = [
   "default-src 'none'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
+  "script-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline' blob:",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self' https://*.supabase.co https://*.googleapis.com",
+  "connect-src 'self' https://*.supabase.co https://*.googleapis.com https://app.produtoralumos.com.br",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
@@ -190,6 +198,14 @@ function isAllowedNetworkRequest(value, resourceType) {
   if (url.port !== "" && url.port !== "443") return false;
   if (resourceType === "image") return true;
   const host = url.hostname.toLowerCase();
+  // Interface publicada pelo Lulu: host EXATO (sem subdomínios), só /plugin-app/ e só script, stylesheet ou fetch (manifest/bundles).
+  if (host === APP_HOST) {
+    return (
+      url.pathname.indexOf(PLUGIN_APP_PATH_PREFIX) === 0 &&
+      url.pathname.indexOf("..") === -1 &&
+      (resourceType === "xhr" || resourceType === "fetch" || resourceType === "script" || resourceType === "stylesheet")
+    );
+  }
   return NETWORK_HOST_SUFFIXES.some(function (suffix) {
     return host.length > suffix.length && host.endsWith(suffix);
   });
