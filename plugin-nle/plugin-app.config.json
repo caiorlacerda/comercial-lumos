@@ -1,11 +1,21 @@
 {
-  "_": "Versões da PONTE NATIVA (o que só muda com uma nova instalação) e texto de novidades do manifest publicado em public/plugin-app/. Só mexa nas versões da ponte quando host/index.jsx, CSInterface.js, o loader, host/main.js, preload.js ou o manifest do editor mudarem.",
+  "_": "Versões da PONTE NATIVA (o que só muda com uma nova instalação) e texto de novidades do manifest publicado em public/plugin-app/. Só mexa nas versões da ponte quando host/index.jsx (Premiere), CSInterface.js, o loader, host/main.js, preload.js ou o manifest do editor mudarem.",
   "bridge": {
-    "premiere": { "version": "0.3.0", "latest": "0.3.0", "min": "0.3.0" },
-    "davinci": { "version": "0.3.0", "latest": "0.3.0", "min": "0.3.0" }
+    "premiere": {
+      "version": "0.3.1",
+      "latest": "0.3.1",
+      "min": "0.3.1"
+    },
+    "davinci": {
+      "version": "0.3.0",
+      "latest": "0.3.0",
+      "min": "0.3.0"
+    }
   },
   "changelog": [
-    "A interface do plugin agora se atualiza sozinha a cada novidade do Lulu: basta fechar e abrir o painel.",
-    "O painel avisa quando for preciso baixar o instalador de novo e mostra, no rodapé, a versão da interface e a do instalador."
+    "Corrige a comunicação do painel com o Premiere Pro (playhead e marcadores).",
+    "Corrige o TC inicial (zeroPoint) da sequência quando o Premiere devolve o valor em ticks.",
+    "Quando o Premiere não responde, o painel mostra erro de comunicação em vez de 'Nenhuma sequência ativa'.",
+    "Premiere: é preciso instalar a v0.3.1 uma vez (a correção fica na parte instalada do plugin)."
   ]
 }

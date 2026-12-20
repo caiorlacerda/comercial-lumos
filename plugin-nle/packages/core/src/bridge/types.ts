@@ -34,6 +34,12 @@ export interface NleBridge {
   seekToMs(timecodeMs: number, offsetMs: number): Promise<void>;
   syncMarkers(comments: Comment[], offsetMs: number): Promise<MarkerSyncResult>;
   onSequenceChange?(listener: (sequence: SequenceInfo | null) => void): () => void;
+  /**
+   * Erro de comunicação com o editor (o host não responde ou devolve lixo), já em português e pronto para mostrar.
+   * `null` quando voltou a responder. Diferente de "não há sequência aberta", que NÃO é erro. Chama o listener na hora
+   * com o estado atual.
+   */
+  onHostError?(listener: (message: string | null) => void): () => void;
   setTimecodeMode?(mode: TimecodeMode): void;
   updateMarker?(comment: Comment, offsetMs: number): Promise<MarkerSyncResult>;
   /**

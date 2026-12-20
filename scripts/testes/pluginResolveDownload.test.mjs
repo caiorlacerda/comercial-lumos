@@ -67,9 +67,9 @@ test('as constantes do Resolve apontam para o zip que está em public/downloads'
 });
 
 test('as constantes do Premiere continuam as mesmas', () => {
-  assert.equal(PLUGIN_ARQUIVO, 'Lulu-Premiere-CEP-v0.3.0.zip');
-  assert.equal(PLUGIN_CAMINHO_DO_DOWNLOAD, '/downloads/Lulu-Premiere-CEP-v0.3.0.zip');
-  assert.equal(PLUGIN_TAMANHO, '291 KB');
+  assert.equal(PLUGIN_ARQUIVO, 'Lulu-Premiere-CEP-v0.3.1.zip');
+  assert.equal(PLUGIN_CAMINHO_DO_DOWNLOAD, '/downloads/Lulu-Premiere-CEP-v0.3.1.zip');
+  assert.equal(PLUGIN_TAMANHO, '296 KB');
   assert.equal(PLUGIN_COMPATIBILIDADE, 'Adobe Premiere Pro 24, 25 e 26+ · macOS e Windows');
 });
 
@@ -94,7 +94,8 @@ test('o manifest do plugin tem o Id, o nome e o FilePath esperados', () => {
   const manifest = texto(zip(), 'com.produtoralumos.lulu.resolve/manifest.xml');
   assert.match(manifest, /<Id>com\.produtoralumos\.lulu\.resolve<\/Id>/);
   assert.match(manifest, /<Name>Lulu Revisão<\/Name>/);
-  assert.match(manifest, new RegExp(`<Version>${RESOLVE_VERSAO.replaceAll('.', '\\.')}</Version>`));
+  // A versão do manifest do Resolve é a da PONTE (host/main.js, preload.js): não mudou na v0.3.1, só o pacote e a interface.
+  assert.match(manifest, /<Version>0\.3\.0<\/Version>/);
   assert.match(manifest, /<FilePath>main\.js<\/FilePath>/);
   const pacote = JSON.parse(texto(zip(), 'com.produtoralumos.lulu.resolve/package.json'));
   assert.equal(pacote.main, 'main.js');

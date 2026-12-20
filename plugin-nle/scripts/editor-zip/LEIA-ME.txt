@@ -11,6 +11,12 @@ A extensão instalada fica na pasta com.produtoralumos.lulu.cep.
 
 NOVIDADES DA VERSÃO {{VERSAO}}
 ------------------------------
+- CORREÇÃO IMPORTANTE (v0.3.1): o painel não conseguia falar com o Premiere (aparecia "Nenhuma
+  sequência ativa" e "O Premiere não conseguiu executar o comando"). Agora o playhead, os
+  marcadores e o TC inicial da sequência funcionam. Se o Premiere não responder, o painel mostra
+  "Erro de comunicação com o Premiere" em vez de "Nenhuma sequência ativa".
+- Quem tem a v0.3.0 ou anterior precisa instalar esta v{{VERSAO}} UMA vez (a correção fica na parte
+  instalada do plugin, não na atualização automática). O painel antigo avisa isso no topo.
 - ATUALIZAÇÃO AUTOMÁTICA: a partir desta versão a interface do painel se atualiza sozinha a cada
   novidade publicada no Lulu. Basta fechar e abrir o painel (ou clicar em "Verificar atualização"
   no rodapé). Não precisa baixar nada para atualizações da interface. Offline, o painel abre com a

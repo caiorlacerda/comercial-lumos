@@ -1,6 +1,6 @@
 {
   "name": "@lulu/davinci-resolve",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "Painel da Lulu para o DaVinci Resolve Studio (Workflow Integration, Electron), reutilizando @lulu/core.",
@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@lulu/core": "0.3.0",
+    "@lulu/core": "0.3.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

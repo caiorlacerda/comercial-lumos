@@ -29,7 +29,7 @@ import { fpsIdFromNumber, labelForFps, type SequenceInfo } from "../timecode/seq
 import { placeComment, type TimecodeMode } from "../timecode/place";
 import { CalibrationBar } from "./CalibrationBar";
 import { CommentList } from "./CommentList";
-import { useActiveSequence, useDebounced } from "./hooks";
+import { useActiveSequence, useDebounced, useHostError } from "./hooks";
 import { LoginScreen, type PairingView } from "./LoginScreen";
 import { Logo } from "./Logo";
 import { ProjectPicker } from "./ProjectPicker";
@@ -138,6 +138,7 @@ export function LuluApp({ bridge, openExternal, simulated = false, hostName = "p
   const [projectsRefresh, setProjectsRefresh] = useState(0);
   const [pendingSelectId, setPendingSelectId] = useState<string | null>(null);
   const sequence = useActiveSequence(bridge);
+  const hostError = useHostError(bridge);
 
   const client = useMemo(
     () =>
@@ -596,6 +597,7 @@ export function LuluApp({ bridge, openExternal, simulated = false, hostName = "p
       </header>
       <CalibrationBar
         sequence={sequence}
+        hostError={hostError}
         versionFpsLabel={selected ? labelForFps(selected.version.fps) : null}
         calibration={calibration}
         offsetDraft={offsetDraft}

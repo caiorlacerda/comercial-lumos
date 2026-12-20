@@ -1,5 +1,5 @@
 // Rodar: node --test scripts/testes/pluginWiki.test.mjs
-// Wiki em /plugin (v0.3.0): índice por seções, abas de editor e de sistema, downloads da v0.3.0 e acesso de equipe e freela.
+// Wiki em /plugin (v0.3.1): índice por seções, abas de editor e de sistema, downloads da v0.3.1 e acesso de equipe e freela.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
@@ -28,7 +28,7 @@ test('a wiki mantém abas de editor e de sistema', () => {
   assert.ok(pagina.includes("{ id: 'windows', label: 'Windows' }"));
 });
 
-test('a wiki cobre o uso da v0.3.0 e o aviso do Resolve gratuito', () => {
+test('a wiki cobre o uso da v0.3.1 e o aviso do Resolve gratuito', () => {
   for (const trecho of [
     'Responder', 'Exportar desenhos PNG', 'Exportar PNG', 'Reconciliar marcadores', 'Enviar nova versão', 'Sincronizar marcadores',
     'WorkflowIntegration.node', 'PlayerDebugMode', 'Exportar marcadores', 'EDL', 'CSV', 'FCPXML', 'drop-frame', 'Acesso Freela',
@@ -37,16 +37,16 @@ test('a wiki cobre o uso da v0.3.0 e o aviso do Resolve gratuito', () => {
   ]) assert.ok(pagina.includes(trecho), trecho);
 });
 
-test('os dois downloads são da v0.3.0 e os zips das versões anteriores saíram', () => {
-  assert.equal(dl.PLUGIN_VERSAO, '0.3.0');
-  assert.equal(dl.RESOLVE_VERSAO, '0.3.0');
-  assert.equal(dl.PLUGIN_ARQUIVO, 'Lulu-Premiere-CEP-v0.3.0.zip');
-  assert.equal(dl.RESOLVE_ARQUIVO, 'Lulu-DaVinci-Resolve-v0.3.0.zip');
+test('os dois downloads são da v0.3.1 e os zips das versões anteriores saíram', () => {
+  assert.equal(dl.PLUGIN_VERSAO, '0.3.1');
+  assert.equal(dl.RESOLVE_VERSAO, '0.3.1');
+  assert.equal(dl.PLUGIN_ARQUIVO, 'Lulu-Premiere-CEP-v0.3.1.zip');
+  assert.equal(dl.RESOLVE_ARQUIVO, 'Lulu-DaVinci-Resolve-v0.3.1.zip');
   assert.match(pagina, /href=\{PLUGIN_CAMINHO_DO_DOWNLOAD\}\s+download=\{PLUGIN_ARQUIVO\}/);
   assert.match(pagina, /href=\{RESOLVE_CAMINHO_DO_DOWNLOAD\}\s+download=\{RESOLVE_ARQUIVO\}/);
   const arquivos = readdirSync(join(RAIZ, 'public/downloads'));
-  assert.ok(arquivos.includes('Lulu-Premiere-CEP-v0.3.0.zip'));
-  assert.ok(arquivos.includes('Lulu-DaVinci-Resolve-v0.3.0.zip'));
+  assert.ok(arquivos.includes('Lulu-Premiere-CEP-v0.3.1.zip'));
+  assert.ok(arquivos.includes('Lulu-DaVinci-Resolve-v0.3.1.zip'));
   assert.ok(!arquivos.some((n) => n.includes('v0.1.0') || n.includes('v0.2.0')), 'zips antigos removidos');
   assert.ok(!existsSync(join(RAIZ, 'public/downloads/Lulu-Premiere-CEP-v0.2.0.zip')));
   assert.ok(!existsSync(join(RAIZ, 'public/downloads/Lulu-DaVinci-Resolve-v0.2.0.zip')));

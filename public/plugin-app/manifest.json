@@ -1,22 +1,22 @@
 {
   "schema": 1,
-  "uiVersion": "0.3.0",
+  "uiVersion": "0.3.1",
   "premiere": {
-    "js": "premiere/panel.c38192217405.js",
+    "js": "premiere/panel.812a590731f0.js",
     "css": "premiere/style.f1db4f250d7e.css",
     "sha256": {
-      "js": "c38192217405fdec6e044da618ce2399721882b528442c2be485c8771af5cf1c",
+      "js": "812a590731f04eea8af123546e57ac1ef43e3abe07bd0638c4fdaa9b282d08ff",
       "css": "f1db4f250d7e37495b7c657bdd88858b70de65f2cee43675c53051533047a71b"
     },
-    "latestBridgeVersion": "0.3.0",
-    "minBridgeVersion": "0.3.0",
-    "latestInstallerVersion": "0.3.0"
+    "latestBridgeVersion": "0.3.1",
+    "minBridgeVersion": "0.3.1",
+    "latestInstallerVersion": "0.3.1"
   },
   "davinci": {
-    "js": "davinci/panel.ab0ce792e3ea.js",
+    "js": "davinci/panel.b77c7e0d7dfc.js",
     "css": "davinci/style.f1db4f250d7e.css",
     "sha256": {
-      "js": "ab0ce792e3ea5aebedb21fddd64316070d2a75b6da618ccf6c418a3d22b6b9ce",
+      "js": "b77c7e0d7dfc1b7991edbeff600bfb052dfdfb69495056c0e164576a92a027af",
       "css": "f1db4f250d7e37495b7c657bdd88858b70de65f2cee43675c53051533047a71b"
     },
     "latestBridgeVersion": "0.3.0",
@@ -24,12 +24,14 @@
     "latestInstallerVersion": "0.3.0"
   },
   "changelog": [
-    "A interface do plugin agora se atualiza sozinha a cada novidade do Lulu: basta fechar e abrir o painel.",
-    "O painel avisa quando for preciso baixar o instalador de novo e mostra, no rodapé, a versão da interface e a do instalador."
+    "Corrige a comunicação do painel com o Premiere Pro (playhead e marcadores).",
+    "Corrige o TC inicial (zeroPoint) da sequência quando o Premiere devolve o valor em ticks.",
+    "Quando o Premiere não responde, o painel mostra erro de comunicação em vez de 'Nenhuma sequência ativa'.",
+    "Premiere: é preciso instalar a v0.3.1 uma vez (a correção fica na parte instalada do plugin)."
   ],
   "downloads": {
-    "premiereUrl": "https://app.produtoralumos.com.br/downloads/Lulu-Premiere-CEP-v0.3.0.zip",
-    "davinciUrl": "https://app.produtoralumos.com.br/downloads/Lulu-DaVinci-Resolve-v0.3.0.zip",
+    "premiereUrl": "https://app.produtoralumos.com.br/downloads/Lulu-Premiere-CEP-v0.3.1.zip",
+    "davinciUrl": "https://app.produtoralumos.com.br/downloads/Lulu-DaVinci-Resolve-v0.3.1.zip",
     "pageUrl": "https://app.produtoralumos.com.br/plugin"
   }
 }

@@ -29,11 +29,26 @@ interface HostEnvelope {
   failed?: number;
 }
 
+/** Mensagem única para qualquer falha de comunicação com o host (nunca o "EvalScript error." cru, nem stack trace). */
+export const HOST_COMM_ERROR =
+  "Erro de comunicação com o Premiere. Feche e abra o painel; se continuar, confira se o instalador do plugin está atualizado em app.produtoralumos.com.br/plugin.";
+
+/** O host não respondeu ou respondeu algo que não é a resposta do plugin (≠ o Premiere recusar um comando). */
+export class HostCommError extends Error {
+  constructor(message: string = HOST_COMM_ERROR) {
+    super(message);
+    this.name = "HostCommError";
+  }
+}
+
+const MAX_HOST_ERROR_LENGTH = 160;
+
 function evalHost(cs: CSInterfaceHost, script: string): Promise<string> {
   return new Promise((resolve, reject) => {
     cs.evalScript(script, (result) => {
-      if (result === undefined || result === "EvalScript error.") {
-        reject(new Error("O Premiere não conseguiu executar o comando."));
+      // "" é resposta válida do $.evalFile (carrega o arquivo e não devolve nada); o parse recusa "" onde importa.
+      if (typeof result !== "string" || result.trim() === "EvalScript error.") {
+        reject(new HostCommError());
         return;
       }
       resolve(result);
@@ -45,10 +60,12 @@ function parseHost(raw: string): HostEnvelope {
   try {
     const once = JSON.parse(raw.trim()) as unknown;
     const value = typeof once === "string" ? (JSON.parse(once) as unknown) : once;
-    if (!value || typeof value !== "object") throw new Error("vazio");
+    if (!value || typeof value !== "object" || Array.isArray(value) || typeof (value as HostEnvelope).ok !== "boolean") {
+      throw new Error("vazio");
+    }
     return value as HostEnvelope;
   } catch {
-    throw new Error("Resposta inválida do Premiere.");
+    throw new HostCommError();
   }
 }
 
@@ -60,7 +77,9 @@ function translate(error: string | undefined): string {
   if (!error || error === "no_sequence") return "Nenhuma sequência ativa no Premiere.";
   if (error === "no_project") return "Nenhum projeto aberto no Premiere.";
   if (error === "missing_marker") return "Marcador inválido.";
-  return `O Premiere recusou o comando: ${error}`;
+  const text = String(error).replace(/\s+/g, " ").trim();
+  const short = text.length > MAX_HOST_ERROR_LENGTH ? `${text.slice(0, MAX_HOST_ERROR_LENGTH)}…` : text;
+  return `O Premiere recusou o comando: ${short}`;
 }
 
 function counts(parsed: HostEnvelope, clamped: number): MarkerSyncResult {
@@ -86,6 +105,9 @@ export class PremiereBridge implements NleBridge {
   private signature = "";
   private latest: SequenceInfo | null = null;
   private emitted = false;
+  private readonly errorListeners = new Set<(message: string | null) => void>();
+  private hostError: string | null = null;
+  private failures = 0;
   readonly pngExporter: PngExporter;
 
   /** `exporter` só existe para teste; no painel vale `window.cep.fs` (ou download, no navegador). */
@@ -192,6 +214,20 @@ export class PremiereBridge implements NleBridge {
     };
   }
 
+  onHostError(listener: (message: string | null) => void): () => void {
+    this.errorListeners.add(listener);
+    listener(this.hostError);
+    return () => {
+      this.errorListeners.delete(listener);
+    };
+  }
+
+  private setHostError(message: string | null): void {
+    if (message === this.hostError) return;
+    this.hostError = message;
+    for (const listener of this.errorListeners) listener(message);
+  }
+
   private async requireSequence(): Promise<SequenceInfo> {
     const sequence = await this.getActiveSequence();
     if (!sequence) throw new Error("Nenhuma sequência ativa no Premiere.");
@@ -206,7 +242,7 @@ export class PremiereBridge implements NleBridge {
       if (!root) throw new Error("Não encontrei a pasta da extensão no Premiere.");
       await evalHost(this.cs, `$.evalFile(new File(${JSON.stringify(`${root}/host/index.jsx`)}))`);
       const again = await evalHost(this.cs, "typeof luluHostPing === 'function' ? luluHostPing() : 'missing'");
-      if (again.trim() !== "ok") throw new Error("O host do Premiere não carregou.");
+      if (again.trim() !== "ok") throw new HostCommError();
     }
     this.ready = true;
   }
@@ -219,6 +255,8 @@ export class PremiereBridge implements NleBridge {
   private async poll(): Promise<void> {
     try {
       const sequence = await this.getActiveSequence();
+      this.failures = 0;
+      this.setHostError(null);
       const signature = sequence
         ? `${sequence.id}|${sequence.playheadTicks}|${sequence.zeroPointTicks}|${sequence.timebaseTicks}|${sequence.dropFrame}`
         : "none";
@@ -227,8 +265,11 @@ export class PremiereBridge implements NleBridge {
       this.latest = sequence;
       this.emitted = true;
       for (const listener of this.listeners) listener(sequence);
-    } catch {
-      // O Premiere às vezes recusa um eval enquanto renderiza. Mantém o último estado.
+    } catch (error) {
+      // O Premiere às vezes recusa um eval enquanto renderiza: uma falha isolada mantém o último estado. Duas seguidas
+      // (cerca de 2 s) viram aviso no painel, em vez de parecer "nenhuma sequência ativa".
+      this.failures += 1;
+      if (this.failures >= 2) this.setHostError(error instanceof Error ? error.message : HOST_COMM_ERROR);
     }
   }
 }
