@@ -1,0 +1,17 @@
+/**
+ * Pacote do plugin do Premiere Pro que a página /plugin oferece para baixar.
+ * Para publicar uma versão nova: gere o zip (npm run package:editor-zip dentro de plugin-nle/), troque os valores
+ * abaixo e o arquivo em public/downloads/. Sem imports: o teste em Node lê este arquivo direto.
+ */
+export const PLUGIN_VERSAO = '0.1.0';
+export const PLUGIN_PASTA_DO_PACOTE = `Lulu-Premiere-CEP-v${PLUGIN_VERSAO}`;
+export const PLUGIN_ARQUIVO = `${PLUGIN_PASTA_DO_PACOTE}.zip`;
+export const PLUGIN_CAMINHO_DO_DOWNLOAD = `/downloads/${PLUGIN_ARQUIVO}`;
+export const PLUGIN_TAMANHO = '139 KB';
+export const PLUGIN_COMPATIBILIDADE = 'Adobe Premiere Pro 24, 25 e 26+ · macOS e Windows';
+
+export const PLUGIN_PASTA_INSTALADA_MACOS = '~/Library/Application Support/Adobe/CEP/extensions/com.produtoralumos.lulu.cep';
+export const PLUGIN_PASTA_INSTALADA_WINDOWS = '%APPDATA%\\Adobe\\CEP\\extensions\\com.produtoralumos.lulu.cep';
+
+export const PLUGIN_COMANDO_MACOS = 'bash instalar-macos.sh';
+export const PLUGIN_COMANDO_WINDOWS = 'powershell -ExecutionPolicy Bypass -File .\\instalar-windows.ps1';

@@ -4,7 +4,7 @@
  * estar logado (o link não é público).
  */
 import { ehCaminhoDeRevisaoInterna } from './linkDeRevisao.ts';
-import { ehCaminhoDeConectarPlugin, caminhoDeConectarPlugin } from './pluginConectar.ts';
+import { ehCaminhoDeConectarPlugin, caminhoDeConectarPlugin, ehCaminhoDoGuiaDoPlugin } from './pluginConectar.ts';
 
 const CAMINHO_DE_TAREFA = /^\/tarefa\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CHAVE_DESTINO = 'lumos_destino_apos_login';
@@ -14,11 +14,12 @@ export const urlDaTarefa = (origem: string, id: string) => `${origem.replace(/\/
 export const ehCaminhoDeTarefa = (caminho: string) => CAMINHO_DE_TAREFA.test(caminho);
 
 /**
- * Destinos que o login aceita: link de tarefa, link da revisão interna de um vídeo (com a query) ou a tela de conectar o
- * plugin do Premiere/DaVinci (só /plugin/conectar?code=LULU-XXXX, nada além disso).
+ * Destinos que o login aceita: link de tarefa, link da revisão interna de um vídeo (com a query), a tela de conectar o
+ * plugin do Premiere/DaVinci (só /plugin/conectar?code=LULU-XXXX, nada além disso) ou o guia do plugin (só /plugin).
  */
 const destinoValido = (caminho: string) =>
-  ehCaminhoDeTarefa(caminho) || ehCaminhoDeRevisaoInterna(caminho) || ehCaminhoDeConectarPlugin(caminho);
+  ehCaminhoDeTarefa(caminho) || ehCaminhoDeRevisaoInterna(caminho) || ehCaminhoDeConectarPlugin(caminho)
+  || ehCaminhoDoGuiaDoPlugin(caminho);
 
 /**
  * Quem abre o link sem estar logado passa pelo login: guardamos para onde ia.

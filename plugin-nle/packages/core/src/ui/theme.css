@@ -1,0 +1,448 @@
+:root {
+  color-scheme: dark;
+  --bg: #141311;
+  --bg-2: #1d1b18;
+  --bg-3: #28241f;
+  --bg-4: #332e27;
+  --line: rgba(243, 232, 210, 0.1);
+  --text: #f4efe6;
+  --muted: #b7ab9a;
+  --faint: #7d7468;
+  --gold: #e0b15a;
+  --gold-2: #f3d7a1;
+  --ink: #1a140c;
+  --green: #3cba7a;
+  --red: #ef5d4c;
+  --orange: #f0a202;
+  --blue: #6eb0ff;
+  --cyan: #45d0cb;
+  --danger: #ffb4ac;
+  --shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+  --font: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --mono: "Cascadia Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+  --radius: 10px;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+button, input { font: inherit; color: inherit; }
+
+button { cursor: pointer; }
+
+button:disabled { cursor: not-allowed; opacity: 0.55; }
+
+.lulu-app {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background:
+    radial-gradient(900px 220px at 0% -10%, rgba(224, 177, 90, 0.16), transparent 55%),
+    var(--bg);
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.lulu-app p { margin: 0; }
+
+.lulu-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 12px 16px;
+}
+
+.lulu-scroll::-webkit-scrollbar { width: 10px; }
+.lulu-scroll::-webkit-scrollbar-thumb { background: #3c362e; border-radius: 99px; }
+
+.lulu-header, .lulu-login-hero {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.lulu-header {
+  padding: 12px 12px 8px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.lulu-brand {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+}
+
+.lulu-kicker {
+  margin: 0;
+  color: var(--gold);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.lulu-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.lulu-subtitle, .lulu-help, .lulu-meta, .lulu-empty {
+  color: var(--muted);
+}
+
+.lulu-subtitle { margin: 4px 0 0; }
+
+.lulu-help { margin-top: 6px; }
+
+
+.lulu-user {
+  display: flex;
+  flex-flow: row wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.lulu-user strong { font-size: 12px; }
+
+.lulu-login {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  margin: 0 auto;
+  width: min(420px, calc(100% - 24px));
+  padding: 22px 8px 28px;
+}
+
+.lulu-card, .lulu-panel, .lulu-comment, .lulu-suggestion {
+  background: rgba(29, 27, 24, 0.92);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.lulu-card { padding: 14px; margin-top: 14px; }
+
+.lulu-actions, .lulu-segment, .lulu-filters, .lulu-comment-actions, .lulu-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.lulu-button, .lulu-ghost, .lulu-chip, .lulu-tree-item, .lulu-comment-seek {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+}
+
+.lulu-button, .lulu-ghost, .lulu-chip {
+  min-height: 32px;
+  padding: 6px 10px;
+}
+
+.lulu-button {
+  background: var(--gold);
+  color: var(--ink);
+  font-weight: 680;
+}
+
+.lulu-button:hover:not(:disabled) { background: var(--gold-2); }
+
+.lulu-ghost, .lulu-chip {
+  background: var(--bg-3);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.lulu-ghost:hover:not(:disabled), .lulu-chip:hover:not(:disabled), .lulu-tree-item:hover {
+  background: var(--bg-4);
+}
+
+.lulu-chip[aria-pressed="true"], .lulu-segment button[aria-pressed="true"] {
+  background: var(--gold);
+  color: var(--ink);
+  border-color: transparent;
+  font-weight: 680;
+}
+
+.lulu-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.lulu-field span, .lulu-label {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.lulu-field input, .lulu-offset input {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: #100e0c;
+  border-radius: 8px;
+  padding: 8px 10px;
+  outline: none;
+}
+
+.lulu-field input:focus, .lulu-offset input:focus, button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.lulu-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--text);
+}
+
+.lulu-code {
+  margin: 8px 0;
+  font-family: var(--mono);
+  font-size: 28px;
+  letter-spacing: 0.08em;
+  color: var(--gold-2);
+}
+
+.lulu-status { min-height: 1.2em; }
+
+.lulu-banner, .lulu-note {
+  margin: 8px 12px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(239, 93, 76, 0.12);
+  color: var(--danger);
+}
+
+.lulu-note {
+  margin: 0 0 10px;
+  background: rgba(224, 177, 90, 0.1);
+  color: var(--gold-2);
+}
+
+.lulu-calibration {
+  margin: 0 12px 10px;
+  padding: 10px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  box-shadow: var(--shadow);
+}
+
+.lulu-calibration header, .lulu-comment-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.lulu-seq {
+  margin: 0;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lulu-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.lulu-stat {
+  background: #100e0c;
+  border-radius: 999px;
+  padding: 3px 8px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.lulu-offset {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: end;
+  margin-bottom: 8px;
+}
+
+.lulu-offset input { font-family: var(--mono); }
+
+.lulu-sync { width: 100%; justify-content: center; text-align: center; }
+
+.lulu-feedback {
+  min-height: 1.2em;
+  margin: 8px 0 0;
+  font-family: var(--mono);
+  color: var(--gold-2);
+}
+
+.lulu-suggestion {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  padding: 10px;
+  margin-bottom: 10px;
+}
+
+.lulu-project { margin-bottom: 8px; overflow: hidden; }
+
+.lulu-tree-item {
+  width: 100%;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.lulu-tree-item:last-child { border-bottom: 0; }
+
+.lulu-tree-item.is-selected { box-shadow: inset 3px 0 0 var(--gold); }
+
+.lulu-tree-item small, .lulu-breadcrumb small { display: block; color: var(--faint); }
+
+.lulu-video { padding-left: 8px; }
+
+.lulu-filters { margin: 8px 0; gap: 6px; }
+
+.lulu-chip { padding: 5px 8px; }
+
+.lulu-comment {
+  display: grid;
+  grid-template-columns: 4px 1fr;
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+
+.lulu-comment-accent { background: var(--faint); }
+.tone-green { background: var(--green); }
+.tone-red { background: var(--red); }
+.tone-orange { background: var(--orange); }
+.tone-blue { background: var(--blue); }
+.tone-cyan { background: var(--cyan); }
+
+.lulu-comment-main { padding: 8px 10px 10px; min-width: 0; }
+
+.lulu-comment-seek {
+  width: 100%;
+  padding: 0;
+}
+
+.lulu-comment.is-resolved .lulu-comment-body { color: var(--faint); }
+
+.lulu-tc {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--gold-2);
+  font-size: 12px;
+}
+
+.lulu-badge {
+  display: block;
+  margin: 2px 0;
+  font-weight: 650;
+}
+
+.lulu-comment-body {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+  color: var(--text);
+}
+
+.lulu-comment.is-open .lulu-comment-body {
+  display: block;
+  -webkit-line-clamp: unset;
+}
+
+.lulu-comment-actions { margin-top: 8px; }
+
+.lulu-comment-actions label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.lulu-frame {
+  position: relative;
+  margin-top: 8px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0c0b09;
+  aspect-ratio: 16 / 9;
+}
+
+.lulu-frame-fallback, .lulu-frame img, .lulu-frame svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.lulu-frame-fallback {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent 30%),
+    repeating-linear-gradient(90deg, #221e19 0 12px, #1a1714 12px 24px);
+}
+
+.lulu-frame img {
+  object-fit: fill;
+  display: none;
+}
+
+.lulu-frame img.is-ready { display: block; }
+
+.lulu-frame-note {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  margin: 0;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: var(--text);
+  font-size: 11px;
+}
+
+.lulu-breadcrumb {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.lulu-details { margin-top: 8px; }
+.lulu-details summary { cursor: pointer; color: var(--muted); }
+
+.lulu-footer {
+  padding: 8px 12px 12px;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; scroll-behavior: auto !important; }
+}

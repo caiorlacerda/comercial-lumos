@@ -1,0 +1,86 @@
+Lulu Revisão — painel para Adobe Premiere Pro 24, 25 e 26
+Versão {{VERSAO}}
+
+Este pacote já vem compilado. O editor não precisa instalar Node.js nem npm.
+
+O nome no menu do Premiere é: Lulu Revisão
+Caminho: Janela > Extensões > Lulu Revisão
+
+A extensão instalada fica na pasta com.produtoralumos.lulu.cep.
+
+
+MACOS
+-----
+1. Descompacte Lulu-Premiere-CEP-v{{VERSAO}}.zip.
+2. Dê um duplo clique em Instalar-macOS.command.
+   Se o macOS bloquear o arquivo, clique com o botão direito, escolha Abrir
+   e confirme. Ou abra o Terminal nessa pasta e rode:
+
+   bash instalar-macos.sh
+
+3. O script liga PlayerDebugMode = 1 para CSXS 11 e CSXS 12 e copia a extensão
+   para:
+
+   ~/Library/Application Support/Adobe/CEP/extensions/com.produtoralumos.lulu.cep
+
+4. Feche o Premiere Pro por completo e abra de novo.
+5. Abra uma sequência e vá em Janela > Extensões > Lulu Revisão.
+
+Se o painel não aparecer, confira no Terminal:
+
+   defaults read com.adobe.CSXS.11 PlayerDebugMode
+   defaults read com.adobe.CSXS.12 PlayerDebugMode
+
+Os dois precisam responder 1. Feche e abra o Premiere de novo.
+
+
+WINDOWS
+-------
+1. Descompacte Lulu-Premiere-CEP-v{{VERSAO}}.zip.
+2. Na pasta descompactada, abra o PowerShell e rode:
+
+   powershell -ExecutionPolicy Bypass -File .\instalar-windows.ps1
+
+3. O script grava PlayerDebugMode = 1 em
+   HKCU\Software\Adobe\CSXS.11 e CSXS.12
+   e copia a extensão para:
+
+   %APPDATA%\Adobe\CEP\extensions\com.produtoralumos.lulu.cep
+
+4. Feche o Premiere Pro por completo e abra de novo.
+5. Abra uma sequência e vá em Janela > Extensões > Lulu Revisão.
+
+Não é necessário rodar como administrador. O registro é do usuário atual.
+
+
+COMO TESTAR
+-----------
+Na primeira tela, marque "Modo demonstração (offline)" e entre como Equipe
+ou Acesso Freela. Esse modo não fala com o servidor.
+
+Para entrar com a conta da Lulu, desmarque a demonstração e use
+"Entrar com Lulu". Confirme o código LULU-XXXX no navegador.
+
+Com uma sequência aberta, escolha a versão do vídeo, ajuste o deslocamento
+se o playhead não cair no quadro certo e clique em "Sincronizar marcadores".
+
+
+ARQUIVO ZXP
+-----------
+lulu-revisao-unsigned.zxp é o mesmo pacote, sem assinatura.
+O Premiere não instala um ZXP sem assinatura. Para o teste, use os scripts
+acima. Para distribuir, assine com ZXPSignCmd e um certificado:
+
+  ZXPSignCmd -sign lulu-revisao-unsigned.zxp lulu-revisao.zxp certificado.p12 senha
+
+Depois instale o ZXP assinado com o ZXP Installer, o ExManCmd ou o
+Unified Plugin Installer Agent.
+
+
+O QUE TEM NA EXTENSÃO
+---------------------
+com.produtoralumos.lulu.cep/
+  CSXS/manifest.xml   descrição do painel (Premiere 24.0 até 99.9)
+  client/             painel já compilado (HTML, CSS e JavaScript)
+  host/index.jsx      comandos do Premiere (playhead e marcadores)
+  .debug              porta 8861, se for depurar o painel

@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@lulu/core": ["packages/core/src/index.ts"],
+      "@lulu/core/ui": ["packages/core/src/ui/index.ts"]
+    }
+  },
+  "include": [
+    "packages/core/src/**/*.ts",
+    "packages/core/src/**/*.tsx",
+    "packages/core/test/**/*.ts",
+    "packages/premiere-cep/src/**/*.ts",
+    "packages/premiere-cep/src/**/*.tsx",
+    "packages/premiere-cep/vite.config.ts"
+  ]
+}

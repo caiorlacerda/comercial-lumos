@@ -1,0 +1,6 @@
+{
+  "name": "@lulu/davinci-resolve",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Fase 2: adaptador Electron Workflow Integration do DaVinci Resolve Studio, reutilizando @lulu/core."
+}

@@ -78,6 +78,7 @@ const Equipamentos = lazy(() => import('@/pages/Equipamentos'));
 const FornecedorEditor = lazy(() => import('@/pages/FornecedorEditor'));
 const CadastroFornecedorPublico = lazy(() => import('@/pages/CadastroFornecedorPublico'));
 const PluginConectar = lazy(() => import('@/pages/PluginConectar'));
+const PluginGuia = lazy(() => import('@/pages/PluginGuia'));
 const DefinirSenha = lazy(() => import('@/pages/DefinirSenha'));
 const RevisaoPublica = lazy(() => import('@/pages/RevisaoPublica'));
 const PortfolioPublico = lazy(() => import('@/pages/PortfolioPublico'));
@@ -253,6 +254,17 @@ function FreelaWrapper({ children }: { children: React.ReactNode }) {
       <FreelaLayout>{children}</FreelaLayout>
     </>
   );
+}
+
+/**
+ * Páginas que servem equipe E freela (hoje, o guia do plugin do Premiere em /plugin): cada um entra no seu layout,
+ * com o mesmo portão de acesso (sem login → /login e volta; sem perfil; conta inativa). Nunca redireciona um para a área do outro.
+ */
+function PluginAcesso({ children }: { children: React.ReactNode }) {
+  const { profile } = useAuth();
+  return profile?.role === 'freela'
+    ? <FreelaWrapper>{children}</FreelaWrapper>
+    : <AuthWrapper>{children}</AuthWrapper>;
 }
 
 function VersionWatcher() {
@@ -446,6 +458,8 @@ function AppContent() {
           <Route path="/cadastro-fornecedor" element={<CadastroFornecedorPublico />} />
           {/* Login do plugin do Premiere/DaVinci: fora de AuthWrapper e FreelaWrapper, porque atende equipe E freela. */}
           <Route path="/plugin/conectar" element={<PluginConectar />} />
+          {/* Guia e download do plugin: equipe e freela, cada um no seu layout (por isso também fora dos dois wrappers). */}
+          <Route path="/plugin" element={<PluginAcesso><PluginGuia /></PluginAcesso>} />
           <Route path="/definir-senha" element={<DefinirSenha />} />
           <Route path="/redefinir-senha" element={<DefinirSenha />} />
           <Route path="/revisao/:token" element={<RevisaoPublica />} />
