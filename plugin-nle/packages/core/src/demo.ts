@@ -2,8 +2,8 @@ import type { Comment, CommentsResponse, ProjectSummary, UserKind } from "./api/
 
 const THUMBNAIL = null;
 
-function comment(input: Comment): Comment {
-  return input;
+function comment(input: Omit<Comment, "replies"> & { replies?: Comment["replies"] }): Comment {
+  return { ...input, replies: input.replies ?? [] };
 }
 
 const COMMERCIAL_V03: Comment[] = [
@@ -29,7 +29,7 @@ const COMMERCIAL_V03: Comment[] = [
       {
         id: "ann-rect",
         tool: "rect",
-        color: "#f0a202",
+        color: "#EFC700",
         points: [
           { x: 0.18, y: 0.12 },
           { x: 0.72, y: 0.48 },

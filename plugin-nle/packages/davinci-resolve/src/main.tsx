@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { LuluApp } from "@lulu/core/ui";
 import { createIpcResolveApi } from "./resolve/api";
+import { createIpcPngExporter } from "./resolve/exporter";
 import { MockNleBridge } from "./mockBridge";
 import { ResolveBridge } from "./resolveBridge";
 import type { LuluResolveBridge } from "./resolve";
@@ -26,7 +27,9 @@ function openExternal(url: string): void {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
-const bridge = host ? new ResolveBridge(createIpcResolveApi(callResolve)) : new MockNleBridge();
+const bridge = host
+  ? new ResolveBridge(createIpcResolveApi(callResolve), { pngExporter: createIpcPngExporter(host) })
+  : new MockNleBridge();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Elemento #root ausente.");

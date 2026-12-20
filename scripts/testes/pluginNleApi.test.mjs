@@ -289,7 +289,9 @@ test('montarVersao e montarComentarios: ordem, visibilidade e anotações', () =
   assert.deepEqual(todos[1].annotations, []);
   assert.equal(todos[1].resolved, true);
   assert.equal(todos[2].author_tipo, 'cliente');
-  assert.deepEqual(Object.keys(todos[0]), ['id', 'timecode_ms', 'author_name', 'author_tipo', 'body', 'resolved', 'created_at', 'annotations']);
+  // V2 só ACRESCENTA `replies` (sempre lista; vazia sem 4º argumento): nenhum campo da v0.1.0 mudou.
+  assert.deepEqual(Object.keys(todos[0]), ['id', 'timecode_ms', 'author_name', 'author_tipo', 'body', 'resolved', 'created_at', 'annotations', 'replies']);
+  assert.deepEqual(todos.map(x => x.replies), [[], [], [], []]);
   const semCliente = montarComentarios(lista, anot, { can_see_client_comments: false, can_resolve: true });
   assert.deepEqual(semCliente.map(x => x.id), ['a', 'b', 'c']);
 });

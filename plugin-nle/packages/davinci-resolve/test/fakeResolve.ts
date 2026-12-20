@@ -49,6 +49,11 @@ export class FakeResolve implements ResolveApi {
     return this.markers.delete(frame);
   }
 
+  /** Marcador do editor (sem customData da Lulu). */
+  addManual(frame: number, color = "Blue", name = "Anotação do editor", note = "não mexer", customData = "") {
+    this.markers.set(frame, { color, duration: 1, note, name, customData });
+  }
+
   luluMarkers() {
     return [...this.markers.entries()].filter(([, m]) => m.customData.startsWith("lulu:")).sort((a, b) => a[0] - b[0]);
   }
@@ -63,6 +68,7 @@ export function comment(partial: Partial<Comment> & Pick<Comment, "id">): Commen
     resolved: false,
     created_at: "2026-12-18T12:00:00.000Z",
     annotations: [],
+    replies: [],
     ...partial,
   };
 }

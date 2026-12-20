@@ -2,6 +2,8 @@
 // Dados da versão (fps, duração, miniatura) + comentários no timecode exato + anotações.
 //   Sem versão ou sem acesso: 404 sem_acesso (a mesma resposta, para não revelar ids).
 //   Freela sem ver_comentarios_cliente: os comentários do cliente (is_team = false) não saem.
+//   V2: cada comentário traz `replies` (respostas de review_comment_replies por created_at e id; [] quando não há). Só
+//   dos comentários que saem. Se a tabela ainda não existe (migration 2026122001 pendente), `replies` sai vazio.
 // Deploy: supabase functions deploy plugin-video-comments --no-verify-jwt --project-ref byntpekyfhzwfihjhzuo
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
@@ -73,10 +75,23 @@ serve(async (req) => {
       }
     }
 
+    // Respostas só dos comentários visíveis. Falha na leitura (ex.: migration pendente) não derruba a rota: v0.1.0 segue.
+    const respostas: Record<string, Linha[]> = {}
+    try {
+      for (const bloco of emBlocos(visiveis.map(c => c.id), 100)) {
+        const linhas = await lerPaginado<Linha>((de, ate) => db.from('review_comment_replies')
+          .select('id, comment_id, author_name, author_tipo, is_team, body, created_at')
+          .in('comment_id', bloco).order('created_at').order('id').range(de, ate))
+        for (const r of linhas) (respostas[r.comment_id] ||= []).push(r)
+      }
+    } catch (e) {
+      console.error('plugin-video-comments: respostas', (e as Error)?.message)
+    }
+
     return json({
       version: montarVersao(versao),
       permissions: permissoes,
-      comments: montarComentarios(comentarios, anotacoes, permissoes),
+      comments: montarComentarios(comentarios, anotacoes, permissoes, respostas),
     })
   } catch (e) {
     console.error('plugin-video-comments: erro', (e as Error)?.message)

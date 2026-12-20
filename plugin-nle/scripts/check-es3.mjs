@@ -31,7 +31,7 @@ for (let index = 0; index < lines.length; index += 1) {
   }
 }
 
-const required = ["getActiveSequenceInfo", "seekToTicks", "syncLuluMarkers", "updateSingleMarker", "luluHostPing"];
+const required = ["getActiveSequenceInfo", "seekToTicks", "syncLuluMarkers", "updateSingleMarker", "luluHostPing", "luluListMarkerIds", "luluRemoveMarkers"];
 for (const name of required) {
   if (!new RegExp(`function\\s+${name}\\s*\\(`).test(source)) problems.push(`${file} missing ${name}`);
 }

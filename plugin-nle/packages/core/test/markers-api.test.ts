@@ -28,6 +28,7 @@ function comment(partial: Partial<Comment> & Pick<Comment, "id" | "author_tipo">
     resolved: false,
     created_at: "2026-12-18T12:00:00.000Z",
     annotations: [],
+    replies: [],
     ...partial,
   };
 }
@@ -42,7 +43,7 @@ describe("marcadores", () => {
       id: "c2",
       author_tipo: "cliente",
       author_name: "Marina",
-      annotations: [{ id: "a", tool: "rect", color: "#f0a202", points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }],
+      annotations: [{ id: "a", tool: "rect", color: "#EFC700", points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }],
     }),
     comment({ id: "c3", author_tipo: "equipe", author_name: "Caio" }),
     comment({ id: "c4", author_tipo: "freela", author_name: "Helena" }),
@@ -131,7 +132,7 @@ describe("miniatura e desenho", () => {
 
   it("desenha seta, retângulo e traço, e ignora imagem", () => {
     const annotations: Annotation[] = [
-      { id: "r", tool: "rect", color: "#f0a202", points: [{ x: 0.1, y: 0.2 }, { x: 0.5, y: 0.6 }] },
+      { id: "r", tool: "rect", color: "#EFC700", points: [{ x: 0.1, y: 0.2 }, { x: 0.5, y: 0.6 }] },
       { id: "a", tool: "arrow", color: "#4aa3ff", points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] },
       { id: "d", tool: "draw", color: "#3ecfcf", points: [{ x: 0.1, y: 0.1 }, { x: 0.2, y: 0.3 }, { x: 0.4, y: 0.2 }] },
       { id: "i", tool: "image", color: "#fff", points: [] },
@@ -141,7 +142,7 @@ describe("miniatura e desenho", () => {
     const shapes = layoutAnnotations(annotations, 1000, 500);
     expect(shapes.map((shape) => shape.kind)).toEqual(["rect", "arrow", "path"]);
     const rect = shapes[0];
-    expect(rect).toMatchObject({ kind: "rect", x: 100, y: 100, width: 400, height: 200, color: "#f0a202" });
+    expect(rect).toMatchObject({ kind: "rect", x: 100, y: 100, width: 400, height: 200, color: "#EFC700" });
     const arrow = shapes[1];
     expect(arrow).toMatchObject({ kind: "arrow", x1: 0, y1: 0, x2: 1000, y2: 500 });
     const path = shapes[2];

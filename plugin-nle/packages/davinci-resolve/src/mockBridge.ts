@@ -7,9 +7,12 @@ import {
   type DesiredMarker,
   type MarkerSyncResult,
   type NleBridge,
+  type PngExporter,
   type SequenceInfo,
   type TimecodeMode,
 } from "@lulu/core";
+
+import { createDownloadPngExporter } from "./resolve/exporter";
 
 /** Timeline fictícia para desenvolver o painel em qualquer navegador, sem o DaVinci Resolve. */
 export class MockNleBridge implements NleBridge {
@@ -17,6 +20,8 @@ export class MockNleBridge implements NleBridge {
   private readonly markers = new Map<string, DesiredMarker>();
   private readonly listeners = new Set<(sequence: SequenceInfo | null) => void>();
   private mode: TimecodeMode = "media";
+  /** No navegador cada PNG vira um download (não há pasta de verdade). */
+  readonly pngExporter?: PngExporter = createDownloadPngExporter();
 
   constructor() {
     this.sequence = makeSequence({
@@ -56,6 +61,16 @@ export class MockNleBridge implements NleBridge {
 
   async updateMarker(comment: Comment, offsetMs: number): Promise<MarkerSyncResult> {
     return this.apply([comment], offsetMs);
+  }
+
+  async listLuluMarkerIds(): Promise<string[]> {
+    return [...this.markers.keys()];
+  }
+
+  async removeLuluMarkers(commentIds: string[]): Promise<number> {
+    let removed = 0;
+    for (const id of commentIds) if (this.markers.delete(id)) removed += 1;
+    return removed;
   }
 
   onSequenceChange(listener: (sequence: SequenceInfo | null) => void): () => void {

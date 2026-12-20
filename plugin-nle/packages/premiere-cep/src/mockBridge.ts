@@ -7,9 +7,11 @@ import {
   type DesiredMarker,
   type MarkerSyncResult,
   type NleBridge,
+  type PngExporter,
   type SequenceInfo,
   type TimecodeMode,
 } from "@lulu/core";
+import { createDownloadPngExporter } from "./exportFiles";
 
 /** Sequência fictícia para desenvolver o painel em qualquer navegador, sem o Premiere. */
 export class MockNleBridge implements NleBridge {
@@ -17,6 +19,7 @@ export class MockNleBridge implements NleBridge {
   private readonly markers = new Map<string, DesiredMarker>();
   private readonly listeners = new Set<(sequence: SequenceInfo | null) => void>();
   private mode: TimecodeMode = "media";
+  readonly pngExporter: PngExporter = createDownloadPngExporter();
 
   constructor() {
     this.sequence = makeSequence({
@@ -56,6 +59,16 @@ export class MockNleBridge implements NleBridge {
 
   async updateMarker(comment: Comment, offsetMs: number): Promise<MarkerSyncResult> {
     return this.apply([comment], offsetMs);
+  }
+
+  async listLuluMarkerIds(): Promise<string[]> {
+    return [...this.markers.keys()];
+  }
+
+  async removeLuluMarkers(ids: string[]): Promise<number> {
+    let removed = 0;
+    for (const id of ids) if (this.markers.delete(id)) removed += 1;
+    return removed;
   }
 
   onSequenceChange(listener: (sequence: SequenceInfo | null) => void): () => void {

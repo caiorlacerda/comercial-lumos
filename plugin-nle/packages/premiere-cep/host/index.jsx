@@ -2,6 +2,9 @@
  * Lulu Revisao — ExtendScript host (ES3).
  * Nao usar const, let, arrow functions, template strings ou virgula sobrando.
  * A tag de idempotencia fica em marker.comments: [lulu:<comment_id>]
+ * Marcador SEM a tag e do editor: nenhuma funcao daqui o altera ou remove.
+ * Funcoes chamadas pelo painel: luluHostPing, getActiveSequenceInfo, seekToTicks,
+ * syncLuluMarkers, updateSingleMarker, luluListMarkerIds, luluRemoveMarkers.
  * Cores: 0 verde, 1 vermelho, 2 roxo, 3 laranja, 4 amarelo, 5 branco, 6 azul, 7 ciano.
  */
 
@@ -92,6 +95,34 @@ function luluExtractId(comments) {
     return "";
   }
   return text.substring(start + token.length, end);
+}
+
+function luluExtractIds(comments) {
+  var ids = [];
+  if (!comments) {
+    return ids;
+  }
+  var text = String(comments);
+  var token = "[lulu:";
+  var from = 0;
+  var guard = 0;
+  while (guard < 200) {
+    var start = text.indexOf(token, from);
+    if (start < 0) {
+      break;
+    }
+    var end = text.indexOf("]", start);
+    if (end < 0) {
+      break;
+    }
+    var id = text.substring(start + token.length, end);
+    if (id) {
+      ids.push(id);
+    }
+    from = end + 1;
+    guard = guard + 1;
+  }
+  return ids;
 }
 
 function luluMarkerList(collection) {
@@ -239,5 +270,78 @@ function updateSingleMarker(payloadJson) {
     return syncLuluMarkers(JSON.stringify({ markers: [marker] }));
   } catch (err4) {
     return luluFail(err4);
+  }
+}
+
+
+function luluListMarkerIds() {
+  try {
+    if (!app || !app.project || !app.project.activeSequence) {
+      return luluFail("no_sequence");
+    }
+    var list = luluMarkerList(app.project.activeSequence.markers);
+    var ids = [];
+    var seen = {};
+    var i;
+    var j;
+    for (i = 0; i < list.length; i = i + 1) {
+      var found = luluExtractIds(list[i].comments);
+      for (j = 0; j < found.length; j = j + 1) {
+        if (!seen.hasOwnProperty(found[j])) {
+          seen[found[j]] = true;
+          ids.push(found[j]);
+        }
+      }
+    }
+    return luluJson({ ok: true, ids: ids });
+  } catch (err5) {
+    return luluFail(err5);
+  }
+}
+
+function luluRemoveMarkers(payloadJson) {
+  try {
+    if (!app || !app.project || !app.project.activeSequence) {
+      return luluFail("no_sequence");
+    }
+    var payload = JSON.parse(payloadJson);
+    var wanted = {};
+    var count = 0;
+    var requested = payload && payload.ids ? payload.ids : [];
+    var i;
+    var j;
+    for (i = 0; i < requested.length; i = i + 1) {
+      if (typeof requested[i] === "string" && requested[i] !== "") {
+        wanted[requested[i]] = true;
+        count = count + 1;
+      }
+    }
+    if (count === 0) {
+      return luluJson({ ok: true, removed: 0, failed: 0 });
+    }
+    var markers = app.project.activeSequence.markers;
+    var list = luluMarkerList(markers);
+    var removed = 0;
+    var failed = 0;
+    for (i = 0; i < list.length; i = i + 1) {
+      var tagged = luluExtractIds(list[i].comments);
+      var hit = false;
+      for (j = 0; j < tagged.length; j = j + 1) {
+        if (wanted.hasOwnProperty(tagged[j])) {
+          hit = true;
+        }
+      }
+      if (hit) {
+        try {
+          markers.deleteMarker(list[i]);
+          removed = removed + 1;
+        } catch (deleteError) {
+          failed = failed + 1;
+        }
+      }
+    }
+    return luluJson({ ok: true, removed: removed, failed: failed });
+  } catch (err6) {
+    return luluFail(err6);
   }
 }

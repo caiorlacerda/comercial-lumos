@@ -11,10 +11,15 @@
 
 const path = require("path");
 const fs = require("fs");
+const crypto = require("crypto");
 
 const PLUGIN_ID = "com.produtoralumos.lulu.resolve";
 const CHANNEL_CALL = "lulu:resolve:call";
 const CHANNEL_OPEN = "lulu:open-external";
+const CHANNEL_CHOOSE_FOLDER = "lulu:choose-export-folder";
+const CHANNEL_SAVE_PNG = "lulu:save-png-file";
+/** Lista branca de canais IPC. Qualquer outro canal não tem handler e é recusado pelo Electron. preload.js repete estes nomes (o teste confere). */
+const ALLOWED_CHANNELS = [CHANNEL_CALL, CHANNEL_OPEN, CHANNEL_CHOOSE_FOLDER, CHANNEL_SAVE_PNG];
 
 const MSG_NO_RESOLVE =
   "Não consegui conectar ao DaVinci Resolve. Reinstale o plugin pelo instalador do pacote.";
@@ -142,6 +147,193 @@ function jsonSafe(value) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Rede e CSP (puro)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Política de conteúdo do painel (meta no index.html do build: vite.config.ts injeta; o painel abre por file://).
+ *  - connect-src: só as Edge Functions do Supabase e o Google (envio de vídeo em https://www.googleapis.com/upload/drive/v3/...;
+ *    o Drive pode responder em outro subdomínio de googleapis.com). Nada de "*" nem de http.
+ *  - img-src: https qualquer (as miniaturas do vídeo vêm do host do Stream, que não é fixo), data: e blob:. Imagem não executa nada.
+ *  - style-src com 'unsafe-inline': o React usa atributos style (sobreposição de desenhos, barras de progresso).
+ *  - Seleção de arquivo é <input type="file"> no próprio painel: o sandbox do Electron permite, nada a liberar aqui.
+ */
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  "connect-src 'self' https://*.supabase.co https://*.googleapis.com",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-src 'none'",
+].join("; ");
+
+/** Hosts https que o painel pode chamar (fetch/XHR). `*.x` casa subdomínios, nunca o domínio "colado" (evilsupabase.co). */
+const NETWORK_HOST_SUFFIXES = [".supabase.co", ".googleapis.com"];
+
+/**
+ * Segunda trava (além do CSP), aplicada no processo principal em session.webRequest: pedidos http(s)/ws(s) do painel só passam
+ * para os hosts acima (qualquer recurso) ou, se for imagem, para qualquer https. file:// e devtools:// nem chegam aqui.
+ */
+function isAllowedNetworkRequest(value, resourceType) {
+  let url;
+  try {
+    url = new URL(String(value));
+  } catch (error) {
+    return false;
+  }
+  if (url.protocol !== "https:") return false;
+  if (url.username !== "" || url.password !== "") return false;
+  if (url.port !== "" && url.port !== "443") return false;
+  if (resourceType === "image") return true;
+  const host = url.hostname.toLowerCase();
+  return NETWORK_HOST_SUFFIXES.some(function (suffix) {
+    return host.length > suffix.length && host.endsWith(suffix);
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Exportar PNG para uma pasta (validação pura + serviço com dependências injetáveis)
+// ---------------------------------------------------------------------------------------------------------------------
+
+const PNG_MAX_BYTES = 50 * 1024 * 1024;
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const FILE_NAME_MAX = 120;
+const MAX_EXPORT_FOLDERS = 8;
+const MAX_NAME_SUFFIX = 999;
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+const MSG_NO_FOLDER = "Escolha a pasta de exportação de novo.";
+const MSG_SAVE_FAILED = "Não consegui gravar o arquivo na pasta escolhida.";
+
+/** Nome simples de PNG: sem caminho, sem controle, sem caractere proibido no Windows, sem arquivo oculto nem nome reservado. */
+function validatePngFileName(name) {
+  if (typeof name !== "string") return { ok: false, error: "Nome de arquivo inválido." };
+  if (name.length === 0 || name.length > FILE_NAME_MAX) return { ok: false, error: "Nome de arquivo inválido." };
+  if (!/\.png$/i.test(name)) return { ok: false, error: "O arquivo precisa terminar em .png." };
+  if (name.indexOf("..") !== -1 || name.indexOf("/") !== -1 || name.indexOf("\\") !== -1) {
+    return { ok: false, error: "Nome de arquivo inválido." };
+  }
+  for (let i = 0; i < name.length; i += 1) {
+    const code = name.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return { ok: false, error: "Nome de arquivo inválido." };
+  }
+  if (/[<>:"|?*]/.test(name)) return { ok: false, error: "Nome de arquivo inválido." };
+  if (name.charAt(0) === ".") return { ok: false, error: "Nome de arquivo inválido." };
+  if (path.basename(name) !== name) return { ok: false, error: "Nome de arquivo inválido." };
+  const stem = name.slice(0, -4);
+  if (stem.length === 0 || /[ .]$/.test(stem) || /^\s/.test(stem) || WINDOWS_RESERVED.test(stem)) {
+    return { ok: false, error: "Nome de arquivo inválido." };
+  }
+  return { ok: true };
+}
+
+/** base64 puro (sem "data:") → Buffer de um PNG de até 50 MB. Confere a assinatura de 8 bytes. */
+function decodePngBase64(base64) {
+  if (typeof base64 !== "string" || base64.length === 0) return { ok: false, error: "Imagem inválida." };
+  if (base64.length > Math.ceil((PNG_MAX_BYTES * 4) / 3) + 4) return { ok: false, error: "A imagem é grande demais." };
+  if (base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return { ok: false, error: "Imagem inválida." };
+  const bytes = Buffer.from(base64, "base64");
+  if (bytes.length > PNG_MAX_BYTES) return { ok: false, error: "A imagem é grande demais." };
+  if (bytes.length < PNG_SIGNATURE.length) return { ok: false, error: "Imagem inválida." };
+  for (let i = 0; i < PNG_SIGNATURE.length; i += 1) {
+    if (bytes[i] !== PNG_SIGNATURE[i]) return { ok: false, error: "A imagem não é um PNG." };
+  }
+  return { ok: true, bytes: bytes };
+}
+
+/** O arquivo final tem que ser exatamente <pasta>/<nome>: sem subpasta, sem subir um nível. */
+function isDirectChildOf(folder, target) {
+  const relative = path.relative(path.resolve(folder), path.resolve(target));
+  if (!relative || path.isAbsolute(relative)) return false;
+  if (relative === ".." || relative.indexOf(".." + path.sep) === 0) return false;
+  return relative.indexOf(path.sep) === -1 && relative.indexOf("/") === -1;
+}
+
+function folderDisplayName(folder) {
+  const name = path.basename(folder);
+  return name && name.length <= 200 ? name : "Pasta escolhida";
+}
+
+/**
+ * Exportação de PNG. O painel NUNCA escolhe caminho: quem escolhe a pasta é o editor, no diálogo do sistema, e o caminho
+ * fica só aqui, no processo principal (Map token -> caminho, só desta sessão). O painel recebe { token, name } (name = nome da
+ * pasta, nunca o caminho completo) e depois só pede "grave este PNG nesta pasta (token)".
+ *
+ * Política de nome: NUNCA sobrescreve. Se `nome.png` já existe, grava `nome-2.png`, `nome-3.png`... e devolve o nome final.
+ * A gravação usa a flag "wx" (falha se existir, inclusive link simbólico), então não há corrida entre checar e gravar.
+ *
+ * deps: { dialog, fs (com .promises), randomUUID, getWindow(): janela do painel | null }.
+ */
+function createExportService(deps) {
+  const folders = new Map(); // token -> caminho absoluto
+
+  function trusted(event) {
+    const win = deps.getWindow();
+    return Boolean(win) && Boolean(event) && event.sender === win.webContents;
+  }
+
+  async function chooseFolder(event) {
+    if (!trusted(event)) return fail("Origem não permitida.");
+    const win = deps.getWindow();
+    try {
+      const result = await deps.dialog.showOpenDialog(win, { properties: ["openDirectory", "createDirectory"] });
+      if (!result || result.canceled || !Array.isArray(result.filePaths) || typeof result.filePaths[0] !== "string") return ok(null);
+      const chosen = path.resolve(result.filePaths[0]);
+      let token = null;
+      for (const entry of folders) if (entry[1] === chosen) token = entry[0];
+      if (token === null) {
+        token = deps.randomUUID();
+        folders.set(token, chosen);
+        while (folders.size > MAX_EXPORT_FOLDERS) folders.delete(folders.keys().next().value);
+      }
+      return ok({ token: token, name: folderDisplayName(chosen) });
+    } catch (error) {
+      return fail("Não foi possível abrir a escolha de pasta.");
+    }
+  }
+
+  async function savePng(event, payload) {
+    if (!trusted(event)) return fail("Origem não permitida.");
+    const input = payload && typeof payload === "object" ? payload : {};
+    if (typeof input.folderToken !== "string" || !folders.has(input.folderToken)) return fail(MSG_NO_FOLDER);
+    const name = validatePngFileName(input.fileName);
+    if (!name.ok) return fail(name.error);
+    const decoded = decodePngBase64(input.base64);
+    if (!decoded.ok) return fail(decoded.error);
+
+    const folder = folders.get(input.folderToken);
+    try {
+      const stat = await deps.fs.promises.stat(folder);
+      if (!stat.isDirectory()) return fail(MSG_NO_FOLDER);
+    } catch (error) {
+      return fail(MSG_NO_FOLDER);
+    }
+
+    const stem = input.fileName.slice(0, -4);
+    const extension = input.fileName.slice(-4);
+    for (let attempt = 1; attempt <= MAX_NAME_SUFFIX; attempt += 1) {
+      const finalName = attempt === 1 ? input.fileName : stem + "-" + attempt + extension;
+      if (finalName.length > FILE_NAME_MAX + 6) return fail(MSG_SAVE_FAILED);
+      const target = path.join(folder, finalName);
+      if (!isDirectChildOf(folder, target)) return fail("Nome de arquivo inválido.");
+      try {
+        await deps.fs.promises.writeFile(target, decoded.bytes, { flag: "wx" });
+        return ok({ fileName: finalName });
+      } catch (error) {
+        if (error && error.code === "EEXIST") continue;
+        return fail(MSG_SAVE_FAILED);
+      }
+    }
+    return fail("Já existem arquivos demais com esse nome na pasta.");
+  }
+
+  return { chooseFolder: chooseFolder, savePng: savePng, folderCount: function () { return folders.size; } };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Execução (precisa do Resolve)
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -225,6 +417,7 @@ function start() {
   const BrowserWindow = electron.BrowserWindow;
   const ipcMain = electron.ipcMain;
   const shell = electron.shell;
+  const dialog = electron.dialog;
 
   const state = { resolve: null, error: MSG_NO_RESOLVE, enqueue: createQueue(), native: null, window: null };
 
@@ -232,12 +425,22 @@ function start() {
     return Boolean(state.window) && event.sender === state.window.webContents;
   }
 
-  ipcMain.handle(CHANNEL_CALL, function (event, payload) {
-    if (!trusted(event)) return fail("Origem não permitida.");
-    return handleCall(state, payload);
+  const exportService = createExportService({
+    dialog: dialog,
+    fs: fs,
+    randomUUID: crypto.randomUUID,
+    getWindow: function () {
+      return state.window;
+    },
   });
 
-  ipcMain.handle(CHANNEL_OPEN, async function (event, url) {
+  // Todos os canais passam por esta tabela; só entram os da lista branca ALLOWED_CHANNELS.
+  const handlers = {};
+  handlers[CHANNEL_CALL] = function (event, payload) {
+    if (!trusted(event)) return fail("Origem não permitida.");
+    return handleCall(state, payload);
+  };
+  handlers[CHANNEL_OPEN] = async function (event, url) {
     if (!trusted(event)) return fail("Origem não permitida.");
     if (!isAllowedExternalUrl(url)) return fail("Endereço não permitido.");
     try {
@@ -246,7 +449,26 @@ function start() {
     } catch (error) {
       return fail("Não foi possível abrir o navegador.");
     }
+  };
+  handlers[CHANNEL_CHOOSE_FOLDER] = function (event) {
+    return exportService.chooseFolder(event);
+  };
+  handlers[CHANNEL_SAVE_PNG] = function (event, payload) {
+    return exportService.savePng(event, payload);
+  };
+  Object.keys(handlers).forEach(function (channel) {
+    if (ALLOWED_CHANNELS.indexOf(channel) === -1) throw new Error("Canal IPC fora da lista branca: " + channel);
+    ipcMain.handle(channel, handlers[channel]);
   });
+
+  // Trava de rede do painel (além do CSP do index.html): só os hosts de isAllowedNetworkRequest. file:// não passa por aqui.
+  function installNetworkFilter() {
+    const session = electron.session && electron.session.defaultSession;
+    if (!session || !session.webRequest) return;
+    session.webRequest.onBeforeRequest({ urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] }, function (details, callback) {
+      callback({ cancel: !isAllowedNetworkRequest(details.url, details.resourceType) });
+    });
+  }
 
   function createWindow() {
     const win = new BrowserWindow({
@@ -277,6 +499,7 @@ function start() {
   }
 
   app.whenReady().then(async function () {
+    installNetworkFilter();
     state.native = loadNativeModule(
       nativeModuleCandidates(process.platform, process.env, __dirname),
       function (file) {
@@ -306,12 +529,22 @@ module.exports = {
   PLUGIN_ID,
   CHANNEL_CALL,
   CHANNEL_OPEN,
+  CHANNEL_CHOOSE_FOLDER,
+  CHANNEL_SAVE_PNG,
+  ALLOWED_CHANNELS,
+  CONTENT_SECURITY_POLICY,
+  PNG_MAX_BYTES,
   MSG_NO_RESOLVE,
   MSG_NO_TIMELINE,
   ALLOWED_METHODS: Object.keys(ALLOWED),
   nativeModuleCandidates,
   validateCall,
   isAllowedExternalUrl,
+  isAllowedNetworkRequest,
+  validatePngFileName,
+  decodePngBase64,
+  isDirectChildOf,
+  createExportService,
   runCall,
   createQueue,
   handleCall,

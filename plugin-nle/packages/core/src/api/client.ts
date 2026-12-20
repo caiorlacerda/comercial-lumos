@@ -13,7 +13,14 @@ import type {
   LuluUser,
   ProjectSummary,
   ProjectsResponse,
+  Reply,
+  ReplyResponse,
   ResolveResponse,
+  UploadCompleteResponse,
+  UploadInitRequest,
+  UploadInitResponse,
+  UploadStatus,
+  UploadedVersion,
   UserKind,
   VersionDetail,
   VersionSummary,
@@ -115,6 +122,24 @@ function readAnnotation(value: unknown): Annotation | null {
   return { id, tool, color, points };
 }
 
+function readReply(value: unknown): Reply | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.id !== "string" || !value.id) return null;
+  return {
+    id: value.id,
+    author_name: typeof value.author_name === "string" ? value.author_name : "",
+    author_tipo: readAuthor(value.author_tipo),
+    is_team: typeof value.is_team === "boolean" ? value.is_team : true,
+    body: typeof value.body === "string" ? value.body : "",
+    created_at: typeof value.created_at === "string" ? value.created_at : "",
+  };
+}
+
+function readReplies(value: unknown): Reply[] {
+  if (!Array.isArray(value)) return [];
+  return value.map(readReply).filter((item): item is Reply => item !== null);
+}
+
 function readComment(value: unknown): Comment {
   if (!isRecord(value)) invalid(value);
   const annotations = Array.isArray(value.annotations)
@@ -129,6 +154,7 @@ function readComment(value: unknown): Comment {
     resolved: reqBoolean(value, "resolved"),
     created_at: typeof value.created_at === "string" ? value.created_at : "",
     annotations,
+    replies: readReplies(value.replies),
   };
 }
 
@@ -190,6 +216,16 @@ function readPermissions(value: unknown): CommentPermissions {
   };
 }
 
+function readUploadedVersion(value: unknown): UploadedVersion {
+  if (!isRecord(value)) invalid(value);
+  return {
+    id: reqString(value, "id"),
+    numero: reqNumber(value, "numero"),
+    group_id: typeof value.group_id === "string" ? value.group_id : null,
+    file_name: typeof value.file_name === "string" ? value.file_name : "",
+  };
+}
+
 function readUser(value: unknown): LuluUser {
   if (!isRecord(value)) invalid(value);
   const kind = value.kind;
@@ -221,7 +257,11 @@ export class LuluClient {
     this.baseUrl = (options.baseUrl?.trim() || DEFAULT_API_BASE_URL).replace(/\/+$/, "");
     this.token = options.token ?? null;
     this.anonKey = options.anonKey?.trim() ? options.anonKey.trim() : null;
-    this.fetchImpl = options.fetchImpl ?? fetch;
+    // O fetch nativo do navegador (CEP e Electron) lança "Illegal invocation" se for chamado com outro `this`
+    // que não seja o objeto global. Por isso nunca guardamos o fetch cru como método da instância: o wrapper
+    // sempre chama com `this` = globalThis, e quem repassa `this.fetchImpl` (withToken) continua protegido.
+    const base: typeof fetch = options.fetchImpl ?? ((...args) => globalThis.fetch(...args));
+    this.fetchImpl = (input, init) => base.call(globalThis, input, init);
   }
 
   withToken(token: string | null): LuluClient {
@@ -302,6 +342,47 @@ export class LuluClient {
     });
   }
 
+  replyToComment(commentId: string, body: string): Promise<ReplyResponse> {
+    return this.request("/plugin-comment-reply", {
+      method: "POST",
+      auth: true,
+      body: { comment_id: commentId, body },
+    }).then((payload) => {
+      if (!isRecord(payload)) invalid(payload);
+      // A função devolve a resposta no formato de `replies`; aceita também `{ reply: {...} }`.
+      const reply = readReply(isRecord(payload.reply) ? payload.reply : payload);
+      if (!reply) invalid(payload);
+      return { reply };
+    });
+  }
+
+  initVideoUpload(request: UploadInitRequest): Promise<UploadInitResponse> {
+    return this.request("/plugin-video-upload-init", { method: "POST", auth: true, body: request }).then((payload) => {
+      if (!isRecord(payload)) invalid(payload);
+      return {
+        upload_id: reqString(payload, "upload_id"),
+        upload_url: assertHttpUrl(reqString(payload, "upload_url")),
+        file_name_final: reqString(payload, "file_name_final"),
+      };
+    });
+  }
+
+  completeVideoUpload(uploadId: string, note?: string | null): Promise<UploadCompleteResponse> {
+    const body: Record<string, unknown> = { upload_id: uploadId };
+    if (note && note.trim()) body.nota = note.trim();
+    return this.request("/plugin-video-upload-complete", { method: "POST", auth: true, body }).then((payload) => {
+      if (!isRecord(payload)) invalid(payload);
+      const status = payload.status;
+      if (status !== "incompleto" && status !== "processando" && status !== "registrada") invalid(payload);
+      const received = typeof payload.received === "number" && Number.isFinite(payload.received) ? payload.received : null;
+      return {
+        status: status as UploadStatus,
+        received,
+        version: payload.version == null ? null : readUploadedVersion(payload.version),
+      };
+    });
+  }
+
   private async request(path: string, options: RequestOptions): Promise<unknown> {
     if (options.auth && !this.token) {
       throw new LuluApiError("Faça login na Lulu para continuar.", 401);
@@ -323,6 +404,8 @@ export class LuluClient {
         body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       });
     } catch (error) {
+      // Diagnóstico para quem abre o console do painel; o usuário só vê a mensagem amigável.
+      console.warn("[Lulu] falha de rede em", path, error);
       throw new LuluApiError("Sem conexão com a Lulu. Verifique a internet e tente de novo.", 0, error);
     }
 

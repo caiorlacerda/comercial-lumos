@@ -21,6 +21,10 @@ interface CommentListProps {
   onSeek: (comment: Comment) => void;
   onToggleResolved: (comment: Comment) => void;
   onToggleDrawing: (commentId: string) => void;
+  canReply?: boolean;
+  onReply?: (comment: Comment, body: string) => Promise<void>;
+  onExportPng?: (comment: Comment) => void;
+  exportingId?: string | null;
 }
 
 export function CommentList(props: CommentListProps) {
@@ -55,6 +59,10 @@ export function CommentList(props: CommentListProps) {
           onSeek={props.onSeek}
           onToggleResolved={props.onToggleResolved}
           onToggleDrawing={props.onToggleDrawing}
+          canReply={props.canReply}
+          onReply={props.onReply}
+          onExportPng={props.onExportPng}
+          exporting={props.exportingId === comment.id}
         />
       ))}
     </section>

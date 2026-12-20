@@ -1,0 +1,5 @@
+Fontes embutidas no painel (subconjunto latin, formato woff2), ambas sob a SIL Open Font License 1.1
+(https://openfontlicense.org):
+- DM Sans (variável, pesos 400-600) - Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)
+- JetBrains Mono (peso 500)        - Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+Obtidas do Google Fonts. Ficam dentro do plugin para o painel abrir offline e por file://, sem carregar nada da internet.

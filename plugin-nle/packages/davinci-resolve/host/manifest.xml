@@ -3,7 +3,7 @@
     <Plugin>
         <Id>com.produtoralumos.lulu.resolve</Id>
         <Name>Lulu Revisão</Name>
-        <Version>0.1.0</Version>
+        <Version>0.2.0</Version>
         <Description>Comentários da revisão do Lulu na timeline do DaVinci Resolve Studio.</Description>
         <FilePath>main.js</FilePath>
     </Plugin>
