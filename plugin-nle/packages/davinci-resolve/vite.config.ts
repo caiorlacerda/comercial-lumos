@@ -41,6 +41,8 @@ export default defineConfig({
     outDir: "dist/client",
     emptyOutDir: true,
     cssCodeSplit: false,
+    // As fontes woff2 do painel (~58 KB) entram no CSS como data:, sem depender de caminho relativo em file://.
+    assetsInlineLimit: 100000,
     target: "chrome100",
     sourcemap: true,
     rollupOptions: {

@@ -61,7 +61,7 @@ export function ReplyThread({ replies, canReply, onReply }: ReplyThreadProps) {
             <li key={reply.id} className="lulu-reply">
               <p className="lulu-reply-head">
                 <strong>{reply.author_name || "Sem nome"}</strong>
-                <span className="lulu-reply-tag">{AUTHOR_LABEL[reply.author_tipo]}</span>
+                <span className={`lulu-reply-tag lulu-tag-${reply.author_tipo}`}>{AUTHOR_LABEL[reply.author_tipo]}</span>
                 <span className="lulu-reply-time">{formatReplyTime(reply.created_at)}</span>
               </p>
               <p className="lulu-reply-body">{reply.body}</p>

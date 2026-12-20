@@ -7,7 +7,7 @@ export const PLUGIN_VERSAO = '0.2.0';
 export const PLUGIN_PASTA_DO_PACOTE = `Lulu-Premiere-CEP-v${PLUGIN_VERSAO}`;
 export const PLUGIN_ARQUIVO = `${PLUGIN_PASTA_DO_PACOTE}.zip`;
 export const PLUGIN_CAMINHO_DO_DOWNLOAD = `/downloads/${PLUGIN_ARQUIVO}`;
-export const PLUGIN_TAMANHO = '158 KB';
+export const PLUGIN_TAMANHO = '278 KB';
 export const PLUGIN_COMPATIBILIDADE = 'Adobe Premiere Pro 24, 25 e 26+ · macOS e Windows';
 
 export const PLUGIN_PASTA_INSTALADA_MACOS = '~/Library/Application Support/Adobe/CEP/extensions/com.produtoralumos.lulu.cep';
@@ -24,7 +24,7 @@ export const RESOLVE_VERSAO = '0.2.0';
 export const RESOLVE_PASTA_DO_PACOTE = `Lulu-DaVinci-Resolve-v${RESOLVE_VERSAO}`;
 export const RESOLVE_ARQUIVO = `${RESOLVE_PASTA_DO_PACOTE}.zip`;
 export const RESOLVE_CAMINHO_DO_DOWNLOAD = `/downloads/${RESOLVE_ARQUIVO}`;
-export const RESOLVE_TAMANHO = '89 KB';
+export const RESOLVE_TAMANHO = '150 KB';
 export const RESOLVE_COMPATIBILIDADE = 'DaVinci Resolve Studio 18, 19, 20+ · macOS e Windows';
 
 // Pastas do SISTEMA (a pasta do usuário não serve para o Resolve).

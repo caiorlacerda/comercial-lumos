@@ -29,7 +29,7 @@ const COMMERCIAL_V03: Comment[] = [
       {
         id: "ann-rect",
         tool: "rect",
-        color: "#f0a202",
+        color: "#EFC700",
         points: [
           { x: 0.18, y: 0.12 },
           { x: 0.72, y: 0.48 },

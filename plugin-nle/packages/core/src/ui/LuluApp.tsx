@@ -36,6 +36,7 @@ import { ProjectPicker } from "./ProjectPicker";
 import { hostText, type HostName } from "./hostText";
 import { ReconcilePanel } from "./ReconcilePanel";
 import { UploadPanel } from "./UploadPanel";
+import { useTheme } from "./theme";
 
 export interface LuluAppProps {
   bridge: NleBridge;
@@ -99,6 +100,7 @@ function timebaseForVersion(fps: number): { ticksPerFrame: bigint; nominal: numb
 
 export function LuluApp({ bridge, openExternal, simulated = false, hostName = "premiere" }: LuluAppProps) {
   const store = useMemo(() => createBrowserStore(), []);
+  const { theme, toggle: toggleTheme } = useTheme();
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings(store));
   const [session, setSession] = useState<Session | null>(() => loadSession(store));
   const [pairing, setPairing] = useState<Pairing | null>(null);
@@ -518,6 +520,7 @@ export function LuluApp({ bridge, openExternal, simulated = false, hostName = "p
       <div id="lulu-root" className="lulu-app">
         <LoginScreen
           host={hostName}
+          theme={theme}
           settings={settings}
           onSettings={(next) => {
             setSettings(next);
@@ -552,7 +555,7 @@ export function LuluApp({ bridge, openExternal, simulated = false, hostName = "p
     <div id="lulu-root" className="lulu-app">
       <header className="lulu-header">
         <div className="lulu-brand">
-          <Logo />
+          <Logo theme={theme} />
           <div>
             <p className="lulu-kicker">Lulu Revisão</p>
             <h1 className="lulu-title">{displayName}</h1>
@@ -570,6 +573,15 @@ export function LuluApp({ bridge, openExternal, simulated = false, hostName = "p
               </button>
             </div>
           ) : null}
+          <button
+            type="button"
+            className="lulu-theme-toggle"
+            onClick={toggleTheme}
+            aria-label={theme === "dark" ? "Usar tema claro" : "Usar tema escuro"}
+            title={theme === "dark" ? "Tema claro" : "Tema escuro"}
+          >
+            {theme === "dark" ? "Claro" : "Escuro"}
+          </button>
           <button type="button" className="lulu-ghost" onClick={logout}>
             Sair
           </button>

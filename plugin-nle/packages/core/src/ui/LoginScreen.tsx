@@ -3,6 +3,7 @@ import type { UserKind } from "../api/types";
 import { formatPairingCode } from "../api/pairing";
 import { Logo } from "./Logo";
 import { hostText, type HostName } from "./hostText";
+import type { ThemeName } from "./theme";
 
 export interface PairingView {
   code: string;
@@ -25,6 +26,7 @@ interface LoginScreenProps {
   onOpenAuthorize: () => void;
   onEnterDemo: () => void;
   host?: HostName;
+  theme?: ThemeName;
 }
 
 function expiresLabel(iso: string): string | null {
@@ -43,7 +45,7 @@ export function LoginScreen(props: LoginScreenProps) {
   return (
     <main className="lulu-login">
       <div className="lulu-login-hero">
-        <Logo size={36} />
+        <Logo size={36} theme={props.theme} />
         <div>
           <p className="lulu-kicker">Produtora Lumos</p>
           <h1 className="lulu-title">Lulu Revisão</h1>

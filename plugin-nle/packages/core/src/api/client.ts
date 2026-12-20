@@ -257,7 +257,11 @@ export class LuluClient {
     this.baseUrl = (options.baseUrl?.trim() || DEFAULT_API_BASE_URL).replace(/\/+$/, "");
     this.token = options.token ?? null;
     this.anonKey = options.anonKey?.trim() ? options.anonKey.trim() : null;
-    this.fetchImpl = options.fetchImpl ?? fetch;
+    // O fetch nativo do navegador (CEP e Electron) lança "Illegal invocation" se for chamado com outro `this`
+    // que não seja o objeto global. Por isso nunca guardamos o fetch cru como método da instância: o wrapper
+    // sempre chama com `this` = globalThis, e quem repassa `this.fetchImpl` (withToken) continua protegido.
+    const base: typeof fetch = options.fetchImpl ?? ((...args) => globalThis.fetch(...args));
+    this.fetchImpl = (input, init) => base.call(globalThis, input, init);
   }
 
   withToken(token: string | null): LuluClient {
@@ -400,6 +404,8 @@ export class LuluClient {
         body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       });
     } catch (error) {
+      // Diagnóstico para quem abre o console do painel; o usuário só vê a mensagem amigável.
+      console.warn("[Lulu] falha de rede em", path, error);
       throw new LuluApiError("Sem conexão com a Lulu. Verifique a internet e tente de novo.", 0, error);
     }
 

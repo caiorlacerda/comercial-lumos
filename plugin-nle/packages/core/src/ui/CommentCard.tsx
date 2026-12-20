@@ -4,6 +4,12 @@ import { markerStyleForComment } from "../markers";
 import { DrawingOverlay } from "./DrawingOverlay";
 import { ReplyThread } from "./ReplyThread";
 
+const AUTHOR_TAG: Record<Comment["author_tipo"], string> = {
+  equipe: "Equipe",
+  freela: "Freela",
+  cliente: "Cliente",
+};
+
 interface CommentCardProps {
   comment: Comment;
   timecodeLabel: string;
@@ -30,8 +36,17 @@ export function CommentCard(props: CommentCardProps) {
       <span className={`lulu-comment-accent tone-${style.tone}`} />
       <div className="lulu-comment-main">
         <button type="button" className="lulu-comment-seek" onClick={() => props.onSeek(props.comment)}>
-          <span className="lulu-tc">{props.timecodeLabel}</span>
-          <span className="lulu-badge">{style.label}</span>
+          <span className="lulu-comment-head">
+            <span className="lulu-comment-who">
+              <span className="lulu-comment-name">{props.comment.author_name || "Sem nome"}</span>
+              <span className={`lulu-badge lulu-tag-${props.comment.author_tipo}`}>{AUTHOR_TAG[props.comment.author_tipo]}</span>
+              {props.comment.resolved ? <span className="lulu-badge lulu-tag-ok">Resolvido</span> : null}
+              {!props.comment.resolved && hasDrawableAnnotations(props.comment.annotations) ? (
+                <span className="lulu-badge lulu-tag-desenho">Desenho</span>
+              ) : null}
+            </span>
+            <span className="lulu-tc">{props.timecodeLabel}</span>
+          </span>
           <span className="lulu-comment-body">{props.comment.body}</span>
         </button>
         <div className="lulu-comment-actions">

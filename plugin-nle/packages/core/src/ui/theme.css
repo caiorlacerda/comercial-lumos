@@ -1,26 +1,78 @@
+/*
+ * Visual do painel = visual novo do app Lulu (src/index.css, html.visual-novo): DM Sans, JetBrains Mono nos rótulos,
+ * amarelo oficial #EFC700, cantos de 12px, fundo e superfícies sólidos. Escuro por padrão; o claro é opcional
+ * (botão no cabeçalho, salvo em localStorage). As fontes ficam embutidas no plugin (nada é carregado da internet).
+ */
+@font-face {
+  font-family: "DM Sans";
+  font-style: normal;
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url("./fonts/DMSans-latin-wght.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/JetBrainsMono-500-latin.woff2") format("woff2");
+}
+
 :root {
   color-scheme: dark;
-  --bg: #141311;
-  --bg-2: #1d1b18;
-  --bg-3: #28241f;
-  --bg-4: #332e27;
-  --line: rgba(243, 232, 210, 0.1);
-  --text: #f4efe6;
-  --muted: #b7ab9a;
-  --faint: #7d7468;
-  --gold: #e0b15a;
-  --gold-2: #f3d7a1;
-  --ink: #1a140c;
-  --green: #3cba7a;
-  --red: #ef5d4c;
-  --orange: #f0a202;
-  --blue: #6eb0ff;
-  --cyan: #45d0cb;
-  --danger: #ffb4ac;
-  --shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
-  --font: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --mono: "Cascadia Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
-  --radius: 10px;
+  /* Superfícies e texto (tema escuro da Lulu) */
+  --bg: #222222;
+  --surface: #2a2a2a;
+  --text: #ffffff;
+  --text-2: #999999;
+  --border: rgba(255, 255, 255, 0.08);
+  --yellow: #efc700;
+  --on-yellow: #1a1a1a;
+  --gold-text: #efc700;
+  /* Cores de significado: base / texto legível */
+  --ok: #22c55e;
+  --ok-fg: #4ade80;
+  --err: #ef4444;
+  --err-fg: #f87171;
+  --warn: #f59e0b;
+  --warn-fg: #fbbf24;
+  --info: #3b82f6;
+  --info-fg: #60a5fa;
+  --review: #a855f7;
+  --review-fg: #c084fc;
+  --amber-fg: #fbbf24;
+  /* Apoio */
+  --hover: rgba(153, 153, 153, 0.1);
+  --yellow-soft: rgba(239, 199, 0, 0.15);
+  --yellow-faint: rgba(239, 199, 0, 0.1);
+  --yellow-line: rgba(239, 199, 0, 0.5);
+  --yellow-hover-line: rgba(239, 199, 0, 0.4);
+  --scroll-thumb: rgba(255, 255, 255, 0.18);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.06);
+  --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.16);
+  --radius: 12px;
+  --radius-sm: 8px;
+  --font: "DM Sans", -apple-system, "Segoe UI", Arial, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f5f3;
+  --surface: #ffffff;
+  --text: #1a1a1a;
+  --text-2: #666666;
+  --border: rgba(0, 0, 0, 0.08);
+  --gold-text: #7a5c00;
+  --ok-fg: #15803d;
+  --err-fg: #b91c1c;
+  --warn-fg: #b45309;
+  --info-fg: #1d4ed8;
+  --review-fg: #7e22ce;
+  --amber-fg: #d97706;
+  --hover: rgba(102, 102, 102, 0.1);
+  --scroll-thumb: rgba(0, 0, 0, 0.22);
 }
 
 * { box-sizing: border-box; }
@@ -32,38 +84,45 @@ html, body, #root {
   color: var(--text);
 }
 
-button, input { font: inherit; color: inherit; }
+button, input, textarea { font: inherit; color: inherit; }
 
 button { cursor: pointer; }
 
-button:disabled { cursor: not-allowed; opacity: 0.55; }
+button:disabled { cursor: not-allowed; opacity: 0.5; }
 
 .lulu-app {
   height: 100%;
   min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background:
-    radial-gradient(900px 220px at 0% -10%, rgba(224, 177, 90, 0.16), transparent 55%),
-    var(--bg);
+  background: var(--bg);
+  color: var(--text);
   font-family: var(--font);
   font-size: 13px;
-  line-height: 1.4;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .lulu-app p { margin: 0; }
+.lulu-app strong, .lulu-app h1, .lulu-app h2, .lulu-app h3 { font-weight: 600; }
 
 .lulu-scroll {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
-  padding: 0 12px 16px;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 12px 12px 16px;
 }
 
-.lulu-scroll::-webkit-scrollbar { width: 10px; }
-.lulu-scroll::-webkit-scrollbar-thumb { background: #3c362e; border-radius: 99px; }
+.lulu-scroll, .lulu-login { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+.lulu-scroll::-webkit-scrollbar, .lulu-login::-webkit-scrollbar { width: 8px; }
+.lulu-scroll::-webkit-scrollbar-thumb, .lulu-login::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 999px; }
 
+/* Cabeçalho */
 .lulu-header, .lulu-login-hero {
   display: flex;
   gap: 10px;
@@ -71,9 +130,11 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 }
 
 .lulu-header {
-  padding: 12px 12px 8px;
+  padding: 10px 12px;
   justify-content: space-between;
   flex-wrap: wrap;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
 }
 
 .lulu-brand {
@@ -83,30 +144,34 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   min-width: 0;
 }
 
-.lulu-kicker {
-  margin: 0;
-  color: var(--gold);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+.lulu-brand > div { min-width: 0; }
+.lulu-logo { flex: none; display: block; border-radius: 8px; }
+
+/* Rótulos em caixa alta: JetBrains Mono 500, espaçados, nunca abaixo de 12px */
+.lulu-kicker, .lulu-label, .lulu-field span, .lulu-badge, .lulu-reply-tag, .lulu-stat {
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: 12px;
 }
+
+.lulu-kicker, .lulu-label, .lulu-field span, .lulu-badge, .lulu-reply-tag {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.lulu-kicker { margin: 0; color: var(--text-2); }
 
 .lulu-title {
   margin: 0;
-  font-size: 16px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
 
-.lulu-subtitle, .lulu-help, .lulu-meta, .lulu-empty {
-  color: var(--muted);
-}
-
-.lulu-subtitle { margin: 4px 0 0; }
-
+.lulu-subtitle, .lulu-help, .lulu-meta, .lulu-empty { color: var(--text-2); }
+.lulu-subtitle { margin: 6px 0 0; }
 .lulu-help { margin-top: 6px; }
-
 
 .lulu-user {
   display: flex;
@@ -115,6 +180,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   align-items: center;
   gap: 6px;
   margin-left: auto;
+  min-width: 0;
 }
 
 .lulu-user strong { font-size: 12px; }
@@ -122,17 +188,32 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .lulu-login {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
   margin: 0 auto;
   width: min(420px, calc(100% - 24px));
-  padding: 22px 8px 28px;
+  padding: 22px 0 28px;
 }
 
-.lulu-card, .lulu-panel, .lulu-comment, .lulu-suggestion {
-  background: rgba(29, 27, 24, 0.92);
-  border: 1px solid var(--line);
+/* Cartões e painéis */
+.lulu-card, .lulu-panel, .lulu-suggestion {
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  min-width: 0;
 }
+
+.lulu-comment {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  min-width: 0;
+  transition: border-color 0.15s ease;
+}
+
+.lulu-comment:hover { border-color: var(--yellow-hover-line); }
 
 .lulu-card { padding: 14px; margin-top: 14px; }
 
@@ -141,111 +222,195 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+  min-width: 0;
 }
 
-.lulu-button, .lulu-ghost, .lulu-chip, .lulu-tree-item, .lulu-comment-seek {
+.lulu-button, .lulu-ghost, .lulu-chip, .lulu-tree-item, .lulu-comment-seek, .lulu-segment button, .lulu-theme-toggle {
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   text-align: left;
+  font-weight: 600;
 }
 
 .lulu-button, .lulu-ghost, .lulu-chip {
   min-height: 32px;
-  padding: 6px 10px;
+  padding: 6px 12px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  transition: filter 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
+/* Primário: igual ao .btn-primary da Lulu */
 .lulu-button {
-  background: var(--gold);
-  color: var(--ink);
-  font-weight: 680;
+  background: var(--yellow);
+  color: var(--on-yellow);
 }
 
-.lulu-button:hover:not(:disabled) { background: var(--gold-2); }
+.lulu-button:hover:not(:disabled) { filter: brightness(0.95); }
 
-.lulu-ghost, .lulu-chip {
-  background: var(--bg-3);
-  border-color: var(--line);
-  color: var(--text);
+/* Secundário: fundo transparente, borda, texto secundário que vira texto principal no hover */
+.lulu-ghost {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-2);
 }
 
-.lulu-ghost:hover:not(:disabled), .lulu-chip:hover:not(:disabled), .lulu-tree-item:hover {
-  background: var(--bg-4);
+.lulu-ghost:hover:not(:disabled) { color: var(--text); background: var(--hover); }
+
+/* Filtros e segmentos: pílulas; ativo = amarelo */
+.lulu-chip, .lulu-segment button, .lulu-theme-toggle {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  border-radius: 999px;
 }
+
+.lulu-segment button { min-height: 28px; padding: 4px 12px; }
+
+.lulu-chip:hover:not(:disabled), .lulu-segment button:hover:not(:disabled), .lulu-theme-toggle:hover { color: var(--text); background: var(--hover); }
 
 .lulu-chip[aria-pressed="true"], .lulu-segment button[aria-pressed="true"] {
-  background: var(--gold);
-  color: var(--ink);
-  border-color: transparent;
-  font-weight: 680;
+  background: var(--yellow);
+  border-color: var(--yellow);
+  color: var(--on-yellow);
 }
 
+.lulu-theme-toggle {
+  min-height: 28px;
+  min-width: 28px;
+  padding: 4px 8px;
+  text-align: center;
+  font-size: 12px;
+}
+
+button:focus-visible, summary:focus-visible, .lulu-app a:focus-visible {
+  outline: 2px solid var(--yellow);
+  outline-offset: 2px;
+}
+
+/* Campos: igual ao .input-lumos */
 .lulu-field {
   display: flex;
   flex-direction: column;
   gap: 6px;
   margin: 12px 0;
+  min-width: 0;
 }
 
-.lulu-field span, .lulu-label {
-  color: var(--muted);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
+.lulu-field span, .lulu-label { color: var(--text-2); }
 
-.lulu-field input, .lulu-offset input {
+.lulu-field input, .lulu-offset input, .lulu-field textarea, .lulu-reply-input {
   width: 100%;
-  border: 1px solid var(--line);
-  background: #100e0c;
-  border-radius: 8px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: var(--radius-sm);
   padding: 8px 10px;
+  font-weight: 500;
   outline: none;
 }
 
-.lulu-field input:focus, .lulu-offset input:focus, button:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 2px;
+.lulu-field input::placeholder, .lulu-field textarea::placeholder, .lulu-reply-input::placeholder { color: var(--text-2); }
+
+.lulu-field input:focus, .lulu-offset input:focus, .lulu-field textarea:focus, .lulu-reply-input:focus {
+  border-color: var(--yellow);
+  box-shadow: 0 0 0 1px var(--yellow);
 }
 
-.lulu-check {
-  display: flex;
+.lulu-reply-input { min-height: 64px; resize: vertical; font-family: var(--font); }
+
+/* Caixa de marcar: vazia com borda; marcada fica verde com o check branco (como a Lulu) */
+.lulu-check, .lulu-comment-actions label {
+  display: inline-flex;
   gap: 8px;
   align-items: center;
   color: var(--text);
+  min-width: 0;
 }
 
+.lulu-app input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  position: relative;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1px solid var(--text-2);
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.lulu-app input[type="checkbox"]:checked { background: var(--ok); border-color: var(--ok); }
+
+.lulu-app input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 1px;
+  width: 5px;
+  height: 10px;
+  border: solid #ffffff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.lulu-app input[type="checkbox"]:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
+.lulu-app input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Código de conexão LULU-XXXX */
 .lulu-code {
-  margin: 8px 0;
+  margin: 10px 0;
   font-family: var(--mono);
+  font-weight: 500;
   font-size: 28px;
   letter-spacing: 0.08em;
-  color: var(--gold-2);
+  color: var(--gold-text);
+  overflow-wrap: anywhere;
 }
 
-.lulu-status { min-height: 1.2em; }
+.lulu-status { min-height: 1.2em; color: var(--text-2); }
 
-.lulu-banner, .lulu-note {
-  margin: 8px 12px 0;
+/* Avisos: erro e nota */
+.lulu-banner, .lulu-note, .lulu-hint {
+  margin: 8px 0 0;
   padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(239, 93, 76, 0.12);
-  color: var(--danger);
+  border-radius: var(--radius-sm);
+}
+
+.lulu-banner {
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: var(--err-fg);
 }
 
 .lulu-note {
   margin: 0 0 10px;
-  background: rgba(224, 177, 90, 0.1);
-  color: var(--gold-2);
+  background: var(--yellow-faint);
+  border: 1px solid var(--yellow-line);
+  color: var(--text);
 }
 
+.lulu-hint {
+  margin: 0 0 10px;
+  background: rgba(59, 130, 246, 0.12);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  color: var(--text);
+}
+
+.lulu-header + .lulu-banner, .lulu-calibration + .lulu-banner { margin: 8px 12px 0; }
+
+/* Calibração */
 .lulu-calibration {
-  margin: 0 12px 10px;
+  margin: 12px 12px 0;
   padding: 10px;
   position: sticky;
   top: 0;
   z-index: 2;
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-card);
 }
 
 .lulu-calibration header, .lulu-comment-top {
@@ -253,11 +418,12 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   justify-content: space-between;
   gap: 8px;
   align-items: baseline;
+  flex-wrap: wrap;
 }
 
 .lulu-seq {
   margin: 0;
-  font-weight: 650;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -271,23 +437,24 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 }
 
 .lulu-stat {
-  background: #100e0c;
+  background: var(--bg);
+  border: 1px solid var(--border);
   border-radius: 999px;
-  padding: 3px 8px;
-  color: var(--muted);
-  font-family: var(--mono);
-  font-size: 11px;
+  padding: 2px 8px;
+  color: var(--text-2);
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .lulu-offset {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: end;
   margin-bottom: 8px;
 }
 
-.lulu-offset input { font-family: var(--mono); }
+.lulu-offset input { font-family: var(--mono); font-weight: 500; }
 
 .lulu-sync { width: 100%; justify-content: center; text-align: center; }
 
@@ -295,81 +462,103 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   min-height: 1.2em;
   margin: 8px 0 0;
   font-family: var(--mono);
-  color: var(--gold-2);
+  font-weight: 500;
+  color: var(--gold-text);
 }
 
 .lulu-suggestion {
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
   padding: 10px;
   margin-bottom: 10px;
 }
 
+/* Projetos e versões */
 .lulu-project { margin-bottom: 8px; overflow: hidden; }
 
 .lulu-tree-item {
   width: 100%;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 500;
+  transition: background-color 0.15s ease;
 }
 
 .lulu-tree-item:last-child { border-bottom: 0; }
-
-.lulu-tree-item.is-selected { box-shadow: inset 3px 0 0 var(--gold); }
-
-.lulu-tree-item small, .lulu-breadcrumb small { display: block; color: var(--faint); }
+.lulu-tree-item:hover { background: var(--hover); }
+.lulu-tree-item.is-selected { box-shadow: inset 3px 0 0 var(--yellow); background: var(--yellow-soft); }
+.lulu-tree-item small, .lulu-breadcrumb small { display: block; color: var(--text-2); }
 
 .lulu-video { padding-left: 8px; }
 
 .lulu-filters { margin: 8px 0; gap: 6px; }
+.lulu-chip { padding: 4px 10px; min-height: 28px; }
 
-.lulu-chip { padding: 5px 8px; }
-
+/* Cartão de comentário (mesma estrutura do modal de revisão do app) */
 .lulu-comment {
   display: grid;
-  grid-template-columns: 4px 1fr;
+  grid-template-columns: 4px minmax(0, 1fr);
   margin-bottom: 8px;
   overflow: hidden;
 }
 
-.lulu-comment-accent { background: var(--faint); }
-.tone-green { background: var(--green); }
-.tone-red { background: var(--red); }
-.tone-orange { background: var(--orange); }
-.tone-blue { background: var(--blue); }
-.tone-cyan { background: var(--cyan); }
+.lulu-comment.is-resolved { opacity: 0.55; }
 
-.lulu-comment-main { padding: 8px 10px 10px; min-width: 0; }
+.lulu-comment-accent { background: var(--text-2); }
+.tone-green { background: var(--ok); }
+.tone-red { background: var(--err); }
+.tone-orange { background: var(--warn); }
+.tone-blue { background: var(--info); }
+.tone-cyan { background: var(--review); }
+
+.lulu-comment-main { padding: 10px 12px 12px; min-width: 0; }
 
 .lulu-comment-seek {
+  display: block;
   width: 100%;
   padding: 0;
+  border: 0;
+  font-weight: 500;
 }
 
-.lulu-comment.is-resolved .lulu-comment-body { color: var(--faint); }
+.lulu-comment-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
 
-.lulu-tc {
+.lulu-comment-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.lulu-comment-name { font-weight: 600; color: var(--text); }
+
+.lulu-comment .lulu-tc, .lulu-tc {
   font-family: var(--mono);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: var(--gold-2);
+  color: var(--gold-text);
   font-size: 12px;
 }
 
-.lulu-badge {
-  display: block;
-  margin: 2px 0;
-  font-weight: 650;
-}
+.lulu-badge { display: inline-block; margin: 0; }
+.lulu-tag-equipe { color: var(--gold-text); }
+.lulu-tag-cliente { color: var(--amber-fg); }
+.lulu-tag-freela { color: var(--review-fg); }
+.lulu-tag-ok { color: var(--ok-fg); }
+.lulu-tag-desenho { color: var(--err-fg); }
 
 .lulu-comment-body {
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  margin: 0;
-  color: var(--text);
+  margin: 6px 0 0;
+  color: var(--text-2);
 }
 
 .lulu-comment.is-open .lulu-comment-body {
@@ -377,20 +566,16 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   -webkit-line-clamp: unset;
 }
 
-.lulu-comment-actions { margin-top: 8px; }
+.lulu-comment-actions { margin-top: 10px; }
 
-.lulu-comment-actions label {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-}
-
+/* Desenho: moldura 16:9 sobre preto (o vídeo é preto na Lulu) */
 .lulu-frame {
   position: relative;
   margin-top: 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
   overflow: hidden;
-  background: #0c0b09;
+  background: #000000;
   aspect-ratio: 16 / 9;
 }
 
@@ -401,11 +586,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   height: 100%;
 }
 
-.lulu-frame-fallback {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent 30%),
-    repeating-linear-gradient(90deg, #221e19 0 12px, #1a1714 12px 24px);
-}
+.lulu-frame-fallback { background: #000000; }
 
 .lulu-frame img {
   object-fit: fill;
@@ -419,70 +600,73 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   left: 8px;
   bottom: 8px;
   margin: 0;
-  padding: 2px 6px;
+  padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.55);
-  color: var(--text);
-  font-size: 11px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #ffffff;
+  font-size: 12px;
 }
 
 .lulu-breadcrumb {
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
   margin-bottom: 8px;
+  min-width: 0;
 }
 
+.lulu-breadcrumb > div { min-width: 0; }
+.lulu-breadcrumb .lulu-label { display: block; }
+
 .lulu-details { margin-top: 8px; }
-.lulu-details summary { cursor: pointer; color: var(--muted); }
+.lulu-details summary { cursor: pointer; color: var(--text-2); }
+.lulu-details summary:hover { color: var(--text); }
 
 .lulu-footer {
   padding: 8px 12px 12px;
-  color: var(--faint);
-  font-size: 11px;
+  color: var(--text-2);
+  font-size: 12px;
+  border-top: 1px solid var(--border);
 }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
 }
 
-/* Respostas, ferramentas (reconciliar, PNG, nova versão) */
-.lulu-replies { margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--line); }
-.lulu-reply-list { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 8px; }
-.lulu-reply-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; margin: 0; font-size: 12px; }
-.lulu-reply-tag { color: var(--gold-2); font-size: 11px; }
-.lulu-reply-time { color: var(--faint); font-size: 11px; }
-.lulu-reply-body { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.lulu-reply-open { font-size: 12px; min-height: 28px; padding: 3px 8px; }
+/* Respostas: lista com borda à esquerda, como em RespostasDoComentario.tsx do app */
+.lulu-replies { margin-top: 10px; padding-left: 10px; border-left: 2px solid var(--border); min-width: 0; }
+.lulu-reply-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
+.lulu-reply-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; margin: 0; font-size: 12px; }
+.lulu-reply-head strong { font-weight: 600; color: var(--text); }
+.lulu-reply-tag { color: var(--gold-text); }
+.lulu-reply-time { color: var(--text-2); font-size: 12px; }
+.lulu-reply-body { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); }
+.lulu-reply-open { font-size: 12px; min-height: 28px; padding: 3px 10px; }
 .lulu-reply-form { display: grid; gap: 8px; }
-.lulu-reply-input {
-  width: 100%;
-  min-height: 64px;
-  resize: vertical;
-  border: 1px solid var(--line);
-  background: #100e0c;
-  color: var(--text);
-  border-radius: 8px;
-  padding: 8px 10px;
-  font: inherit;
-}
-.lulu-tools { margin: 0 12px 10px; padding: 10px; }
-.lulu-tools summary { cursor: pointer; font-weight: 650; }
-.lulu-tool { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+
+/* Ferramentas da versão (reconciliar, PNG, nova versão) */
+.lulu-tools { margin: 0 0 10px; padding: 10px; }
+.lulu-tools summary { cursor: pointer; font-weight: 600; }
+.lulu-tool { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
 .lulu-tool h3 { margin: 0 0 4px; font-size: 13px; }
-.lulu-tool p { margin: 4px 0; color: var(--muted); }
+.lulu-tool p { margin: 4px 0; color: var(--text-2); }
 .lulu-summary { color: var(--text); font-variant-numeric: tabular-nums; }
-.lulu-progress { width: 100%; height: 8px; border-radius: 999px; background: var(--bg-3); overflow: hidden; margin: 8px 0; }
-.lulu-progress > span { display: block; height: 100%; background: var(--gold); transition: width 0.2s linear; }
-.lulu-hint { margin: 0 12px 10px; padding: 8px 10px; border-radius: 8px; background: rgba(110, 176, 255, 0.12); color: var(--text); }
-.lulu-field textarea {
-  width: 100%;
-  border: 1px solid var(--line);
-  background: #100e0c;
+.lulu-progress { width: 100%; height: 8px; border-radius: 999px; background: var(--border); overflow: hidden; margin: 8px 0; }
+.lulu-progress > span { display: block; height: 100%; background: var(--yellow); transition: width 0.2s linear; }
+
+/* Campo de arquivo (nova versão) */
+.lulu-field input[type="file"] { padding: 6px; color: var(--text-2); }
+.lulu-field input[type="file"]::file-selector-button {
+  margin-right: 10px;
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--text);
-  border-radius: 8px;
-  padding: 8px 10px;
   font: inherit;
-  outline: none;
+  font-weight: 600;
+  cursor: pointer;
 }
+.lulu-field input[type="file"]::file-selector-button:hover { background: var(--hover); }
