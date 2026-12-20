@@ -3,11 +3,11 @@
  * Para publicar uma versão nova: gere o zip (npm run package:editor-zip dentro de plugin-nle/), troque os valores
  * abaixo e o arquivo em public/downloads/. Sem imports: o teste em Node lê este arquivo direto.
  */
-export const PLUGIN_VERSAO = '0.3.0';
+export const PLUGIN_VERSAO = '0.3.1';
 export const PLUGIN_PASTA_DO_PACOTE = `Lulu-Premiere-CEP-v${PLUGIN_VERSAO}`;
 export const PLUGIN_ARQUIVO = `${PLUGIN_PASTA_DO_PACOTE}.zip`;
 export const PLUGIN_CAMINHO_DO_DOWNLOAD = `/downloads/${PLUGIN_ARQUIVO}`;
-export const PLUGIN_TAMANHO = '291 KB';
+export const PLUGIN_TAMANHO = '296 KB';
 export const PLUGIN_COMPATIBILIDADE = 'Adobe Premiere Pro 24, 25 e 26+ · macOS e Windows';
 
 export const PLUGIN_PASTA_INSTALADA_MACOS = '~/Library/Application Support/Adobe/CEP/extensions/com.produtoralumos.lulu.cep';
@@ -20,7 +20,7 @@ export const PLUGIN_COMANDO_WINDOWS = 'powershell -ExecutionPolicy Bypass -File 
  * Pacote do plugin do DaVinci Resolve Studio (mesma página /plugin, outra aba).
  * Para publicar uma versão nova: gere o zip (npm run package:resolve-zip dentro de plugin-nle/) e troque os valores abaixo.
  */
-export const RESOLVE_VERSAO = '0.3.0';
+export const RESOLVE_VERSAO = '0.3.1';
 export const RESOLVE_PASTA_DO_PACOTE = `Lulu-DaVinci-Resolve-v${RESOLVE_VERSAO}`;
 export const RESOLVE_ARQUIVO = `${RESOLVE_PASTA_DO_PACOTE}.zip`;
 export const RESOLVE_CAMINHO_DO_DOWNLOAD = `/downloads/${RESOLVE_ARQUIVO}`;

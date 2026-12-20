@@ -54,6 +54,8 @@ WINDOWS
 
 NOVIDADES DA VERSÃO {{VERSAO}}
 ------------------------------
+- v{{VERSAO}}: a parte instalada do plugin do Resolve não mudou (continua a mesma da v0.3.0); este pacote
+  acompanha a correção do plugin do Premiere. Quem já usa o Resolve na v0.3.0 NÃO precisa reinstalar.
 - ATUALIZAÇÃO AUTOMÁTICA: a partir desta versão a interface do painel se atualiza sozinha a cada
   novidade publicada no Lulu. Basta fechar e abrir o painel (ou clicar em "Verificar atualização"
   no rodapé). Não precisa baixar nada para atualizações da interface. Offline, o painel abre com a

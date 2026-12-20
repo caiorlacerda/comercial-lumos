@@ -176,6 +176,13 @@ function ProblemasPremiere() {
         <Comando texto="defaults read com.adobe.CSXS.11 PlayerDebugMode" />
         <Comando texto="defaults read com.adobe.CSXS.12 PlayerDebugMode" />
       </Item>
+      <Item titulo="“Erro de comunicação com o Premiere” ou “Nenhuma sequência ativa” com uma sequência aberta">
+        <p>
+          Feche e abra o painel. Se continuar, instale a v0.3.1 ou mais nova: as versões anteriores (v0.3.0 e antes) não
+          conseguiam falar com o Premiere por um defeito na parte instalada do plugin, que não se atualiza sozinha. O painel
+          antigo mostra o aviso de instalador desatualizado no topo, com o botão <Nome>Abrir página do plugin</Nome>.
+        </p>
+      </Item>
       <Item titulo="O macOS bloqueou o Instalar-macOS.command">
         <p>
           Clique com o botão direito &gt; Abrir, ou rode <Cod>{PLUGIN_COMANDO_MACOS}</Cod> no Terminal. Se o duplo clique abrir o
@@ -566,7 +573,7 @@ export default function PluginGuia() {
                   </li>
                 </ul>
                 <Dica>
-                  Quem está na v0.2.0 ou anterior precisa instalar a v0.3.0 <strong className="font-semibold">uma única vez, manualmente</strong>{' '}
+                  Quem está na v0.3.0 ou anterior precisa instalar a v0.3.1 <strong className="font-semibold">uma única vez, manualmente</strong>{' '}
                   (baixe na seção 1). Depois disso, as atualizações da interface chegam sozinhas.
                 </Dica>
               </div>

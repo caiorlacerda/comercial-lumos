@@ -12,12 +12,310 @@ function luluHostPing() {
   return "ok";
 }
 
+/*
+ * JSON em ES3 puro. O ExtendScript do Premiere NAO tem o objeto JSON global (so aparece, por acaso, quando o painel
+ * CC Libraries esta aberto; a Adobe manda nao contar com ele). Por isso este arquivo nunca usa o JSON do ambiente:
+ * luluJsonStringify e luluJsonParse abaixo bastam. O parse e recursivo descendente, sem eval e sem Function.
+ */
+var LULU_HEX = "0123456789abcdef";
+
+function luluHex4(code) {
+  return (
+    LULU_HEX.charAt((code >> 12) & 15) +
+    LULU_HEX.charAt((code >> 8) & 15) +
+    LULU_HEX.charAt((code >> 4) & 15) +
+    LULU_HEX.charAt(code & 15)
+  );
+}
+
+function luluQuote(text) {
+  var out = '"';
+  var i;
+  for (i = 0; i < text.length; i = i + 1) {
+    var code = text.charCodeAt(i);
+    if (code === 34) {
+      out = out + '\\"';
+    } else if (code === 92) {
+      out = out + "\\\\";
+    } else if (code === 8) {
+      out = out + "\\b";
+    } else if (code === 12) {
+      out = out + "\\f";
+    } else if (code === 10) {
+      out = out + "\\n";
+    } else if (code === 13) {
+      out = out + "\\r";
+    } else if (code === 9) {
+      out = out + "\\t";
+    } else if (code < 32 || code > 126) {
+      // Controles e tudo fora do ASCII viram \uXXXX: a resposta atravessa o evalScript sem depender da codificacao.
+      out = out + "\\u" + luluHex4(code);
+    } else {
+      out = out + text.charAt(i);
+    }
+  }
+  return out + '"';
+}
+
+function luluIsArray(value) {
+  return Object.prototype.toString.call(value) === "[object Array]";
+}
+
+function luluStringifyValue(value, depth) {
+  if (depth > 100) {
+    throw new Error("json_depth");
+  }
+  if (value === null) {
+    return "null";
+  }
+  var kind = typeof value;
+  if (kind === "string") {
+    return luluQuote(value);
+  }
+  if (kind === "number") {
+    return isFinite(value) ? String(value) : "null";
+  }
+  if (kind === "boolean") {
+    return value ? "true" : "false";
+  }
+  if (kind !== "object") {
+    return undefined;
+  }
+  var parts = [];
+  var i;
+  if (luluIsArray(value)) {
+    for (i = 0; i < value.length; i = i + 1) {
+      var element = luluStringifyValue(value[i], depth + 1);
+      parts.push(element === undefined ? "null" : element);
+    }
+    return "[" + parts.join(",") + "]";
+  }
+  var key;
+  for (key in value) {
+    if (Object.prototype.hasOwnProperty.call(value, key)) {
+      var member = luluStringifyValue(value[key], depth + 1);
+      if (member !== undefined) {
+        parts.push(luluQuote(String(key)) + ":" + member);
+      }
+    }
+  }
+  return "{" + parts.join(",") + "}";
+}
+
+function luluJsonStringify(value) {
+  var text = luluStringifyValue(value, 0);
+  return text === undefined ? "null" : text;
+}
+
+var luluJsonSource = "";
+var luluJsonPos = 0;
+
+function luluJsonError(message) {
+  throw new Error("json_parse: " + message + " @" + luluJsonPos);
+}
+
+function luluSkipSpace() {
+  var c = luluJsonSource.charAt(luluJsonPos);
+  while (c === " " || c === "\t" || c === "\n" || c === "\r") {
+    luluJsonPos = luluJsonPos + 1;
+    c = luluJsonSource.charAt(luluJsonPos);
+  }
+}
+
+function luluParseString() {
+  // luluJsonPos esta na aspa de abertura
+  luluJsonPos = luluJsonPos + 1;
+  var out = "";
+  while (true) {
+    if (luluJsonPos >= luluJsonSource.length) {
+      luluJsonError("string sem fim");
+    }
+    var c = luluJsonSource.charAt(luluJsonPos);
+    var code = luluJsonSource.charCodeAt(luluJsonPos);
+    if (c === '"') {
+      luluJsonPos = luluJsonPos + 1;
+      return out;
+    }
+    if (code < 32) {
+      luluJsonError("controle na string");
+    }
+    if (c === "\\") {
+      luluJsonPos = luluJsonPos + 1;
+      var e = luluJsonSource.charAt(luluJsonPos);
+      if (e === '"' || e === "\\" || e === "/") {
+        out = out + e;
+      } else if (e === "b") {
+        out = out + "\b";
+      } else if (e === "f") {
+        out = out + "\f";
+      } else if (e === "n") {
+        out = out + "\n";
+      } else if (e === "r") {
+        out = out + "\r";
+      } else if (e === "t") {
+        out = out + "\t";
+      } else if (e === "u") {
+        var hex = luluJsonSource.substring(luluJsonPos + 1, luluJsonPos + 5);
+        if (!/^[0-9a-fA-F]{4}$/.test(hex)) {
+          luluJsonError("escape \\u invalido");
+        }
+        out = out + String.fromCharCode(parseInt(hex, 16));
+        luluJsonPos = luluJsonPos + 4;
+      } else {
+        luluJsonError("escape invalido");
+      }
+      luluJsonPos = luluJsonPos + 1;
+    } else {
+      out = out + c;
+      luluJsonPos = luluJsonPos + 1;
+    }
+  }
+}
+
+function luluParseNumber() {
+  var match = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/.exec(luluJsonSource.substring(luluJsonPos));
+  if (!match) {
+    luluJsonError("numero invalido");
+  }
+  luluJsonPos = luluJsonPos + match[0].length;
+  return Number(match[0]);
+}
+
+function luluParseValue(depth) {
+  if (depth > 100) {
+    luluJsonError("profundidade");
+  }
+  luluSkipSpace();
+  var c = luluJsonSource.charAt(luluJsonPos);
+  if (c === "{") {
+    luluJsonPos = luluJsonPos + 1;
+    var obj = {};
+    luluSkipSpace();
+    if (luluJsonSource.charAt(luluJsonPos) === "}") {
+      luluJsonPos = luluJsonPos + 1;
+      return obj;
+    }
+    while (true) {
+      luluSkipSpace();
+      if (luluJsonSource.charAt(luluJsonPos) !== '"') {
+        luluJsonError("chave esperada");
+      }
+      var key = luluParseString();
+      luluSkipSpace();
+      if (luluJsonSource.charAt(luluJsonPos) !== ":") {
+        luluJsonError("':' esperado");
+      }
+      luluJsonPos = luluJsonPos + 1;
+      var member = luluParseValue(depth + 1);
+      // "__proto__" e descartada: nunca mexe no prototipo do objeto lido.
+      if (key !== "__proto__") {
+        obj[key] = member;
+      }
+      luluSkipSpace();
+      var after = luluJsonSource.charAt(luluJsonPos);
+      luluJsonPos = luluJsonPos + 1;
+      if (after === "}") {
+        return obj;
+      }
+      if (after !== ",") {
+        luluJsonPos = luluJsonPos - 1;
+        luluJsonError("',' ou '}' esperado");
+      }
+    }
+  }
+  if (c === "[") {
+    luluJsonPos = luluJsonPos + 1;
+    var arr = [];
+    luluSkipSpace();
+    if (luluJsonSource.charAt(luluJsonPos) === "]") {
+      luluJsonPos = luluJsonPos + 1;
+      return arr;
+    }
+    while (true) {
+      arr.push(luluParseValue(depth + 1));
+      luluSkipSpace();
+      var next = luluJsonSource.charAt(luluJsonPos);
+      luluJsonPos = luluJsonPos + 1;
+      if (next === "]") {
+        return arr;
+      }
+      if (next !== ",") {
+        luluJsonPos = luluJsonPos - 1;
+        luluJsonError("',' ou ']' esperado");
+      }
+    }
+  }
+  if (c === '"') {
+    return luluParseString();
+  }
+  if (luluJsonSource.substring(luluJsonPos, luluJsonPos + 4) === "true") {
+    luluJsonPos = luluJsonPos + 4;
+    return true;
+  }
+  if (luluJsonSource.substring(luluJsonPos, luluJsonPos + 5) === "false") {
+    luluJsonPos = luluJsonPos + 5;
+    return false;
+  }
+  if (luluJsonSource.substring(luluJsonPos, luluJsonPos + 4) === "null") {
+    luluJsonPos = luluJsonPos + 4;
+    return null;
+  }
+  if (c === "-" || (c >= "0" && c <= "9" && c !== "")) {
+    return luluParseNumber();
+  }
+  luluJsonError("valor inesperado");
+}
+
+function luluJsonParse(text) {
+  luluJsonSource = String(text);
+  luluJsonPos = 0;
+  try {
+    var value = luluParseValue(0);
+    luluSkipSpace();
+    if (luluJsonPos < luluJsonSource.length) {
+      luluJsonError("texto depois do valor");
+    }
+    return value;
+  } finally {
+    luluJsonSource = "";
+    luluJsonPos = 0;
+  }
+}
+
 function luluJson(value) {
-  return JSON.stringify(value);
+  return luluJsonStringify(value);
 }
 
 function luluFail(message) {
-  return luluJson({ ok: false, error: String(message) });
+  // Nao pode falhar: se ate a serializacao falhar, devolve um JSON minimo escrito a mao.
+  try {
+    return luluJsonStringify({ ok: false, error: String(message) });
+  } catch (failError) {
+    return '{"ok":false,"error":"host_error"}';
+  }
+}
+
+/*
+ * Ticks (String de digitos) a partir do que o Premiere devolver: String ou numero (seq.zeroPoint) ou objeto Time
+ * ({ ticks }). Qualquer outra coisa vira "".
+ */
+function luluTicksOf(value) {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  var kind = typeof value;
+  if (kind === "string" || kind === "number") {
+    return String(value);
+  }
+  if (kind === "object" && value.ticks !== undefined && value.ticks !== null) {
+    return String(value.ticks);
+  }
+  return "";
+}
+
+function luluTicksOrZero(value) {
+  var ticks = luluTicksOf(value);
+  return /^-?[0-9]+$/.test(ticks) ? ticks : "0";
 }
 
 function getActiveSequenceInfo() {
@@ -29,15 +327,9 @@ function getActiveSequenceInfo() {
     if (!seq) {
       return luluFail("no_sequence");
     }
-    var zero = "0";
-    if (seq.zeroPoint && seq.zeroPoint.ticks !== undefined) {
-      zero = String(seq.zeroPoint.ticks);
-    }
-    var playhead = "0";
-    var pos = seq.getPlayerPosition();
-    if (pos && pos.ticks !== undefined) {
-      playhead = String(pos.ticks);
-    }
+    // seq.zeroPoint e uma String de ticks (nao um objeto Time); luluTicksOf aceita as duas formas.
+    var zero = luluTicksOrZero(seq.zeroPoint);
+    var playhead = luluTicksOrZero(seq.getPlayerPosition());
     var displayFormat = -1;
     try {
       var settings = seq.getSettings();
@@ -167,10 +459,7 @@ function luluSameMarker(marker, item) {
   if (typeof marker.getColorByIndex === "function") {
     color = marker.getColorByIndex();
   }
-  var ticks = "";
-  if (marker.start && marker.start.ticks !== undefined) {
-    ticks = String(marker.start.ticks);
-  }
+  var ticks = luluTicksOf(marker.start);
   if (String(marker.name) !== String(item.name)) {
     return false;
   }
@@ -201,7 +490,17 @@ function syncLuluMarkers(payloadJson) {
     if (!app || !app.project || !app.project.activeSequence) {
       return luluFail("no_sequence");
     }
-    var payload = JSON.parse(payloadJson);
+    return luluSyncPayload(luluJsonParse(payloadJson));
+  } catch (errParse) {
+    return luluFail(errParse);
+  }
+}
+
+function luluSyncPayload(payload) {
+  try {
+    if (!app || !app.project || !app.project.activeSequence) {
+      return luluFail("no_sequence");
+    }
     var markers = app.project.activeSequence.markers;
     var existing = luluMarkerList(markers);
     var created = 0;
@@ -262,12 +561,12 @@ function syncLuluMarkers(payloadJson) {
 
 function updateSingleMarker(payloadJson) {
   try {
-    var payload = JSON.parse(payloadJson);
+    var payload = luluJsonParse(payloadJson);
     var marker = payload.marker || payload;
     if (!marker || !marker.commentId) {
       return luluFail("missing_marker");
     }
-    return syncLuluMarkers(JSON.stringify({ markers: [marker] }));
+    return luluSyncPayload({ markers: [marker] });
   } catch (err4) {
     return luluFail(err4);
   }
@@ -304,7 +603,7 @@ function luluRemoveMarkers(payloadJson) {
     if (!app || !app.project || !app.project.activeSequence) {
       return luluFail("no_sequence");
     }
-    var payload = JSON.parse(payloadJson);
+    var payload = luluJsonParse(payloadJson);
     var wanted = {};
     var count = 0;
     var requested = payload && payload.ids ? payload.ids : [];

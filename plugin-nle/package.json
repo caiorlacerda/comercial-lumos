@@ -1,7 +1,7 @@
 {
   "name": "lulu-nle-plugin",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Plugin de revisão da Lulu para Adobe Premiere Pro (CEP), com núcleo compartilhado para o DaVinci Resolve na fase 2.",
   "workspaces": [
     "packages/*"

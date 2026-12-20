@@ -1,5 +1,5 @@
 // Rodar: node --test scripts/testes/pluginAutoUpdate.test.mjs
-// Atualização automática do plugin (v0.3.0): manifest publicado em public/plugin-app/, cabeçalhos do Vercel, loader dentro dos dois
+// Atualização automática do plugin (v0.3.1): manifest publicado em public/plugin-app/, cabeçalhos do Vercel, loader dentro dos dois
 // zips e coerência entre o que o manifest descreve e o que vai no pacote.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,6 +8,7 @@ import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkHostSource, stripNonCode } from '../../plugin-nle/scripts/check-es3.mjs';
 import {
   PLUGIN_VERSAO, PLUGIN_ARQUIVO, PLUGIN_PASTA_DO_PACOTE, RESOLVE_VERSAO, RESOLVE_ARQUIVO, RESOLVE_PASTA_DO_PACOTE,
 } from '../../src/lib/pluginDownload.ts';
@@ -79,9 +80,11 @@ test('manifest publicado: formato, versões e links', () => {
     assert.doesNotMatch(e.js + e.css, /\.\.|%|\?|#|:|\\|^\//);
     assert.match(e.sha256.js, HEX64);
     assert.match(e.sha256.css, HEX64);
-    assert.equal(e.latestBridgeVersion, '0.3.0');
-    assert.equal(e.minBridgeVersion, '0.3.0');
-    assert.equal(e.latestInstallerVersion, '0.3.0');
+    // Premiere: o host/index.jsx foi corrigido (v0.3.1 é obrigatória). Resolve: a ponte não mudou (0.3.0), sem aviso de instalador.
+    const ponte = editor === 'premiere' ? '0.3.1' : '0.3.0';
+    assert.equal(e.latestBridgeVersion, ponte);
+    assert.equal(e.minBridgeVersion, ponte);
+    assert.equal(e.latestInstallerVersion, ponte);
   }
   assert.ok(Array.isArray(manifest.changelog) && manifest.changelog.length > 0);
   assert.equal(manifest.downloads.pageUrl, 'https://app.produtoralumos.com.br/plugin');
@@ -119,8 +122,8 @@ test('os bundles publicados são exatamente os que vão dentro de cada zip, e os
     const texto = loader.toString('utf8');
     assert.ok(texto.includes(`"editor":"${editor}"`));
     assert.ok(texto.includes('"base":"https://app.produtoralumos.com.br/plugin-app/"'));
-    assert.ok(texto.includes('"bridgeVersion":"0.3.0"'));
-    assert.ok(texto.includes('"localUiVersion":"0.3.0"'));
+    assert.ok(texto.includes(`"bridgeVersion":"${editor === 'premiere' ? '0.3.1' : '0.3.0'}"`));
+    assert.ok(texto.includes('"localUiVersion":"0.3.1"'));
     assert.ok(texto.includes('"local":{"js":"./assets/panel.js","css":"./assets/style.css"}'));
     assert.doesNotMatch(texto, /\beval\s*\(|new Function\s*\(|import\s*\(/);
     const html = itens.get(`${pasta}/index.html`).toString('utf8');
@@ -132,16 +135,39 @@ test('os bundles publicados são exatamente os que vão dentro de cada zip, e os
   assert.ok(premiere.get(`${PASTA_PREMIERE}/CSInterface.js`));
 });
 
-test('as versões do plugin estão em 0.3.0 e os zips antigos saíram', () => {
+test('as versões do plugin estão em 0.3.1 (ponte do Resolve continua 0.3.0) e os zips antigos saíram', () => {
   for (const rel of [
     'plugin-nle/package.json', 'plugin-nle/packages/core/package.json', 'plugin-nle/packages/premiere-cep/package.json',
-    'plugin-nle/packages/davinci-resolve/package.json', 'plugin-nle/packages/davinci-resolve/host/package.json',
-  ]) assert.equal(JSON.parse(ler(rel)).version, '0.3.0', rel);
+    'plugin-nle/packages/davinci-resolve/package.json',
+  ]) assert.equal(JSON.parse(ler(rel)).version, '0.3.1', rel);
+  assert.equal(JSON.parse(ler('plugin-nle/packages/davinci-resolve/host/package.json')).version, '0.3.0');
   const csxs = ler('plugin-nle/packages/premiere-cep/CSXS/manifest.xml');
-  assert.match(csxs, /ExtensionBundleVersion="0\.3\.0"/);
-  assert.match(csxs, /<Extension Id="com\.lumos\.lulu\.review\.panel" Version="0\.3\.0"\/>/);
+  assert.match(csxs, /ExtensionBundleVersion="0\.3\.1"/);
+  assert.match(csxs, /<Extension Id="com\.lumos\.lulu\.review\.panel" Version="0\.3\.1"\/>/);
   assert.match(ler('plugin-nle/packages/davinci-resolve/host/manifest.xml'), /<Version>0\.3\.0<\/Version>/);
-  assert.deepEqual(readdirSync(join(RAIZ, 'public/downloads')).sort(), ['Lulu-DaVinci-Resolve-v0.3.0.zip', 'Lulu-Premiere-CEP-v0.3.0.zip']);
+  assert.deepEqual(readdirSync(join(RAIZ, 'public/downloads')).sort(), ['Lulu-DaVinci-Resolve-v0.3.1.zip', 'Lulu-Premiere-CEP-v0.3.1.zip']);
+});
+
+test('v0.3.1: o host do Premiere que vai no zip é ES3 puro (sem JSON, sem APIs ES5+) e o manifest do pacote diz 0.3.1', () => {
+  const itens = zipPremiere();
+  const host = itens.get(`${PLUGIN_PASTA_DO_PACOTE}/com.produtoralumos.lulu.cep/host/index.jsx`).toString('utf8');
+  assert.equal(host, ler('plugin-nle/packages/premiere-cep/host/index.jsx'), 'o host do zip é o do código-fonte');
+  assert.deepEqual(checkHostSource(host), []);
+  assert.doesNotMatch(stripNonCode(host), /\bJSON\b/, 'nenhum uso de JSON fora de comentários e textos');
+  assert.match(host, /function luluJsonStringify\(/);
+  assert.match(host, /function luluJsonParse\(/);
+  const csxs = itens.get(`${PLUGIN_PASTA_DO_PACOTE}/com.produtoralumos.lulu.cep/CSXS/manifest.xml`).toString('utf8');
+  assert.match(csxs, /ExtensionBundleVersion="0\.3\.1"/);
+  assert.match(csxs, /Version="0\.3\.1"/);
+  assert.doesNotMatch(csxs, /0\.3\.0/);
+});
+
+test('v0.3.1: o instalador antigo do Premiere (0.3.0) recebe aviso OBRIGATÓRIO; o do Resolve (0.3.0) não recebe aviso', () => {
+  const premiere = manifest.premiere;
+  const davinci = manifest.davinci;
+  const vs = (a, b) => a.split('.').map(Number).reduce((r, n, i) => r || Math.sign(n - Number(b.split('.')[i])), 0);
+  assert.ok(vs('0.3.0', premiere.minBridgeVersion) < 0, 'Premiere 0.3.0 < min');
+  assert.ok(vs('0.3.0', davinci.minBridgeVersion) === 0 && vs('0.3.0', davinci.latestBridgeVersion) === 0, 'Resolve 0.3.0 = min = latest');
 });
 
 test('os LEIA-ME dos dois pacotes explicam a atualização automática', () => {

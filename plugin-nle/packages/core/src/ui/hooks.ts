@@ -36,3 +36,19 @@ export function useActiveSequence(bridge: NleBridge): SequenceInfo | null {
   }, [bridge]);
   return sequence;
 }
+
+/** Mensagem de erro de comunicação com o editor (null quando está tudo bem ou a ponte não informa). */
+export function useHostError(bridge: NleBridge): string | null {
+  const [message, setMessage] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const stop = bridge.onHostError?.((next) => {
+      if (alive) setMessage(next);
+    });
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  }, [bridge]);
+  return message;
+}
