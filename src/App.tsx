@@ -77,6 +77,7 @@ const Fornecedores = lazy(() => import('@/pages/Fornecedores'));
 const Equipamentos = lazy(() => import('@/pages/Equipamentos'));
 const FornecedorEditor = lazy(() => import('@/pages/FornecedorEditor'));
 const CadastroFornecedorPublico = lazy(() => import('@/pages/CadastroFornecedorPublico'));
+const PluginConectar = lazy(() => import('@/pages/PluginConectar'));
 const DefinirSenha = lazy(() => import('@/pages/DefinirSenha'));
 const RevisaoPublica = lazy(() => import('@/pages/RevisaoPublica'));
 const PortfolioPublico = lazy(() => import('@/pages/PortfolioPublico'));
@@ -443,6 +444,8 @@ function AppContent() {
           <Route path="/tarefa/:taskId" element={<AuthWrapper paraFreela={<FreelaAbrirTarefa />}><AbrirTarefa /></AuthWrapper>} />
           <Route path="/aprovar/:token" element={<AprovacaoPublica />} />
           <Route path="/cadastro-fornecedor" element={<CadastroFornecedorPublico />} />
+          {/* Login do plugin do Premiere/DaVinci: fora de AuthWrapper e FreelaWrapper, porque atende equipe E freela. */}
+          <Route path="/plugin/conectar" element={<PluginConectar />} />
           <Route path="/definir-senha" element={<DefinirSenha />} />
           <Route path="/redefinir-senha" element={<DefinirSenha />} />
           <Route path="/revisao/:token" element={<RevisaoPublica />} />
