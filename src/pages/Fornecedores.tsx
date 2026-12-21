@@ -172,7 +172,7 @@ export default function Fornecedores() {
       </div>
 
       {/* Abas */}
-      <div className="lumos-abas lumos-abas-tres flex items-center justify-center gap-4 sm:gap-6 border-b border-lumos-border">
+      <div className="lumos-abas lumos-abas-tres flex items-center justify-center gap-3 sm:gap-6 border-b border-lumos-border">
         {([
           { id: 'profissionais' as Aba, label: 'Profissionais', n: totalProfissionais },
           { id: 'empresas' as Aba, label: 'Empresas', n: totalEmpresas },
@@ -182,7 +182,7 @@ export default function Fornecedores() {
             key={t.id}
             onClick={() => mudarAba(t.id)}
             className={clsx(
-              'flex items-center gap-1.5 pb-2.5 px-1 text-sm font-bold border-b-2 -mb-px transition-colors',
+              'flex items-center gap-1 sm:gap-1.5 pb-2.5 px-0.5 sm:px-1 text-xs sm:text-sm font-bold whitespace-nowrap border-b-2 -mb-px transition-colors',
               aba === t.id
                 ? 'text-lumos-yellow border-lumos-yellow'
                 : 'text-lumos-text-secondary border-transparent hover:text-lumos-text-primary',
