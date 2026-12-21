@@ -17,6 +17,7 @@ import { ERRO_PASTA_INDETERMINADA, ERRO_PASTA_LIXEIRA, classificarPasta, classif
 import { ACAO_PASTA_INDETERMINADA, ACAO_PASTA_LIXEIRA, detalheDaPastaIndeterminada, detalheDaPastaNaLixeira, logarUmaVezPorDia } from './avisos.mjs'
 import { emConcorrencia } from './concorrencia.mjs'
 import { escolherDestinatarios, filtroDeTarefaAindaAberta, montarAvisoDoVideoDoFreela } from '../_shared/envioFreela.mjs'
+import { apagarCopiasDoStreamAposExclusao, capturarAntesDeExcluir, criarBanco, criarCloudflare } from '../_shared/streamLimpezaIO.mjs'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -111,6 +112,20 @@ async function ensureFolder(parentId: string, name: string): Promise<string> {
 async function log(entity_id: string | null, action: string, detail: string, status: 'ok' | 'error' = 'ok') {
   try { await db.from('drive_sync_log').insert([{ entity_type: 'video', entity_id, action, detail: detail.slice(0, 900), status }]) } catch (_) {}
 }
+
+// --- Cópia no Cloudflare Stream ---------------------------------------------
+// Excluir/unificar uma versão no Lulu também apaga a cópia dela no Stream (a conta cobra por minuto armazenado). Regras
+// em _shared/streamLimpeza.mjs, com testes. Três garantias:
+//  · o PORTFÓLIO é lido ANTES de apagar a linha (portfolio_videos tem ON DELETE CASCADE) e nada dele, nem do grupo dele,
+//    sai do Stream;
+//  · só apaga se nenhuma outra video_versions ainda usa o mesmo stream_uid;
+//  · falha do Stream (rede, 429, 5xx, sem credencial) NUNCA quebra a exclusão no Lulu: vira registro em drive_sync_log e o que
+//    sobrar é pego pela varredura diária de órfãos (stream-cleanup) depois de 24 h.
+const bancoDoStream = criarBanco(db)
+const cloudflare = criarCloudflare({
+  accountId: Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? '',
+  token: Deno.env.get('CLOUDFLARE_STREAM_TOKEN') ?? '',
+})
 
 // --- FPS: lê o cabeçalho (moov) do arquivo no Drive e calcula o frame rate ---
 // O Drive não expõe FPS; parseamos as boxes MP4/MOV via Range (sem baixar tudo).
@@ -457,7 +472,7 @@ const JANELA_MS = 120_000
 
 async function dedupe(dryRun: boolean): Promise<Record<string, unknown>> {
   const { data: todas } = await db.from('video_versions')
-    .select('id, project_id, group_id, versao, file_name, drive_file_id, approved_file_id, status, created_at, size_bytes')
+    .select('id, project_id, group_id, versao, file_name, drive_file_id, approved_file_id, status, created_at, size_bytes, stream_uid')
     .order('created_at', { ascending: true })
 
   // Junta por grupo + nome do arquivo e acha os pares coladinhos no tempo.
@@ -558,9 +573,16 @@ async function dedupe(dryRun: boolean): Promise<Record<string, unknown>> {
           { method: 'PATCH', body: JSON.stringify({}) },
         )
       }
+      // O portfólio é lido ANTES de apagar a linha (ver o bloco da cópia no Stream, acima).
+      const antes = await capturarAntesDeExcluir(bancoDoStream, [c.id])
       await db.from('video_versions').delete().eq('id', c.id)
       gruposMexidos.add(c.group_id)
       movidas++
+      // A gêmea que ficou tem outro stream_uid; só some a cópia desta, e só se não for do portfólio.
+      await apagarCopiasDoStreamAposExclusao({
+        banco: bancoDoStream, cloudflare, versoesApagadas: antes.versoes.length ? antes.versoes : [{ id: c.id, group_id: c.group_id, stream_uid: c.stream_uid }],
+        protecaoAntes: antes.protecaoAntes, registrar: log, origem: 'stream_cleanup_dedupe',
+      })
     } catch (err: any) {
       falhas.push(`${c.file_name}: ${String(err?.message || err).slice(0, 120)}`)
     }
@@ -614,6 +636,8 @@ serve(async (req) => {
     // o registro. Como o scan ignora trashed=true, não volta a ser detectado.
     if (payload?.action === 'delete' && Array.isArray(payload?.version_ids) && payload.version_ids.length) {
       const { data: vers } = await db.from('video_versions').select('id, drive_file_id, approved_file_id').in('id', payload.version_ids)
+      // Antes de apagar as linhas: grupo e stream_uid de cada versão e o vínculo com o portfólio.
+      const antes = await capturarAntesDeExcluir(bancoDoStream, payload.version_ids)
       for (const v of vers || []) {
         for (const fid of [v.drive_file_id, v.approved_file_id]) {
           if (!fid) continue
@@ -621,6 +645,11 @@ serve(async (req) => {
         }
       }
       await db.from('video_versions').delete().in('id', payload.version_ids)
+      // Depois: a cópia no Stream, se não for do portfólio e ninguém mais usar. Erro aqui nunca muda a resposta.
+      await apagarCopiasDoStreamAposExclusao({
+        banco: bancoDoStream, cloudflare, versoesApagadas: antes.versoes, protecaoAntes: antes.protecaoAntes,
+        registrar: log, origem: 'stream_cleanup_delete',
+      })
       return new Response(JSON.stringify({ ok: true, deleted: (vers || []).length }), { status: 200 })
     }
     // Faxina das cópias que o bug do upload deixou pra trás (ver drive-upload:
