@@ -28,6 +28,7 @@ import WelcomeTour from '@/components/common/WelcomeTour';
 import PendenciasDaHome from '@/components/home/PendenciasDaHome';
 import SecaoAguardando from '@/components/home/SecaoAguardando';
 import { separarPendentes } from '@/lib/pendentesDaTarefa';
+import { linkDaNotificacao } from '@/lib/notifications/linkDaNotificacao';
 
 interface Birthday { id: string; app_user_id: string | null; full_name: string; photo_url: string | null; }
 
@@ -204,8 +205,9 @@ export default function Home() {
     if (!item.read_at) {
       await markAsRead(item.id);
     }
-    if (item.link) {
-      navigate(item.link);
+    const destino = linkDaNotificacao(item);
+    if (destino) {
+      navigate(destino);
     }
   };
 

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { EsqueletoPagina } from '@/components/ui/Esqueleto';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useGoBack } from '@/hooks/useGoBack';
-import { AlertTriangle, ArrowLeft, Truck, Plus, Trash2, Save } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, Truck, Plus, Trash2, Save } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
@@ -20,6 +20,7 @@ import {
   pendenciasDoProfissional, semColunasNovas, soDigitos, tipoDoFornecedor,
   type DadosCadastro, type DadosPagamento, type ErrosDoCadastro,
 } from '@/lib/fornecedorDados';
+import { aguardaAprovacao, listarEmPortugues, textoDoQueFalta } from '@/lib/fornecedorAprovacao';
 
 const CurrencyInput = ({ value, onChange, className }: any) => {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -47,6 +48,9 @@ export default function FornecedorEditor() {
   
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [aprovando, setAprovando] = useState(false);
+  // Algo foi mexido no formulário desde que abriu (ou desde o último "Aprovar"): aprovar sem salvar perderia a edição.
+  const [alterado, setAlterado] = useState(false);
   
   const { confirm, dialog } = useConfirm();
 
@@ -67,6 +71,7 @@ export default function FornecedorEditor() {
 
   const mudarCadastro = (patch: Partial<DadosCadastro>) => {
     if (patch.tipo !== undefined) setTipoAlterado(true);
+    setAlterado(true);
     setErros(prev => {
       const resto: Record<string, string | undefined> = { ...prev };
       for (const k of Object.keys(patch)) delete resto[k];
@@ -157,21 +162,25 @@ export default function FornecedorEditor() {
   }
 
   const handleAddService = () => {
+    setAlterado(true);
     setServices([...services, { tipo_servico: '', valor: 0, notes: '' }]);
   };
 
   const handleRemoveService = (index: number) => {
+    setAlterado(true);
     setServices(services.filter((_, i) => i !== index));
   };
 
   const handleUpdateService = (index: number, field: keyof ServiceItem, value: any) => {
+    setAlterado(true);
     const updated = [...services];
     updated[index] = { ...updated[index], [field]: value };
     setServices(updated);
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  /** `aprovarDepois`: "Salvar e aprovar". A aprovação só acontece se TUDO foi salvo; validação que barra ou erro de gravação deixam pendente. */
+  const handleSave = async (e: React.FormEvent | null, aprovarDepois = false) => {
+    e?.preventDefault();
     const { tipo } = cadastro;
     if (!tipo) {
       toast.error('Escolha se é um profissional ou uma empresa.');
@@ -322,6 +331,17 @@ export default function FornecedorEditor() {
         }
       }
 
+      if (id && aprovarDepois) {
+        const { error: erroAprovacao } = await supabase.from('fornecedores').update({ status_cadastro: 'aprovado' }).eq('id', id);
+        if (erroAprovacao) {
+          toast.error(`Alterações salvas, mas não consegui aprovar o cadastro: ${erroAprovacao.message}`);
+          navigate('/producao/fornecedores?tab=aprovar');
+          return;
+        }
+        toast.success('Alterações salvas e fornecedor aprovado ✓');
+        navigate('/producao/fornecedores');
+        return;
+      }
       toast.success(id ? 'Fornecedor atualizado com sucesso.' : 'Fornecedor cadastrado com sucesso.');
       navigate('/producao/fornecedores');
     } catch (err: any) {
@@ -332,10 +352,36 @@ export default function FornecedorEditor() {
     }
   };
 
+  const aprovarCadastro = async () => {
+    if (!id || aprovando || saving) return;
+    if (alterado) {
+      const ok = await confirm({
+        title: 'Salvar e aprovar?',
+        message: 'Há alterações que ainda não foram salvas. Vou salvá-las e, se der certo, aprovar o cadastro.',
+        confirmLabel: 'Salvar e aprovar',
+      });
+      if (!ok) return;
+      await handleSave(null, true);
+      return;
+    }
+    try {
+      setAprovando(true);
+      const { error } = await supabase.from('fornecedores').update({ status_cadastro: 'aprovado' }).eq('id', id);
+      if (error) throw error;
+      setOriginal((o: any) => (o ? { ...o, status_cadastro: 'aprovado' } : o));
+      toast.success('Fornecedor aprovado ✓');
+    } catch (err: any) {
+      toast.error(`Erro ao aprovar: ${err.message}`);
+    } finally {
+      setAprovando(false);
+    }
+  };
+
   const empresa = cadastro.tipo === 'empresa';
-  // O aviso olha o que está salvo (só em cadastro que já existe).
-  const pendencias = id && original && cadastro.tipo === 'profissional' ? pendenciasDoProfissional(original) : [];
-  const listar = (itens: string[]) => itens.length > 1 ? `${itens.slice(0, -1).join(', ')} e ${itens.at(-1)}` : itens[0];
+  const aguardando = !!(id && original && aguardaAprovacao(original));
+  // O aviso olha o que está salvo (só em cadastro que já existe). Com o banner de aprovação ele já está no banner.
+  const pendencias = id && original && cadastro.tipo === 'profissional' && !aguardando ? pendenciasDoProfissional(original) : [];
+  const listar = listarEmPortugues;
 
   if (loading) {
     return (
@@ -366,8 +412,26 @@ export default function FornecedorEditor() {
           </div>
         </div>
 
-        <form onSubmit={handleSave} className="space-y-8">
+        <form onSubmit={e => handleSave(e)} onChange={() => setAlterado(true)} className="space-y-8">
           <SeletorTipo variante="interno" valor={cadastro.tipo} onChange={tipo => mudarCadastro({ tipo })} />
+
+          {aguardando && (
+            <div role="status" className="flex flex-wrap items-start gap-3 rounded-lumos border border-lumos-yellow/50 bg-lumos-yellow/10 p-3">
+              <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-lumos-yellow" />
+              <div className="min-w-0 flex-1 basis-[16rem] space-y-0.5 text-xs text-lumos-text-primary">
+                <p><b>Cadastro pendente de aprovação.</b>{textoDoQueFalta(original) ? ` ${textoDoQueFalta(original)}.` : ''}</p>
+                <p className="text-lumos-text-secondary">Salvar guarda as alterações e mantém o cadastro aguardando aprovação.</p>
+              </div>
+              <button
+                type="button"
+                onClick={aprovarCadastro}
+                disabled={aprovando || saving}
+                className="btn-primary h-9 px-4 flex items-center gap-2 text-xs disabled:opacity-50"
+              >
+                <CheckCircle2 className="w-4 h-4" /> {aprovando ? 'Aprovando…' : 'Aprovar cadastro'}
+              </button>
+            </div>
+          )}
 
           {pendencias.length > 0 && (
             <div role="status" className="flex items-start gap-3 rounded-lumos border border-lumos-yellow/50 bg-lumos-yellow/10 p-3">
@@ -409,7 +473,7 @@ export default function FornecedorEditor() {
                   <textarea
                     className="input-lumos w-full p-4 h-24 resize-none"
                     value={legadoTexto}
-                    onChange={e => setLegadoTexto(e.target.value)}
+                    onChange={e => { setAlterado(true); setLegadoTexto(e.target.value); }}
                   />
                   <p className="text-[11px] text-lumos-text-secondary">
                     Cadastro antigo, em texto livre: fica exatamente como está até você editar ou reorganizar.
@@ -432,7 +496,7 @@ export default function FornecedorEditor() {
                 <PagamentoGuiado
                   variante="interno"
                   valor={pagamento}
-                  onChange={patch => setPagamento(prev => ({ ...prev, ...patch }))}
+                  onChange={patch => { setAlterado(true); setPagamento(prev => ({ ...prev, ...patch })); }}
                   documentoCadastro={empresa || cadastro.cnpj ? cadastro.cnpj : cadastro.cpf}
                   titulo={empresa ? 'Dados de pagamento da empresa' : 'Conta ou PIX para pagamento'}
                   titularProprio={empresa || cadastro.cnpj
@@ -451,7 +515,7 @@ export default function FornecedorEditor() {
               className="input-lumos w-full p-4 h-20 resize-none"
               placeholder="Notas ou termos gerais acordados com o fornecedor..."
               value={notes}
-              onChange={e => setNotes(e.target.value)}
+              onChange={e => { setAlterado(true); setNotes(e.target.value); }}
             />
           </div>
 

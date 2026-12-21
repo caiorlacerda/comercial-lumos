@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { CheckCheck } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useNotifications } from '@/hooks/useNotifications';
+import { linkDaNotificacao } from '@/lib/notifications/linkDaNotificacao';
 
 /** Últimas notificações (5). */
 export default function NotificacoesBloco() {
@@ -12,8 +13,9 @@ export default function NotificacoesBloco() {
     if (!item.read_at) {
       await markAsRead(item.id);
     }
-    if (item.link) {
-      navigate(item.link);
+    const destino = linkDaNotificacao(item);
+    if (destino) {
+      navigate(destino);
     }
   };
 

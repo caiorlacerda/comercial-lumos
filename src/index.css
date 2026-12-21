@@ -742,6 +742,11 @@ html.visual-novo .lumos-deck .titulo-pagina {
 
 /* Abas que estavam centralizadas (Fornecedores) alinham à esquerda, como nas outras telas. */
 html.visual-novo .lumos-abas { justify-content: flex-start; }
+/* Fornecedores tem três abas (Profissionais, Empresas, Para aprovar): no celular a cápsula fica um pouco mais justa
+   para as três caberem na largura, sem rolar para o lado. */
+@media (max-width: 639px) {
+  html.visual-novo .lumos-deck .lumos-abas-tres button.border-b-2 { padding: 0 9px; gap: 5px; font-size: 13px; }
+}
 
 /* ── Onda E: Configurações e equipe ───────────────────────────────────────────────── */
 

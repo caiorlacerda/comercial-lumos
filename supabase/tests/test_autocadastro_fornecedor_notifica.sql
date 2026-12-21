@@ -1,5 +1,5 @@
 -- supabase/tests/test_autocadastro_fornecedor_notifica.sql
--- Teste da migration 2026121503_aviso_autocadastro_fornecedor.sql:
+-- Teste das migrations 2026121503_aviso_autocadastro_fornecedor.sql e 2026122100_aviso_autocadastro_link_aprovar.sql:
 --   (A) autocadastro pendente, feito como anon, avisa cada admin e produção ATIVOS (1 notificação cada, texto e link certos);
 --   (B) inativo, papel de outra área e freela não recebem;
 --   (C) fornecedor que não é autocadastro pendente (criado por usuário interno, ou já aprovado) NÃO avisa;
@@ -12,7 +12,7 @@
 -- (inclui usuários reais, se o banco tiver), então o teste vale em banco de teste ou de produção.
 -- ATENÇÃO ao bloco (F): cria um trigger temporário em notifications, o que segura um lock curto (segundos,
 -- até o ROLLBACK) nessa tabela. Prefira rodar em banco de teste/local.
--- Pré-requisito: migrations 2026121400, 2026121503 e 2026121900 aplicadas.
+-- Pré-requisito: migrations 2026121400, 2026121503, 2026121900 e 2026122100 aplicadas (a última troca o link do aviso para ?tab=aprovar).
 -- Rodar como postgres:
 --     psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_autocadastro_fornecedor_notifica.sql
 -- (ou colar no SQL Editor). Qualquer problema interrompe com "FALHOU: ...".
@@ -104,7 +104,7 @@ BEGIN
   PERFORM pg_temp.igual(r.title, 'Novo autocadastro de fornecedor', 'título');
   -- O trigger de normalização (BEFORE) já arrumou o nome: o aviso leva o nome como foi gravado.
   PERFORM pg_temp.igual(r.body, 'Fornecedor "' || (SELECT nome FROM public.fornecedores WHERE id = v_id) || '" preencheu o cadastro público.', 'texto do aviso');
-  PERFORM pg_temp.igual(r.link, '/producao/fornecedores', 'link');
+  PERFORM pg_temp.igual(r.link, '/producao/fornecedores?tab=aprovar', 'link');
   PERFORM pg_temp.igual(r.scope, 'personal', 'escopo pessoal');
   PERFORM pg_temp.confere(r.read_at IS NULL, 'nasce não lida');
 END $$;

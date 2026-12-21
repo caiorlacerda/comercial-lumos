@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { useNotifications } from '@/hooks/useNotifications';
 import NotificationPanel from '@/components/notifications/NotificationPanel';
+import { linkDaNotificacao } from '@/lib/notifications/linkDaNotificacao';
 
 // Página "Ver todas" — histórico completo com as mesmas abas e agrupamento do
 // popover do sino, num layout de página.
@@ -20,7 +21,8 @@ export default function Notificacoes() {
           onClearAll={clearAll}
           onItemClick={async (item) => {
             if (!item.read_at) await markAsRead(item.id);
-            if (item.link) navigate(item.link);
+            const destino = linkDaNotificacao(item);
+            if (destino) navigate(destino);
           }}
           onOpenSettings={() => navigate('/configuracoes/notificacoes')}
           variant="page"
