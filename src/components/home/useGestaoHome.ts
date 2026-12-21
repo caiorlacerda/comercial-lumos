@@ -122,7 +122,7 @@ export function useGestaoHome(ativo: boolean): DadosGestao | undefined {
         id: r.id, titulo: r.equipment?.name || 'Equipamento', sub: r.requester?.full_name ? `pedido por ${r.requester.full_name}` : undefined,
         rota: '/producao/equipamentos',
       })),
-      fornecedores: lista<{ id: string; nome: string }>(forn).map(f => ({ id: f.id, titulo: f.nome, rota: '/producao/fornecedores' })),
+      fornecedores: lista<{ id: string; nome: string }>(forn).map(f => ({ id: f.id, titulo: f.nome, rota: '/producao/fornecedores?tab=aprovar' })),
       semResponsavel: abertas.filter(t => !t.responsavel_id).map(t => ({
         id: t.id, titulo: t.titulo, sub: t.project?.name, rota: rotaProjeto(t.project_id, t.id),
       })),

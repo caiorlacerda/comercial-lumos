@@ -10,8 +10,10 @@ import { clsx } from 'clsx';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
-import { formatName, formatDoc, formatPhone } from '@/lib/format';
-import { cnpjDaEmpresa, cpfDoFornecedor, cpfPendente, linkDoWhatsApp, tipoDoFornecedor } from '@/lib/fornecedorDados';
+import { formatName, formatPhone } from '@/lib/format';
+import { cpfPendente, linkDoWhatsApp, tipoDoFornecedor } from '@/lib/fornecedorDados';
+import { abaDaUrl, documentosDaLinha, listaParaAprovar, paramsDaAba, type AbaFornecedores } from '@/lib/fornecedorAprovacao';
+import ListaParaAprovar from '@/components/fornecedor/ListaParaAprovar';
 import Modal from '@/components/common/Modal';
 import Select from '@/components/ui/Select';
 import { useToast } from '@/context/ToastContext';
@@ -19,23 +21,15 @@ import { MobileCardList, MobileCard } from '@/components/ui/MobileCards';
 
 /**
  * FORNECEDORES no formato do benchmark: título com contador, abas
- * Profissionais × Empresas, busca compacta ao lado do botão de novo, tabela
+ * Profissionais × Empresas × Para aprovar, busca compacta ao lado do botão de novo, tabela
  * com avatar, funções, local, Pix e ações rápidas (WhatsApp, editar).
  * As cobranças de nota fiscal moram agora em Financeiro › Notas.
  */
 
-type Aba = 'profissionais' | 'empresas';
+type Aba = AbaFornecedores;
 
 const digits = (s?: string | null) => (s || '').replace(/\D/g, '');
 const waLink = linkDoWhatsApp;
-
-/** Documentos na linha: o da pessoa e, separado, o CNPJ da PJ que recebe por ela. */
-function documentosDaLinha(f: any): string[] {
-  const cnpj = cnpjDaEmpresa(f);
-  if (tipoDoFornecedor(f) === 'empresa') return cnpj ? [`CNPJ ${formatDoc(cnpj)}`] : f.cnpj ? [f.cnpj] : [];
-  const cpf = cpfDoFornecedor(f);
-  return [cpf ? `CPF ${formatDoc(cpf)}` : '', cnpj ? `PJ: CNPJ ${formatDoc(cnpj)}` : ''].filter(Boolean);
-}
 
 const SeloCpfPendente = () => (
   <span className="bg-lumos-text-secondary/10 text-lumos-text-secondary text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded border border-lumos-border flex-shrink-0 whitespace-nowrap">CPF pendente</span>
@@ -58,17 +52,19 @@ export default function Fornecedores() {
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
 
   const abaParam = searchParams.get('tab');
-  const [aba, setAba] = useState<Aba>(abaParam === 'empresas' ? 'empresas' : 'profissionais');
+  // A aba vem da URL: abrir /producao/fornecedores?tab=aprovar de dentro da própria página (clique numa notificação) também troca de aba.
+  const aba: Aba = abaDaUrl(abaParam);
 
   // As notas mudaram de casa: link antigo cai no endereço novo.
   useEffect(() => {
     if (abaParam === 'notas') navigate('/financeiro/notas', { replace: true });
   }, [abaParam, navigate]);
   const [soPendentes, setSoPendentes] = useState(false);
+  // O filtro "CPF pendente" é da aba Profissionais: trocar de aba (por clique ou pela URL) desliga.
+  useEffect(() => { setSoPendentes(false); }, [aba]);
   const mudarAba = (a: Aba) => {
-    setAba(a);
     setSoPendentes(false);
-    setSearchParams(a === 'profissionais' ? {} : { tab: a }, { replace: true });
+    setSearchParams(paramsDaAba(a), { replace: true });
   };
 
   useEffect(() => { fetchTudo(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
@@ -115,14 +111,21 @@ export default function Fornecedores() {
     }
   };
 
+  const [aprovando, setAprovando] = useState<ReadonlySet<string>>(new Set());
   const aprovar = async (id: string) => {
+    if (aprovando.has(id)) return; // duplo clique
+    setAprovando(prev => new Set(prev).add(id));
     try {
       const { error } = await supabase.from('fornecedores').update({ status_cadastro: 'aprovado' }).eq('id', id);
       if (error) throw error;
       toast.success('Fornecedor aprovado ✓');
+      // Sai da aba "Para aprovar" na hora; o recarregamento confirma com o banco.
+      setFornecedores(prev => prev.map(f => f.id === id ? { ...f, status_cadastro: 'aprovado' } : f));
       fetchTudo(true);
     } catch (err: any) {
       toast.error(`Erro ao aprovar: ${err.message}`);
+    } finally {
+      setAprovando(prev => { const n = new Set(prev); n.delete(id); return n; });
     }
   };
 
@@ -152,7 +155,11 @@ export default function Fornecedores() {
   const totalPendentes = fornecedores.filter(cpfPendente).length;
   // Sem pendência nenhuma o filtro some; não pode continuar ligado escondendo a lista.
   const filtrandoPendentes = aba === 'profissionais' && soPendentes && totalPendentes > 0;
-  const listaAtiva = aba === 'empresas' ? empresas : filtrandoPendentes ? profissionais.filter(cpfPendente) : profissionais;
+  // "Para aprovar": o contador olha a lista completa; a busca só filtra o que aparece.
+  const totalParaAprovar = useMemo(() => listaParaAprovar(fornecedores).length, [fornecedores]);
+  const paraAprovar = useMemo(() => listaParaAprovar(filtrados), [filtrados]);
+  const listaAtiva = aba === 'aprovar' ? paraAprovar : aba === 'empresas' ? empresas : filtrandoPendentes ? profissionais.filter(cpfPendente) : profissionais;
+  const tituloDaSecao = aba === 'aprovar' ? 'Para aprovar' : aba === 'empresas' ? 'Empresas' : 'Profissionais';
 
   return (
     <div className="space-y-5 font-work-sans">
@@ -165,23 +172,27 @@ export default function Fornecedores() {
       </div>
 
       {/* Abas */}
-      <div className="lumos-abas flex items-center justify-center gap-6 border-b border-lumos-border">
+      <div className="lumos-abas lumos-abas-tres flex items-center justify-center gap-3 sm:gap-6 border-b border-lumos-border">
         {([
           { id: 'profissionais' as Aba, label: 'Profissionais', n: totalProfissionais },
           { id: 'empresas' as Aba, label: 'Empresas', n: totalEmpresas },
+          { id: 'aprovar' as Aba, label: 'Para aprovar', n: totalParaAprovar },
         ]).map(t => (
           <button
             key={t.id}
             onClick={() => mudarAba(t.id)}
             className={clsx(
-              'flex items-center gap-1.5 pb-2.5 px-1 text-sm font-bold border-b-2 -mb-px transition-colors',
+              'flex items-center gap-1 sm:gap-1.5 pb-2.5 px-0.5 sm:px-1 text-xs sm:text-sm font-bold whitespace-nowrap border-b-2 -mb-px transition-colors',
               aba === t.id
                 ? 'text-lumos-yellow border-lumos-yellow'
                 : 'text-lumos-text-secondary border-transparent hover:text-lumos-text-primary',
             )}
           >
             {t.label}
-            <span className={clsx('text-[10px] font-black', aba === t.id ? 'text-lumos-yellow/80' : 'text-lumos-text-secondary/70')}>{t.n}</span>
+            <span className={clsx(
+              'text-[10px] font-black',
+              aba === t.id ? 'text-lumos-yellow/80' : t.id === 'aprovar' && t.n > 0 ? 'text-yellow-500' : 'text-lumos-text-secondary/70',
+            )}>{t.n}</span>
           </button>
         ))}
       </div>
@@ -189,7 +200,7 @@ export default function Fornecedores() {
       {/* Linha da seção: título + busca compacta + ações */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <h2 className="text-base font-bold text-lumos-text-primary flex items-center gap-1.5">
-          {aba === 'empresas' ? 'Empresas' : 'Profissionais'}
+          {tituloDaSecao}
           <span className="text-[11px] font-black text-lumos-text-secondary">
             {listaAtiva.length}
           </span>
@@ -214,7 +225,7 @@ export default function Fornecedores() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-lumos-text-secondary pointer-events-none" />
             <input
               type="text"
-              placeholder={aba === 'empresas' ? 'Buscar empresa…' : 'Buscar profissional…'}
+              placeholder={aba === 'aprovar' ? 'Buscar fornecedor…' : aba === 'empresas' ? 'Buscar empresa…' : 'Buscar profissional…'}
               className="input-lumos pl-9 h-9 w-full sm:w-56 text-xs"
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
@@ -238,8 +249,18 @@ export default function Fornecedores() {
 
       ) : listaAtiva.length === 0 ? (
         <div className="card p-12 text-center text-lumos-text-secondary text-sm italic">
-          {searchTerm ? 'Nenhum resultado pra essa busca.' : aba === 'empresas' ? 'Nenhuma empresa cadastrada.' : 'Nenhum profissional cadastrado.'}
+          {searchTerm ? 'Nenhum resultado pra essa busca.'
+            : aba === 'aprovar' ? 'Nenhum fornecedor aguardando aprovação.'
+            : aba === 'empresas' ? 'Nenhuma empresa cadastrada.' : 'Nenhum profissional cadastrado.'}
         </div>
+      ) : aba === 'aprovar' ? (
+        <ListaParaAprovar
+          lista={listaAtiva}
+          todos={fornecedores}
+          aprovando={aprovando}
+          onAprovar={aprovar}
+          onExcluir={id => { setDeletingId(id); setIsDeleteModalOpen(true); }}
+        />
       ) : (
         <>
           {/* Desktop: tabela estilo benchmark */}

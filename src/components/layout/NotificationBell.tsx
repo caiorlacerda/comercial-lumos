@@ -5,6 +5,7 @@ import { Bell } from 'lucide-react';
 import { useNotifications, Notification } from '@/hooks/useNotifications';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import NotificationPanel from '@/components/notifications/NotificationPanel';
+import { linkDaNotificacao } from '@/lib/notifications/linkDaNotificacao';
 
 export default function NotificationBell() {
   const { items, unreadCount, markAsRead, markAllAsRead, removeOne, clearAll } = useNotifications();
@@ -50,7 +51,8 @@ export default function NotificationBell() {
   const handleItemClick = async (item: Notification) => {
     if (!item.read_at) await markAsRead(item.id);
     setIsOpen(false);
-    if (item.link) navigate(item.link);
+    const destino = linkDaNotificacao(item);
+    if (destino) navigate(destino);
   };
 
   const panel = (
