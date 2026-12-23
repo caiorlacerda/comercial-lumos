@@ -11,7 +11,7 @@ import InternalReviewModal from './InternalReviewModal';
 import VideoThumb from './VideoThumb';
 import { portfolioDasVersoes } from '@/lib/portfolioDados';
 import { type ReviewStatus, STATUS_UI, taskStatusToVideo } from '@/lib/reviewStatus';
-import { moverEtapa, mensagemDaEtapa, sincronizarTarefa, atualizacaoDeEtapa, garantirLinkDoCliente } from '@/lib/reviewTransition';
+import { moverEtapa, mensagemDaEtapa, sincronizarTarefa, atualizacaoDeEtapa, garantirLinkDoCliente, obterOuCriarLinkDoCliente } from '@/lib/reviewTransition';
 
 interface Version {
   id: string;
@@ -280,14 +280,7 @@ export default function TaskVideoReview({ projectId, task, canManage }: Props) {
   // Abre a revisão interna (mesmo caminho do painel: garante um token de stream).
   const openReview = async (g: Group) => {
     setBusy(true);
-    let { data: link } = await supabase.from('review_links')
-      .select('id, token').eq('group_id', g.id).eq('active', true).maybeSingle();
-    if (!link) {
-      const { data } = await supabase.from('review_links')
-        .insert([{ video_version_id: g.current.id, group_id: g.id, created_by: profile?.id }])
-        .select('id, token').single();
-      link = data as any;
-    }
+    const { link } = await obterOuCriarLinkDoCliente({ id: g.current.id, group_id: g.id }, profile?.id);
     setBusy(false);
     if (!link) { toast.error('Não foi possível abrir a revisão.'); return; }
     setReviewModal({ versionId: g.current.id, token: link.token, fileName: g.current.file_name, versao: g.current.versao, version: g.current });

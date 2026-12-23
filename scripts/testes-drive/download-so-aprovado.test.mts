@@ -1,4 +1,5 @@
-// Testa o review-stream de verdade (Supabase e Drive falsos): o DOWNLOAD só sai depois que o cliente aprovou a versão.
+// Testa o review-stream de verdade (Supabase e Drive falsos): o DOWNLOAD só sai depois da aprovação da versão,
+// pelo cliente no link ou marcada na mão pela equipe.
 // Rodar:  node --experimental-strip-types scripts/testes-drive/download-so-aprovado.test.mts
 import { register } from 'node:module';
 import crypto from 'node:crypto';
@@ -26,10 +27,10 @@ const handler = (globalThis as any).__handler;
 let falhas = 0; const ok = (nome: string, c: any) => { console.log((c ? 'OK     ' : 'FALHA  ') + nome); if (!c) falhas++; };
 let n = 0;
 // Cada cenário usa um token novo (o servidor guarda a resolução por 15s).
-function cenario(decisao: string | null, allow = true) {
+function cenario(decisao: string | null, allow = true, status = decisao === 'aprovado' ? 'APROVADO' : decisao === 'ajustes' ? 'ALTERACOES_CLIENTE' : 'EM_REVISAO_CLIENTE') {
   const tok = 'tok' + ++n;
   db.review_links = [{ token: tok, active: true, video_version_id: 'v' + n, group_id: 'g' + n, allow_download: allow }];
-  db.video_versions = [{ id: 'v' + n, group_id: 'g' + n, versao: 1, drive_file_id: 'f' + n, mime_type: 'video/mp4', file_name: 'Filme_V1.mp4', proxy_file_id: null, transcode_status: null, client_decision: decisao }];
+  db.video_versions = [{ id: 'v' + n, group_id: 'g' + n, versao: 1, drive_file_id: 'f' + n, mime_type: 'video/mp4', file_name: 'Filme_V1.mp4', proxy_file_id: null, transcode_status: null, status, client_decision: decisao }];
   return tok;
 }
 const pede = (tok: string, extra = '') => handler(new Request(`http://x/?token=${tok}${extra}`));
@@ -49,6 +50,15 @@ r = await pede(cenario('aprovado'));
 ok('aprovado: assistir continua normal e sem anexo', r.status === 200 && !r.headers.get('content-disposition'));
 r = await pede(cenario(null, true), '&download=1&versao=v' + n);
 ok('pedir a versão por id também respeita a aprovação', r.status === 403);
+
+r = await pede(cenario(null, true, 'APROVADO'), '&download=1');
+ok('equipe marcou aprovado na mão (sem decisão do cliente): download liberado', r.status === 200);
+r = await pede(cenario(null, false, 'APROVADO'), '&download=1');
+ok('aprovado na mão, mas download desligado no link: recusado', r.status === 403);
+for (const etapa of ['EM_REVISAO_INTERNA', 'ALTERACOES_INTERNAS', 'EM_REVISAO_CLIENTE', 'ALTERACOES_CLIENTE']) {
+  r = await pede(cenario('aprovado', true, etapa), '&download=1');
+  ok(`reaberto para ${etapa} com decisão antiga gravada: recusado`, r.status === 403);
+}
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : '\nTudo certo.');
 process.exit(falhas ? 1 : 0);

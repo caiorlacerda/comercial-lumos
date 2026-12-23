@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase';
 import { type ReviewStatus, STATUS_TO_TASK } from '@/lib/reviewStatus';
 import { notify } from '@/lib/notifications/notify';
 import { NOTIFICATION_EVENTS } from '@/lib/notifications/events';
+import { obterOuCriarLink } from '@/lib/linkDoCliente';
 
 /**
  * A TAREFA SEGUE O CONJUNTO DOS FORMATOS DELA.
@@ -41,22 +42,18 @@ export const atualizacaoDeEtapa = (proximo: ReviewStatus) =>
   ({ status: proximo, updated_at: new Date().toISOString(), ...LIMPA_DECISAO });
 
 /**
- * Garante o link do cliente do grupo do vídeo. Devolve true se criou.
- *
- * Consulta com limit(1) e não maybeSingle: com dois links ativos (já aconteceu) o
- * maybeSingle dá erro, "não achou", e o código criava um terceiro.
+ * Devolve o link ativo do cliente para o grupo do vídeo, criando só se não houver.
+ * A regra mora em lib/linkDoCliente.
  */
+export const obterOuCriarLinkDoCliente = (v: { id: string; group_id: string | null }, quem?: string | null) =>
+  obterOuCriarLink(supabase, v, quem);
+
+/** Garante o link do cliente do grupo do vídeo. Devolve true se criou. */
 export async function garantirLinkDoCliente(
   v: { id: string; group_id: string | null },
   quem?: string | null,
 ): Promise<boolean> {
-  const grupo = v.group_id || v.id;
-  const { data: existe } = await supabase.from('review_links')
-    .select('id').eq('group_id', grupo).eq('active', true).limit(1);
-  if (existe && existe.length) return false;
-  const { error } = await supabase.from('review_links')
-    .insert([{ video_version_id: v.id, group_id: grupo, created_by: quem ?? null }]);
-  return !error;
+  return (await obterOuCriarLinkDoCliente(v, quem)).criou;
 }
 
 /**

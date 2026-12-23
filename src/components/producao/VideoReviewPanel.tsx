@@ -24,7 +24,8 @@ import { type ReviewStatus, STATUS_UI, taskStatusToVideo } from '@/lib/reviewSta
 import { sincronizarTarefa } from '@/lib/reviewTransition';
 import { caminhoComoCliente, urlDaRevisaoInterna } from '@/lib/linkDeRevisao';
 import { captureVideoThumb, capaDoStream, valeCapturarCapa, capaJaFalhou, marcarCapaFalhou } from '@/lib/videoThumb';
-import { moverEtapa, moverEtapaEmLote, mensagemDaEtapa, atualizacaoDeEtapa, garantirLinkDoCliente } from '@/lib/reviewTransition';
+import { moverEtapa, moverEtapaEmLote, mensagemDaEtapa, atualizacaoDeEtapa, garantirLinkDoCliente, obterOuCriarLinkDoCliente } from '@/lib/reviewTransition';
+import { ORDEM_DOS_LINKS, primeiroPorGrupo, type LinkDoCliente } from '@/lib/linkDoCliente';
 
 const STREAM_BASE = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/review-stream`;
 
@@ -94,7 +95,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
   const [alvoPortfolio, setAlvoPortfolio] = useState<AlvoDoPortfolio | null>(null);
 
   const [versions, setVersions] = useState<VideoVersion[]>([]);
-  const [linksByGroup, setLinksByGroup] = useState<Record<string, { id: string; token: string; watermark: boolean; allow_download: boolean }>>({});
+  const [linksByGroup, setLinksByGroup] = useState<Record<string, LinkDoCliente>>({});
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [driveFolders, setDriveFolders] = useState<{ root: string | null; upload: string | null }>({ root: null, upload: null });
   const [loading, setLoading] = useState(true);
@@ -219,12 +220,14 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
       }
       const groupIds = [...new Set(vs.map(v => v.group_id).filter(Boolean))] as string[];
       const [linkRes, cmtRes] = await Promise.all([
-        groupIds.length ? supabase.from('review_links').select('*').in('group_id', groupIds).eq('active', true) : Promise.resolve({ data: [] as any[] }),
+        // Ordem fixa: com duplicata antiga, o painel mostra sempre o mesmo link (ver lib/linkDoCliente).
+        groupIds.length
+          ? supabase.from('review_links').select('*').in('group_id', groupIds).eq('active', true)
+              .order(...ORDEM_DOS_LINKS[0]).order(...ORDEM_DOS_LINKS[1])
+          : Promise.resolve({ data: [] as any[] }),
         versionIds.length ? supabase.from('review_comments').select('video_version_id, is_team').in('video_version_id', versionIds) : Promise.resolve({ data: [] as any[] }),
       ]);
-      const lmap: Record<string, any> = {};
-      (linkRes.data || []).forEach((l: any) => { if (l.group_id) lmap[l.group_id] = l; });
-      setLinksByGroup(lmap);
+      setLinksByGroup(primeiroPorGrupo((linkRes.data || []) as LinkDoCliente[]));
       const cmap: Record<string, number> = {};
       (cmtRes.data || []).forEach((c: any) => { cmap[c.video_version_id] = (cmap[c.video_version_id] || 0) + 1; });
       setCounts(cmap);
@@ -236,15 +239,12 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
 
   const generateLink = async (g: Group) => {
     setBusy(g.current.id);
-    const { data, error } = await supabase
-      .from('review_links')
-      .insert([{ video_version_id: g.current.id, group_id: g.id, created_by: profile?.id }])
-      .select('id, token, watermark, allow_download').single();
+    const { link, criou } = await obterOuCriarLinkDoCliente({ id: g.current.id, group_id: g.id }, profile?.id);
     setBusy(null);
-    if (error || !data) { toast.error('Erro ao gerar link.'); return; }
-    setLinksByGroup(prev => ({ ...prev, [g.id]: data as any }));
-    await navigator.clipboard.writeText(publicUrl(data.token)).catch(() => {});
-    toast.success('Link de revisão gerado e copiado ✓');
+    if (!link) { toast.error('Erro ao gerar link.'); return; }
+    setLinksByGroup(prev => ({ ...prev, [g.id]: link }));
+    await navigator.clipboard.writeText(publicUrl(link.token)).catch(() => {});
+    toast.success(criou ? 'Link de revisão gerado e copiado ✓' : 'Link de revisão copiado ✓');
   };
   const copyLink = async (tk: string) => { await navigator.clipboard.writeText(publicUrl(tk)).catch(() => {}); toast.success('Link copiado ✓'); };
   // Link da revisão INTERNA: só leva ao vídeo quem está logado na equipe (o app confere permissão e RLS ao abrir) —
@@ -278,7 +278,11 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
     const link = linksByGroup[groupId]; if (!link) return;
     const next = !link[field];
     setLinksByGroup(prev => ({ ...prev, [groupId]: { ...link, [field]: next } }));
-    const { error } = await supabase.from('review_links').update({ [field]: next }).eq('id', link.id);
+    // O grupo inteiro: com duplicata antiga, o link que está no Slack ou na planilha também acompanha.
+    const mudanca = supabase.from('review_links').update({ [field]: next });
+    const { error } = await (link.group_id
+      ? mudanca.eq('group_id', groupId).eq('active', true)
+      : mudanca.eq('id', link.id));
     if (error) { toast.error('Não foi possível salvar.'); setLinksByGroup(prev => ({ ...prev, [groupId]: link })); }
   };
 
@@ -305,12 +309,10 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
   // stream (reusa o link do grupo ou cria um) para o <video> conseguir tocar.
   const openReview = async (g: Group, versaoPedida?: VideoVersion) => {
     setBusy(g.current.id);
-    let link = linksByGroup[g.id];
+    let link: LinkDoCliente | null = linksByGroup[g.id] ?? null;
     if (!link) {
-      const { data } = await supabase.from('review_links')
-        .insert([{ video_version_id: g.current.id, group_id: g.id, created_by: profile?.id }])
-        .select('id, token, watermark, allow_download').single();
-      if (data) { link = data as any; setLinksByGroup(prev => ({ ...prev, [g.id]: data as any })); }
+      link = (await obterOuCriarLinkDoCliente({ id: g.current.id, group_id: g.id }, profile?.id)).link;
+      if (link) { const novo = link; setLinksByGroup(prev => ({ ...prev, [g.id]: novo })); }
     }
     setBusy(null);
     if (!link) { toast.error('Não foi possível abrir a revisão.'); return; }
@@ -370,15 +372,27 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
 
   // Garante link do cliente em todos os selecionados que ainda não têm.
   const batchGenerateLinks = async () => {
-    const gs = selectedGroups().filter(g => !linksByGroup[g.id]);
-    if (!gs.length) { toast.info('Todos os selecionados já têm link.'); return; }
+    const gs = selectedGroups();
+    if (!gs.length) return;
     setBusy('batch');
     try {
+      // Pergunta ao banco: a lista na tela pode estar velha (outra aba ou outra pessoa).
+      const { data: ativos, error: erroBusca } = await supabase.from('review_links')
+        .select('group_id').in('group_id', gs.map(g => g.id)).eq('active', true);
+      if (erroBusca) throw erroBusca;
+      const comLink = new Set((ativos || []).map((l: any) => l.group_id));
+      const faltam = gs.filter(g => !comLink.has(g.id));
+      if (!faltam.length) { toast.info('Todos os selecionados já têm link.'); await fetchVersions(); return; }
       const { error } = await supabase.from('review_links').insert(
-        gs.map(g => ({ video_version_id: g.current.id, group_id: g.id, created_by: profile?.id }))
+        faltam.map(g => ({ video_version_id: g.current.id, group_id: g.id, created_by: profile?.id }))
       );
-      if (error) throw error;
-      toast.success(`${gs.length} link(s) do cliente gerado(s) ✓`);
+      if (error) {
+        if (error.code !== '23505') throw error;
+        // Alguém criou um deles no meio do caminho e o insert em lote não gravou nenhum: vai um a um.
+        const um = await Promise.all(faltam.map(g => obterOuCriarLinkDoCliente({ id: g.current.id, group_id: g.id }, profile?.id)));
+        if (um.some(r => !r.link)) throw error;
+      }
+      toast.success(`${faltam.length} link(s) do cliente gerado(s) ✓`);
       await fetchVersions();
     } catch { toast.error('Não foi possível gerar os links.'); }
     finally { setBusy(null); }
@@ -386,14 +400,14 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
 
   // Liga/desliga marca d'água ou download nos links dos selecionados.
   const batchLinkFlag = async (field: 'watermark' | 'allow_download', value: boolean) => {
-    const ids = selectedGroups().map(g => linksByGroup[g.id]?.id).filter(Boolean) as string[];
-    if (!ids.length) { toast.error('Os selecionados ainda não têm link do cliente.'); return; }
+    const groupIds = selectedGroups().filter(g => !!linksByGroup[g.id]).map(g => g.id);
+    if (!groupIds.length) { toast.error('Os selecionados ainda não têm link do cliente.'); return; }
     setBusy('batch');
     try {
-      const { error } = await supabase.from('review_links').update({ [field]: value }).in('id', ids);
+      const { error } = await supabase.from('review_links').update({ [field]: value }).in('group_id', groupIds).eq('active', true);
       if (error) throw error;
       const nome = field === 'watermark' ? 'Marca d’água' : 'Download';
-      toast.success(`${nome} ${value ? 'ligada' : 'desligada'} em ${ids.length} link(s) ✓`);
+      toast.success(`${nome} ${value ? 'ligada' : 'desligada'} em ${groupIds.length} vídeo(s) ✓`);
       await fetchVersions();
     } catch { toast.error('Não foi possível salvar.'); }
     finally { setBusy(null); }
@@ -798,10 +812,8 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
           // Precisa de um token pra tocar o vídeo (mesma regra do player).
           let token = linksByGroup[g.id]?.token;
           if (!token) {
-            const { data } = await supabase.from('review_links')
-              .insert([{ video_version_id: g.current.id, group_id: g.id, created_by: profile?.id }])
-              .select('id, token, watermark, allow_download').single();
-            if (data) { token = (data as any).token; setLinksByGroup(prev => ({ ...prev, [g.id]: data as any })); }
+            const { link } = await obterOuCriarLinkDoCliente({ id: g.current.id, group_id: g.id }, profile?.id);
+            if (link) { token = link.token; setLinksByGroup(prev => ({ ...prev, [g.id]: link })); }
           }
           if (!token) continue;
           const thumb = await captureVideoThumb(`${STREAM_BASE}?token=${encodeURIComponent(token)}`);
