@@ -91,6 +91,7 @@ interface ReviewData {
 const STREAM_BASE = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/review-stream`;
 const SPEEDS = [1, 1.25, 1.5, 1.75, 2];
 import { timecode, estimarFps, COLORS, drawShape } from '@/lib/reviewCanvas';
+import { podeBaixarVideo } from '@/lib/downloadDoVideo';
 
 const LOGO_WATERMARK = '/logo/Logo-Branco-Alpha.svg';
 
@@ -204,8 +205,17 @@ export default function RevisaoPublica() {
     identificado: !!viewerId && !!data, versaoAntiga: vendoAntiga, telaCheia: isFs,
     visaoDaEquipe: !!souDaLumos || quem === 'interno', equipeChecada: quem !== 'pendente',
   });
-  // Download (arquivo e frame) só depois que o cliente aprovou esta versão E o link permite; o servidor (review-stream) confere de novo.
-  const podeBaixar = !!data && data.link.allow_download && data.video.client_decision === 'aprovado' && !vendoAntiga;
+  // Download (arquivo e frame) só depois da aprovação (do cliente ou marcada pela equipe) E se o link permite;
+  // o servidor (review-stream) confere de novo. A regra mora em lib/downloadDoVideo.
+  const podeBaixar = !!data && podeBaixarVideo({
+    allowDownload: data.link.allow_download, status: data.video.status,
+    clientDecision: data.video.client_decision, vendoAntiga,
+  });
+  // O formato do cabeçalho não olha a versão aberta, para não pular ao navegar entre versões.
+  const cabecalhoEmDuasLinhas = !!data && podeBaixarVideo({
+    allowDownload: data.link.allow_download, status: data.video.status,
+    clientDecision: data.video.client_decision, vendoAntiga: false,
+  });
   const indice = atual ? versoes.findIndex(v => v.id === atual.id) : -1;
   const temAnterior = indice >= 0 && indice < versoes.length - 1;   // mais antiga
   const temProxima = indice > 0;                                    // mais nova
@@ -815,9 +825,14 @@ export default function RevisaoPublica() {
         </div>
       )}
 
-      {/* Header (sem logo) */}
-      <header className="h-16 paisagem-curta:h-12 flex-shrink-0 px-4 flex items-center justify-between border-b border-lumos-border bg-lumos-surface/55 backdrop-blur-xl relative z-30">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* Header. Com o download liberado, em tela estreita o título e as versões descem para uma segunda linha
+          (logo, botão amarelo, Info e tema já ocupam a primeira) e, abaixo do desktop, o nome de quem comenta
+          fica só no painel Info. */}
+      <header className={clsx('flex-shrink-0 flex items-center justify-between border-b border-lumos-border bg-lumos-surface/55 backdrop-blur-xl relative z-30',
+        cabecalhoEmDuasLinhas
+          ? 'flex-wrap md:flex-nowrap px-3 sm:px-4 py-1.5 md:py-0 gap-x-2 md:gap-x-3 md:h-16 md:paisagem-curta:h-12'
+          : 'h-16 paisagem-curta:h-12 px-4')}>
+        <div className={clsx('items-center gap-3 min-w-0', cabecalhoEmDuasLinhas ? 'contents md:flex' : 'flex')}>
           {volta && (
             <a href={volta.url} title={volta.rotulo}
               className="flex items-center gap-1.5 h-8 pl-1.5 pr-3 rounded-full border border-lumos-border text-[11.5px] font-bold text-lumos-text-secondary hover:text-lumos-text-primary hover:border-lumos-yellow/50 transition-colors flex-shrink-0">
@@ -825,11 +840,14 @@ export default function RevisaoPublica() {
               <span className="hidden sm:inline">{volta.rotulo}</span>
             </a>
           )}
-          <img src={theme === 'dark' ? LOGO.dark : LOGO.light} alt="Lumos" className="h-7 transition-all duration-300 flex-shrink-0" />
+          <img src={theme === 'dark' ? LOGO.dark : LOGO.light} alt="Lumos" className={clsx('transition-all duration-300 flex-shrink-0', !cabecalhoEmDuasLinhas ? 'h-7'
+            // Com o botão "voltar" não sobra largura para o logo no celular.
+            : clsx('h-4 min-[360px]:h-5 md:h-7', volta && 'hidden min-[400px]:block'))} />
           {/* O truncate vale só pros NOMES (projeto e tarefa). No contêiner, o
               overflow:hidden cortaria a lista de versões, que abre pra fora da
               caixa: o botão clicaria e nada apareceria. */}
-          <span className="text-sm font-black flex items-center gap-2 min-w-0 border-l border-lumos-border pl-3">
+          <span className={clsx('text-sm font-black flex items-center gap-2 min-w-0 border-lumos-border',
+            cabecalhoEmDuasLinhas ? 'order-last w-full md:order-none md:w-auto md:border-l md:pl-3' : 'border-l pl-3')}>
             {/* A tarefa fica só com o espaço que sobra do projeto: sem espaço (celular), não empurra o seletor de versões. */}
             <span className="flex items-center gap-2 min-w-0 overflow-hidden">
               <span className="truncate min-w-0 text-xl font-normal leading-none" style={{ fontFamily: SERIF }}>{data.video.project_name}</span>
@@ -838,7 +856,7 @@ export default function RevisaoPublica() {
               )}
             </span>
             {versoes.length > 1 ? (
-              <span className="relative inline-flex items-center gap-0.5 flex-shrink-0">
+              <span className={clsx('relative inline-flex items-center gap-0.5 flex-shrink-0', cabecalhoEmDuasLinhas && 'ml-auto md:ml-0')}>
                 {/* Setas: ir e voltar sem abrir lista, que é como se compara de
                     verdade. A lista fica pra quando já se sabe qual versão. */}
                 <button type="button" onClick={() => irPara(indice + 1)} disabled={!temAnterior}
@@ -855,7 +873,8 @@ export default function RevisaoPublica() {
                 {menuVersao && (
                   <>
                     <div className="fixed inset-0 z-[300]" onClick={() => setMenuVersao(false)} />
-                    <div className="absolute left-0 top-8 z-[301] w-64 rounded-lumos bg-lumos-surface border border-lumos-border shadow-2xl p-1">
+                    <div className={clsx('absolute top-8 z-[301] w-64 rounded-lumos bg-lumos-surface border border-lumos-border shadow-2xl p-1',
+                      cabecalhoEmDuasLinhas ? 'right-0 md:right-auto md:left-0' : 'left-0')}>
                       {versoes.map((v, i) => (
                         <button key={v.id} type="button" onClick={() => irPara(i)}
                           className={clsx('w-full text-left px-2 py-1.5 rounded hover:bg-lumos-text-secondary/10',
@@ -884,7 +903,7 @@ export default function RevisaoPublica() {
             )}
           </span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className={clsx('flex items-center', cabecalhoEmDuasLinhas ? 'ml-auto md:ml-0 flex-shrink-0 gap-1 sm:gap-1.5' : 'gap-1.5')}>
           {/* Quem a plataforma acha que você é. Fica visível porque agora o nome
               é reaproveitado entre links: se alguém pegar o computador do colega,
               precisa ser óbvio em nome de quem o comentário vai sair. */}
@@ -892,10 +911,24 @@ export default function RevisaoPublica() {
             <button type="button"
               onClick={trocarDeNome}
               title="Trocar de nome"
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-lumos-border text-[11px] font-bold text-lumos-text-secondary hover:text-lumos-text-primary transition-colors max-w-[180px]">
+              className={clsx('hidden items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-lumos-border text-[11px] font-bold text-lumos-text-secondary hover:text-lumos-text-primary transition-colors max-w-[180px]', cabecalhoEmDuasLinhas ? 'lg:flex' : 'sm:flex')}>
               <span className="truncate">{viewerName}</span>
               <span className="text-lumos-text-secondary/60 flex-shrink-0">trocar</span>
             </button>
+          )}
+
+          {/* Baixar: só existe quando o download está liberado (aprovado e permitido no link). */}
+          {podeBaixar && (
+            <a
+              href={`${streamUrl}&download=1`}
+              download
+              aria-label="Baixar vídeo"
+              className="flex items-center justify-center gap-2 h-11 lg:h-12 px-3 sm:px-5 rounded-lumos bg-lumos-yellow hover:bg-lumos-yellow/90 active:scale-[0.99] text-black font-black text-[12px] sm:text-[13px] uppercase tracking-wider shadow-lg shadow-lumos-yellow/25 transition-all whitespace-nowrap flex-shrink-0"
+            >
+              <Download className="w-4 h-4 sm:w-5 sm:h-5 flex-shrink-0" strokeWidth={2.5} />
+              <span className="sm:hidden">Baixar</span>
+              <span className="hidden sm:inline">Baixar vídeo</span>
+            </a>
           )}
 
           {/* Info (nome, resolução, tamanho, versão… tudo num lugar só) */}
@@ -914,7 +947,7 @@ export default function RevisaoPublica() {
                 ))}
                 {/* No celular o nome não cabe no cabeçalho: fica aqui, com o jeito de trocar. */}
                 {viewerName && (
-                  <div className="col-span-2 sm:hidden border-t border-lumos-border pt-2.5 flex items-center justify-between gap-2">
+                  <div className={clsx('col-span-2 border-t border-lumos-border pt-2.5 flex items-center justify-between gap-2', cabecalhoEmDuasLinhas ? 'lg:hidden' : 'sm:hidden')}>
                     <div className="min-w-0">
                       <span className="block text-[8px] font-black uppercase tracking-widest text-lumos-text-secondary/60">Você comenta como</span>
                       <span className="block text-[12px] font-bold text-lumos-text-primary truncate">{viewerName}</span>
@@ -931,7 +964,7 @@ export default function RevisaoPublica() {
             className="w-11 h-11 lg:w-auto lg:h-auto lg:p-2 flex items-center justify-center rounded-full border border-lumos-border text-lumos-text-secondary hover:text-lumos-text-primary transition-colors">
             {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
           </button>
-          <span className="text-[10px] text-lumos-text-secondary ml-1 hidden sm:inline">Você: <b className="text-lumos-text-primary">{viewerName}</b></span>
+          <span className={clsx('text-[10px] text-lumos-text-secondary ml-1 hidden', cabecalhoEmDuasLinhas ? 'xl:inline' : 'sm:inline')}>Você: <b className="text-lumos-text-primary">{viewerName}</b></span>
         </div>
       </header>
 
@@ -1147,9 +1180,6 @@ export default function RevisaoPublica() {
                 </>
               )}
             </div>
-            {podeBaixar && (
-              <a href={`${streamUrl}&download=1`} download className="p-3.5 lg:p-2 rounded-lumos hover:bg-lumos-text-secondary/10 transition-colors" title="Baixar arquivo"><Download className="w-4 h-4" /></a>
-            )}
             <button onClick={fullscreen} className="p-3.5 lg:p-2 rounded-lumos hover:bg-lumos-text-secondary/10 transition-colors"><Maximize className="w-4 h-4" /></button>
           </div>
         </div>

@@ -44,6 +44,7 @@ async function googleToken(): Promise<string> {
 // Guardamos o resultado por pouco tempo: 15s é curto o bastante para uma versão
 // nova aparecer quase na hora e longo o bastante para sumir com o custo durante
 // a reprodução.
+const ETAPAS_SEM_DOWNLOAD = ['EM_REVISAO_INTERNA', 'ALTERACOES_INTERNAS', 'EM_REVISAO_CLIENTE', 'ALTERACOES_CLIENTE']
 type Resolvido = { fileId: string; origId: string; mime: string; fileName: string; allowDownload: boolean; useProxy: boolean }
 const TTL_MS = 15_000
 const cacheLink = new Map<string, { valor: Resolvido | null; exp: number }>()
@@ -71,7 +72,7 @@ async function resolverToken(token: string, wantsDownload: boolean, versaoPedida
   let version: any = null
   if (versaoPedida) {
     const { data } = await db.from('video_versions')
-      .select('drive_file_id, mime_type, file_name, proxy_file_id, transcode_status, group_id, client_decision')
+      .select('drive_file_id, mime_type, file_name, proxy_file_id, transcode_status, group_id, status, client_decision')
       .eq('id', versaoPedida).maybeSingle()
     // Só serve se for do MESMO grupo que o token autoriza.
     const grupoDoLink = link.group_id
@@ -82,21 +83,26 @@ async function resolverToken(token: string, wantsDownload: boolean, versaoPedida
   // Uma consulta só resolve os dois casos — antes eram duas.
   if (!version && link.group_id) {
     const { data } = await db.from('video_versions')
-      .select('drive_file_id, mime_type, file_name, proxy_file_id, transcode_status, client_decision')
+      .select('drive_file_id, mime_type, file_name, proxy_file_id, transcode_status, status, client_decision')
       .eq('group_id', link.group_id).order('versao', { ascending: false }).limit(1).maybeSingle()
     version = data
   }
   if (!version) {
     const { data } = await db.from('video_versions')
-      .select('drive_file_id, mime_type, file_name, proxy_file_id, transcode_status, client_decision')
+      .select('drive_file_id, mime_type, file_name, proxy_file_id, transcode_status, status, client_decision')
       .eq('id', link.video_version_id).maybeSingle()
     version = data
   }
   if (!version?.drive_file_id) return guardar(null)
-  // O DOWNLOAD do original só existe depois que o CLIENTE aprovou esta versão (client_decision = 'aprovado').
-  // Antes disso o cliente só assiste. Ao aprovar, o download abre sozinho (o cache daqui dura 15s). Reabrir a etapa
-  // limpa a decisão (LIMPA_DECISAO), então o download fecha de novo. A equipe baixa pelo Drive/painel, não por este link.
-  if (wantsDownload && version.client_decision !== 'aprovado') return guardar(null)
+  // O DOWNLOAD do original só existe depois da aprovação desta versão: pelo cliente, no link (client_decision =
+  // 'aprovado'), ou marcada na mão pela equipe (status = 'APROVADO'). Antes disso o cliente só assiste. Ao aprovar,
+  // o download abre sozinho (o cache daqui dura 15s). Reabrir a etapa limpa client_decision e muda o status, e o
+  // download fecha de novo; as etapas de revisão e ajustes fecham mesmo com decisão antiga gravada, porque o gatilho
+  // que move o vídeo junto com a tarefa não a limpa. Mesma regra de src/lib/downloadDoVideo.ts.
+  // A equipe baixa pelo Drive/painel, não por este link.
+  const aprovado = !ETAPAS_SEM_DOWNLOAD.includes(version.status)
+    && (version.client_decision === 'aprovado' || version.status === 'APROVADO')
+  if (wantsDownload && !aprovado) return guardar(null)
 
   // Se há um proxy MP4 pronto (transcode do ProRes/.mov), reproduz ele. O
   // download continua entregando o arquivo original.
