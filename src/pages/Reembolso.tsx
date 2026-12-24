@@ -27,6 +27,7 @@ import Modal from '@/components/common/Modal';
 import { useToast } from '@/context/ToastContext';
 import { notify, getAdminUserIds } from '@/lib/notifications/notify';
 import { NOTIFICATION_EVENTS } from '@/lib/notifications/events';
+import { referenciaDoAnexo, urlParaAbrir } from '@/lib/storagePrivado';
 import { MobileCardList, MobileCard, MobileCardSkeleton, MobileCardEmpty } from '@/components/ui/MobileCards';
 
 
@@ -80,11 +81,15 @@ const hojeLocalISO = () => new Date().toLocaleDateString('en-CA');
 
 const brl = (v: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v);
 
-// Notas anexadas ao reembolso (jsonb `attachments`: [{ name, url, uploaded_at }]).
-type Anexo = { name?: string; url: string };
-const anexosDe = (r: any): Anexo[] => (Array.isArray(r?.attachments) ? r.attachments : []).filter((a: any) => a && typeof a.url === 'string' && a.url);
+// Notas anexadas ao reembolso (jsonb `attachments`). Os novos gravam { name, path, uploaded_at };
+// os antigos, { name, url, uploaded_at } com a URL pública (ou um link do Drive).
+type Anexo = { name?: string; referencia: string };
+const anexosDe = (r: any): Anexo[] => (Array.isArray(r?.attachments) ? r.attachments : []).flatMap((a: any) => {
+  const referencia = referenciaDoAnexo(a);
+  return referencia ? [{ name: a.name, referencia }] : [];
+});
 const tipoAnexo = (a: Anexo): 'pdf' | 'imagem' | 'outro' => {
-  for (const texto of [a.name, a.url]) {
+  for (const texto of [a.name, a.referencia]) {
     const ext = String(texto || '').split('?')[0].split('.').pop()?.toLowerCase();
     if (ext === 'pdf') return 'pdf';
     if (ext && ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'bmp'].includes(ext)) return 'imagem';
@@ -115,25 +120,60 @@ const NotaIndicador = ({ r }: { r: any }) => anexosDe(r).length > 0
   ? <span title="Nota anexada" className="inline-flex text-ok-fg"><Paperclip className="w-3.5 h-3.5" /></span>
   : <span title="Sem nota anexada" className="inline-flex text-danger-fg"><FileX className="w-3.5 h-3.5" /></span>;
 
+// A pasta é privada: a URL é gerada na hora, vale 1 hora e não é gravada.
+// undefined = gerando; null = não deu para abrir.
+function useUrlDoAnexo(referencia: string): string | null | undefined {
+  const [gerada, setGerada] = useState<{ de: string; url: string | null }>();
+  useEffect(() => {
+    let ativo = true;
+    urlParaAbrir(supabase, 'reembolsos', referencia).then(url => { if (ativo) setGerada({ de: referencia, url }); });
+    return () => { ativo = false; };
+  }, [referencia]);
+  return gerada?.de === referencia ? gerada.url : undefined;
+}
+
 const NotaVisualizador = ({ anexo }: { anexo: Anexo }) => {
   const [falhou, setFalhou] = useState(false);
+  const url = useUrlDoAnexo(anexo.referencia);
   const tipo = tipoAnexo(anexo);
-  if (tipo === 'imagem' && !falhou) {
+
+  if (url === undefined) {
+    return <div className="h-24 rounded-lumos border border-lumos-border bg-lumos-text-primary/5 animate-pulse" aria-label="Abrindo a nota" />;
+  }
+  if (url === null) {
     return (
-      <a href={anexo.url} target="_blank" rel="noreferrer" title="Abrir em tamanho real">
-        <img src={anexo.url} alt={anexo.name || 'Nota'} onError={() => setFalhou(true)} className="w-full max-h-[70vh] object-contain rounded-lumos border border-lumos-border bg-lumos-text-primary/5" />
+      <div className="flex items-center gap-3 p-4 rounded-lumos border border-danger/30 bg-danger/10 text-danger-fg">
+        <FileX className="w-5 h-5 shrink-0" />
+        <span className="text-sm font-bold break-words min-w-0">Não foi possível abrir {anexo.name || 'a nota'}. Feche e abra de novo.</span>
+      </div>
+    );
+  }
+
+  let previa: React.ReactNode;
+  if (tipo === 'imagem' && !falhou) {
+    previa = (
+      <a href={url} target="_blank" rel="noreferrer" title="Abrir em tamanho real">
+        <img src={url} alt={anexo.name || 'Nota'} onError={() => setFalhou(true)} className="w-full max-h-[70vh] object-contain rounded-lumos border border-lumos-border bg-lumos-text-primary/5" />
+      </a>
+    );
+  } else if (tipo === 'pdf') {
+    previa = <iframe src={url} title={anexo.name || 'Nota'} className="w-full h-[70vh] rounded-lumos border border-lumos-border bg-white" />;
+  } else {
+    previa = (
+      <a href={url} target="_blank" rel="noreferrer" className="flex items-center gap-3 p-4 rounded-lumos border border-lumos-border hover:border-lumos-yellow/50 transition-colors">
+        <Paperclip className="w-5 h-5 text-lumos-text-secondary shrink-0" />
+        <span className="text-sm font-bold text-lumos-text-primary truncate">{anexo.name || 'Abrir nota'}</span>
+        <ExternalLink className="w-4 h-4 text-lumos-text-secondary ml-auto shrink-0" />
       </a>
     );
   }
-  if (tipo === 'pdf') {
-    return <iframe src={anexo.url} title={anexo.name || 'Nota'} className="w-full h-[70vh] rounded-lumos border border-lumos-border bg-white" />;
-  }
   return (
-    <a href={anexo.url} target="_blank" rel="noreferrer" className="flex items-center gap-3 p-4 rounded-lumos border border-lumos-border hover:border-lumos-yellow/50 transition-colors">
-      <Paperclip className="w-5 h-5 text-lumos-text-secondary shrink-0" />
-      <span className="text-sm font-bold text-lumos-text-primary truncate">{anexo.name || 'Abrir nota'}</span>
-      <ExternalLink className="w-4 h-4 text-lumos-text-secondary ml-auto shrink-0" />
-    </a>
+    <>
+      {previa}
+      <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs font-bold text-lumos-yellow hover:underline">
+        <ExternalLink className="w-3.5 h-3.5" /> Abrir em nova aba
+      </a>
+    </>
   );
 };
 
@@ -327,11 +367,11 @@ export default function Reembolso() {
         const path = `${profile.id}/${crypto.randomUUID()}.${ext}`;
         const { error: upErr } = await supabase.storage.from('reembolsos').upload(path, file, { contentType: file.type, upsert: false });
         if (upErr) throw new Error('Não foi possível enviar o comprovante. Tente novamente.');
-        const { data: pub } = supabase.storage.from('reembolsos').getPublicUrl(path);
 
+        // Grava o caminho: a pasta é privada e a URL para abrir é gerada na hora.
         attachmentData = [{
           name: file.name,
-          url: pub.publicUrl,
+          path,
           uploaded_at: new Date().toISOString()
         }];
       }
@@ -873,9 +913,6 @@ export default function Reembolso() {
                 anexosDe(detalhe).map((a, i) => (
                   <div key={`${detalhe.id}-${i}`} className="space-y-2">
                     <NotaVisualizador anexo={a} />
-                    <a href={a.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs font-bold text-lumos-yellow hover:underline">
-                      <ExternalLink className="w-3.5 h-3.5" /> Abrir em nova aba
-                    </a>
                   </div>
                 ))
               )}

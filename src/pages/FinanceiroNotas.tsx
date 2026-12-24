@@ -13,6 +13,7 @@ import { formatName } from '@/lib/format';
 import Modal from '@/components/common/Modal';
 import Select from '@/components/ui/Select';
 import { MobileCardList, MobileCard } from '@/components/ui/MobileCards';
+import { abrirArquivoPrivado } from '@/lib/storagePrivado';
 
 /**
  * NOTAS — as cobranças de nota fiscal dos fornecedores, agora morando no
@@ -263,10 +264,10 @@ export default function FinanceiroNotas() {
     catch { toast.error(`Falha ao copiar. URL: ${url}`); }
   };
 
-  const verNota = (n: NotaRequest) => {
+  const verNota = async (n: NotaRequest) => {
     if (!n.nota_arquivo?.path) return;
-    const { data } = supabase.storage.from('notas-fiscais').getPublicUrl(n.nota_arquivo.path);
-    window.open(data.publicUrl, '_blank');
+    const abriu = await abrirArquivoPrivado(supabase, 'notas-fiscais', n.nota_arquivo.path);
+    if (!abriu) toast.error('Não foi possível abrir o arquivo da nota. Tente de novo.');
   };
 
   const Acoes = ({ n }: { n: NotaRequest }) => (
