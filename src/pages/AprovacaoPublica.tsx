@@ -4,7 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { ehFreelaNoLinkDeCliente, MENSAGEM_LINK_SO_PARA_CLIENTE } from '@/lib/freela/regras';
 import { calcFinancials } from '@/utils/financials';
 import { formatarValorDaVersao, moedaDaVersao } from '@/utils/moeda';
-import { syncBudgetApprovalFlow } from '@/utils/financeiro';
+import { aceitaResposta, responderProposta, MENSAGEM_PROPOSTA_INDISPONIVEL } from '@/lib/aprovacaoPublica';
 import type { BudgetVersion, BudgetItem } from '@/utils/financials';
 import { CheckCircle2, XCircle, Loader2 } from 'lucide-react';
 import PaginaPublica, { DM, MONO, SERIF, CARTAO_VIDRO } from '@/components/publico/PaginaPublica';
@@ -123,6 +123,8 @@ export default function AprovacaoPublica() {
   const [debugError, setDebugError] = useState('');
   // Freela logado abriu o link do cliente: o servidor recusa; o texto manda para o portal dele.
   const [soParaCliente, setSoParaCliente] = useState(false);
+  // Proposta fora de "em negociação": dá para ler, não dá para aprovar nem recusar.
+  const [indisponivel, setIndisponivel] = useState(false);
   const submittingRef = useRef(false);
 
   useEffect(() => { if (token) fetchData(); }, [token]);
@@ -143,6 +145,7 @@ export default function AprovacaoPublica() {
       const d = data as any;
       if (d.ja_respondido) { setStatus('already_responded'); return; }
       setBudget(d.budgets);
+      setIndisponivel(!aceitaResposta(d.budgets?.status));
       setVersion(d as unknown as BudgetVersion);
       setItems((d.items || []) as BudgetItem[]);
       setContact(d.contact || null);
@@ -156,31 +159,22 @@ export default function AprovacaoPublica() {
   }
 
   async function handleSubmit(approved: boolean) {
-    if (!version || submittingRef.current) return;
+    if (!token || !version || submittingRef.current) return;
     submittingRef.current = true;
     setDecision(approved ? 'aprovado' : 'reprovado');
     setSubmitting(true);
     try {
-      const { error } = await supabase.rpc('insert_budget_approval', {
-        p_version_id: version.id,
-        p_approved: approved,
-        p_approver_name: approverName.trim() || null,
-        p_approver_notes: approverNotes.trim() || null,
+      // Só o token do link vai para o servidor. A notificação de orçamento aprovado sai pelo
+      // trigger trg_budget_approved_notification (vale também para o visitante).
+      const resultado = await responderProposta(supabase, token, {
+        aprovado: approved, nome: approverName, observacoes: approverNotes,
       });
-      if (error) throw error;
-      
-      if (approved) {
-        const fin = calcFinancials(items, version);
-        if (version.budget_id) {
-          await syncBudgetApprovalFlow(version.budget_id, fin.valorFinal);
-          // A notificação ORCAMENTO_APROVADO é disparada pelo trigger de banco
-          // trg_budget_approved_notification, que funciona também no fluxo público
-          // (anon). Notificar aqui além disso duplicaria e falharia por RLS.
-        }
+      if (resultado === 'indisponivel') {
+        setIndisponivel(true);
+        setDecision(null);
+        return;
       }
-
-
-      setStatus(approved ? 'approved' : 'rejected');
+      setStatus(resultado === 'aprovada' ? 'approved' : 'rejected');
     } catch {
       setDecision(null);
       alert('Erro ao registrar resposta. Tente novamente.');
@@ -492,57 +486,67 @@ export default function AprovacaoPublica() {
         </div>
 
         {/* Approval form */}
-        <div className="ap-terms-box">
-          <h2 style={s.termsTitle}>Termo de Aceite e Aprovação</h2>
-          <div style={{ marginBottom: 16 }}>
-            <label style={s.inputLabel}>
-              Seu nome <span style={{ color: '#bbb', fontWeight: 400, textTransform: 'none' }}>(opcional)</span>
-            </label>
-            <input
-              type="text"
-              value={approverName}
-              onChange={(e) => setApproverName(e.target.value)}
-              placeholder="Nome completo"
-              style={s.input}
-            />
+        {indisponivel ? (
+          <div className="ap-terms-box" role="status">
+            <h2 style={s.termsTitle}>Aprovação indisponível</h2>
+            <p style={{ fontSize: 13, lineHeight: 1.7, color: '#444', margin: 0 }}>
+              {MENSAGEM_PROPOSTA_INDISPONIVEL} Fale com a equipe da Lumos pelo e-mail{' '}
+              <a href={`mailto:${COMPANY.email}`} style={{ color: '#111', fontWeight: 700 }}>{COMPANY.email}</a>.
+            </p>
           </div>
-          <div>
-            <label style={s.inputLabel}>
-              Observações <span style={{ color: '#bbb', fontWeight: 400, textTransform: 'none' }}>(opcional)</span>
-            </label>
-            <textarea
-              value={approverNotes}
-              onChange={(e) => setApproverNotes(e.target.value)}
-              rows={3}
-              placeholder="Comentários, dúvidas ou condições..."
-              style={{ ...s.input, resize: 'none' }}
-            />
+        ) : (
+          <div className="ap-terms-box">
+            <h2 style={s.termsTitle}>Termo de Aceite e Aprovação</h2>
+            <div style={{ marginBottom: 16 }}>
+              <label style={s.inputLabel}>
+                Seu nome <span style={{ color: '#bbb', fontWeight: 400, textTransform: 'none' }}>(opcional)</span>
+              </label>
+              <input
+                type="text"
+                value={approverName}
+                onChange={(e) => setApproverName(e.target.value)}
+                placeholder="Nome completo"
+                style={s.input}
+              />
+            </div>
+            <div>
+              <label style={s.inputLabel}>
+                Observações <span style={{ color: '#bbb', fontWeight: 400, textTransform: 'none' }}>(opcional)</span>
+              </label>
+              <textarea
+                value={approverNotes}
+                onChange={(e) => setApproverNotes(e.target.value)}
+                rows={3}
+                placeholder="Comentários, dúvidas ou condições..."
+                style={{ ...s.input, resize: 'none' }}
+              />
+            </div>
+            <div className="ap-btn-row">
+              <button
+                onClick={() => handleSubmit(true)}
+                disabled={submitting}
+                className="ap-btn-approve"
+                style={{ flex: 1, padding: '14px', backgroundColor: '#EFC700', border: 'none', borderRadius: 999, fontFamily: MONO, fontWeight: 600, fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, color: '#000', letterSpacing: '0.14em', opacity: submitting ? 0.6 : 1 }}
+              >
+                {submitting && decision === 'aprovado'
+                  ? <Loader2 className="animate-spin" style={{ width: 16, height: 16 }} />
+                  : <CheckCircle2 style={{ width: 16, height: 16 }} />}
+                {submitting && decision === 'aprovado' ? 'APROVANDO...' : 'APROVAR PROPOSTA'}
+              </button>
+              <button
+                onClick={() => handleSubmit(false)}
+                disabled={submitting}
+                className="ap-btn-reject"
+                style={{ flex: 1, padding: '14px', backgroundColor: '#fff', border: '1px solid #ccc', borderRadius: 999, fontFamily: MONO, fontWeight: 500, fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, color: '#555', letterSpacing: '0.14em', opacity: submitting ? 0.6 : 1 }}
+              >
+                {submitting && decision === 'reprovado'
+                  ? <Loader2 className="animate-spin" style={{ width: 16, height: 16 }} />
+                  : <XCircle style={{ width: 16, height: 16 }} />}
+                {submitting && decision === 'reprovado' ? 'RECUSANDO...' : 'RECUSAR'}
+              </button>
+            </div>
           </div>
-          <div className="ap-btn-row">
-            <button
-              onClick={() => handleSubmit(true)}
-              disabled={submitting}
-              className="ap-btn-approve"
-              style={{ flex: 1, padding: '14px', backgroundColor: '#EFC700', border: 'none', borderRadius: 999, fontFamily: MONO, fontWeight: 600, fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, color: '#000', letterSpacing: '0.14em', opacity: submitting ? 0.6 : 1 }}
-            >
-              {submitting && decision === 'aprovado'
-                ? <Loader2 className="animate-spin" style={{ width: 16, height: 16 }} />
-                : <CheckCircle2 style={{ width: 16, height: 16 }} />}
-              {submitting && decision === 'aprovado' ? 'APROVANDO...' : 'APROVAR PROPOSTA'}
-            </button>
-            <button
-              onClick={() => handleSubmit(false)}
-              disabled={submitting}
-              className="ap-btn-reject"
-              style={{ flex: 1, padding: '14px', backgroundColor: '#fff', border: '1px solid #ccc', borderRadius: 999, fontFamily: MONO, fontWeight: 500, fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, color: '#555', letterSpacing: '0.14em', opacity: submitting ? 0.6 : 1 }}
-            >
-              {submitting && decision === 'reprovado'
-                ? <Loader2 className="animate-spin" style={{ width: 16, height: 16 }} />
-                : <XCircle style={{ width: 16, height: 16 }} />}
-              {submitting && decision === 'reprovado' ? 'RECUSANDO...' : 'RECUSAR'}
-            </button>
-          </div>
-        </div>
+        )}
 
         {/* Footer */}
         <div style={s.footer}>{codeTitle} · {COMPANY.website}</div>

@@ -5,6 +5,8 @@
 -- Pré-requisito: 2026121000_freela_enum.sql, 2026121001_freela_rls_fundacao.sql e
 -- 2026121002_freela_ajustes_portal.sql e 2026121501_freela_resolver_links.sql aplicadas
 -- (e 2026121900_fornecedores_pessoa_empresa.sql, pelo cadastro público do visitante).
+-- Aprovação de orçamento: também 2026122400_aprovacao_publica_por_token.sql e
+-- 2026122401_revoga_aprovacao_orcamento_anon.sql (as duas).
 -- Rodar como postgres:
 --     psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_freela_rls.sql
 -- (ou colar no SQL Editor). Qualquer problema interrompe com "FALHOU: ...".
@@ -49,6 +51,19 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN RETURN;
   END;
   IF n <> 0 THEN RAISE EXCEPTION 'FALHOU: % (alterou % linha[s])', p_rotulo, n; END IF;
+END $$;
+
+-- A aprovação pelo link público recusa com mensagem própria (proposta fora de negociação).
+CREATE FUNCTION pg_temp.deve_recusar(p_sql text, p_rotulo text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  BEGIN
+    EXECUTE p_sql;
+  EXCEPTION
+    WHEN raise_exception THEN
+      IF SQLERRM LIKE '%não está mais disponível para aprovação%' THEN RETURN; END IF;
+      RAISE EXCEPTION 'FALHOU: % (erro inesperado % %)', p_rotulo, SQLSTATE, SQLERRM;
+  END;
+  RAISE EXCEPTION 'FALHOU: % (deveria ser recusado e passou)', p_rotulo;
 END $$;
 
 -- Monta a chamada de uma função com todos os argumentos nulos (a checagem vem antes de usá-los).
@@ -279,7 +294,8 @@ BEGIN
     'adicionar_parcela_fee_mensal','definir_fee_mensal','definir_parcelamento','sincronizar_status_tarefa',
     'birthdays_today','birthdays_in_month','aceitar_pedido_diaria','review_marcar_resolvido','review_decide_interna',
     -- (B) visitante, triggers e cron
-    'aprovar_orcamento','insert_budget_approval','create_notification','automacao_ativa','automacao_config',
+    'aprovar_orcamento','insert_budget_approval','aprovar_orcamento_publico','insert_budget_approval_publico',
+    '_aprovar_orcamento_interno','_insert_budget_approval_interno','_proposta_aberta_por_token','create_notification','automacao_ativa','automacao_config',
     'fn_sync_cobranca_diaria',
     -- (C) só cron/service_role
     'check_task_deadlines','gerar_payables_custos_fixos','notify_client_comments','notify_prazo_amanha',
@@ -532,9 +548,36 @@ BEGIN
 END $$;
 
 -- ============================================================================
--- CLIENTE LOGADO NO PORTAL (tem login, não tem cadastro)
+-- APROVAÇÃO DE ORÇAMENTO: propostas de teste (como postgres)
+-- c1/c2 = em negociação (cliente logado / visitante); d1..d4 = fora de negociação; e1 = equipe
 -- ============================================================================
 RESET ROLE;
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('c1', 'em_negociacao'), ('c2', 'em_negociacao'),
+    ('d1', 'rascunho'), ('d2', 'aprovado'), ('d3', 'reprovado'), ('d4', 'cancelado'),
+    ('e1', 'rascunho')
+  ) AS t(s, status)
+  LOOP
+    INSERT INTO public.budgets (id, code, project_name, category, client_id, status)
+    VALUES (('00000000-0000-4000-9000-0000000000' || r.s)::uuid, 'TESTE-APROV-' || r.s, 'Aprovação ' || r.s, 'filme',
+            '00000000-0000-4000-c000-00000000000a', r.status::public.budget_status);
+    INSERT INTO public.budget_versions (id, budget_id, public_token)
+    VALUES (('00000000-0000-4000-8000-0000000000' || r.s)::uuid,
+            ('00000000-0000-4000-9000-0000000000' || r.s)::uuid,
+            ('00000000-0000-4000-7000-0000000000' || r.s)::uuid);
+    INSERT INTO public.budget_items (version_id, item_group, name, unit_cost, quantity)
+    VALUES (('00000000-0000-4000-8000-0000000000' || r.s)::uuid, 'equipe', 'Item', 1000, 1);
+    UPDATE public.budgets SET active_version_id = ('00000000-0000-4000-8000-0000000000' || r.s)::uuid
+    WHERE id = ('00000000-0000-4000-9000-0000000000' || r.s)::uuid;
+  END LOOP;
+END $$;
+
+-- ============================================================================
+-- CLIENTE LOGADO NO PORTAL (tem login, não tem cadastro)
+-- ============================================================================
 SELECT pg_temp.logar('00000000-0000-4000-a000-0000000000c1');
 SET LOCAL ROLE authenticated;
 DO $$
@@ -549,8 +592,16 @@ BEGIN
   PERFORM public.review_add_comment('teste-freela-review-a', quem, 0, 'ajuste do cliente logado', '[]');
   v := public.review_decide('teste-freela-review-a', quem, 'ajustes');
   PERFORM pg_temp.confere((v->>'ok')::boolean, 'cliente logado deve conseguir pedir ajustes: ' || v::text);
-  PERFORM public.insert_budget_approval('00000000-0000-4000-8000-00000000000a', true, 'Cliente Logado');
-  PERFORM public.aprovar_orcamento('00000000-0000-4000-9000-00000000000b');
+  -- orçamento: as funções antigas são só da equipe; o cliente responde pelo token do link
+  PERFORM pg_temp.deve_negar($q$SELECT public.insert_budget_approval('00000000-0000-4000-8000-0000000000c1', true, 'Cliente Logado')$q$,
+    'cliente logado: insert_budget_approval antiga');
+  PERFORM pg_temp.deve_negar($q$SELECT public.aprovar_orcamento('00000000-0000-4000-9000-0000000000c1')$q$,
+    'cliente logado: aprovar_orcamento antiga');
+  PERFORM pg_temp.deve_negar($q$SELECT public._aprovar_orcamento_interno('00000000-0000-4000-9000-0000000000c1')$q$,
+    'cliente logado: função interna de aprovação');
+  PERFORM public.insert_budget_approval_publico('00000000-0000-4000-7000-0000000000c1', true, 'Cliente Logado');
+  v := public.aprovar_orcamento_publico('00000000-0000-4000-7000-0000000000c1');
+  PERFORM pg_temp.confere((v->>'ok')::boolean, 'cliente logado deve aprovar pelo link: ' || v::text);
   RAISE NOTICE 'ok: cliente logado no portal continua usando os links';
 END $$;
 
@@ -561,7 +612,7 @@ RESET ROLE;
 SELECT pg_temp.logar(NULL);
 SET LOCAL ROLE anon;
 DO $$
-DECLARE v jsonb; quem uuid;
+DECLARE v jsonb; quem uuid; sufixo text;
 BEGIN
   PERFORM pg_temp.confere(pg_temp.conta('budgets') = 0, 'visitante não lê budgets (e não pode dar erro)');
   PERFORM pg_temp.confere(pg_temp.conta('clients') = 0, 'visitante não lê clients');
@@ -576,8 +627,31 @@ BEGIN
   v := public.review_decide('teste-freela-review-a', quem, 'aprovado');
   PERFORM pg_temp.confere((v->>'ok')::boolean, 'visitante deve conseguir aprovar o vídeo: ' || v::text);
 
-  PERFORM public.insert_budget_approval('00000000-0000-4000-8000-00000000000a', true, 'Visitante');
-  PERFORM public.aprovar_orcamento('00000000-0000-4000-9000-00000000000a');
+  -- orçamento: visitante não chama as antigas nem as internas
+  PERFORM pg_temp.deve_negar($q$SELECT public.insert_budget_approval('00000000-0000-4000-8000-0000000000c2', true, 'Visitante')$q$,
+    'visitante: insert_budget_approval antiga');
+  PERFORM pg_temp.deve_negar($q$SELECT public.aprovar_orcamento('00000000-0000-4000-9000-0000000000c2')$q$,
+    'visitante: aprovar_orcamento antiga');
+  PERFORM pg_temp.deve_negar($q$SELECT public._aprovar_orcamento_interno('00000000-0000-4000-9000-0000000000c2')$q$,
+    'visitante: função interna de aprovação');
+  PERFORM pg_temp.deve_negar($q$SELECT public._insert_budget_approval_interno('00000000-0000-4000-8000-0000000000c2', true, 'x', NULL)$q$,
+    'visitante: função interna de resposta');
+
+  -- fora de negociação (rascunho, aprovado, reprovado, cancelado), token inexistente ou vazio: recusa
+  FOREACH sufixo IN ARRAY ARRAY['d1', 'd2', 'd3', 'd4', 'ff', NULL]
+  LOOP
+    PERFORM pg_temp.deve_recusar(format('SELECT public.aprovar_orcamento_publico(%L)', '00000000-0000-4000-7000-0000000000' || sufixo),
+      'aprovar pelo link: ' || coalesce(sufixo, 'vazio'));
+    PERFORM pg_temp.deve_recusar(format('SELECT public.insert_budget_approval_publico(%L, false)', '00000000-0000-4000-7000-0000000000' || sufixo),
+      'responder pelo link: ' || coalesce(sufixo, 'vazio'));
+  END LOOP;
+
+  -- em negociação: registra a resposta e aprova; depois disso o mesmo link não aprova de novo
+  PERFORM public.insert_budget_approval_publico('00000000-0000-4000-7000-0000000000c2', true, 'Visitante');
+  v := public.aprovar_orcamento_publico('00000000-0000-4000-7000-0000000000c2');
+  PERFORM pg_temp.confere((v->>'ok')::boolean AND (v->>'parcelas_criadas')::int = 1, 'visitante deve aprovar pelo link: ' || v::text);
+  PERFORM pg_temp.deve_recusar($q$SELECT public.aprovar_orcamento_publico('00000000-0000-4000-7000-0000000000c2')$q$,
+    'aprovar pela segunda vez');
   PERFORM public.portal_pode_entrar('teste-freela-portal', 'ninguem@teste.invalid');
   PERFORM public.nota_token_aberto('inexistente');
   PERFORM public.get_portfolio_video_publico('inexistente');
@@ -596,6 +670,35 @@ BEGIN
   PERFORM pg_temp.confere(
     (SELECT status = 'APROVADO' FROM public.video_versions WHERE id = '00000000-0000-4000-f000-00000000000a'),
     'a aprovação do visitante deve ter sido gravada');
+  PERFORM pg_temp.confere(
+    (SELECT count(*) = 2 FROM public.budgets
+     WHERE id IN ('00000000-0000-4000-9000-0000000000c1', '00000000-0000-4000-9000-0000000000c2') AND status = 'aprovado'),
+    'as propostas aprovadas pelo link devem ficar aprovadas');
+  PERFORM pg_temp.confere(
+    (SELECT count(*) = 2 FROM public.receivables
+     WHERE budget_id IN ('00000000-0000-4000-9000-0000000000c1', '00000000-0000-4000-9000-0000000000c2') AND total_amount > 0),
+    'aprovação pelo link gera a parcela');
+  PERFORM pg_temp.confere(
+    NOT EXISTS (SELECT 1 FROM public.receivables WHERE budget_id::text LIKE '00000000-0000-4000-9000-0000000000d_')
+    AND NOT EXISTS (SELECT 1 FROM public.projects WHERE budget_id::text LIKE '00000000-0000-4000-9000-0000000000d_')
+    AND NOT EXISTS (SELECT 1 FROM public.projetos_financeiro WHERE proposta_id::text LIKE '00000000-0000-4000-9000-0000000000d_')
+    AND NOT EXISTS (SELECT 1 FROM public.budget_approvals WHERE version_id::text LIKE '00000000-0000-4000-8000-0000000000d_'),
+    'proposta fora de negociação não pode gerar nada');
+END $$;
+
+-- ============================================================================
+-- EQUIPE: continua aprovando por dentro do app, mesmo fora de "em negociação"
+-- ============================================================================
+RESET ROLE;
+SELECT pg_temp.logar('00000000-0000-4000-a000-0000000000e1');
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE v jsonb;
+BEGIN
+  PERFORM public.insert_budget_approval('00000000-0000-4000-8000-0000000000e1', true, 'Equipe');
+  v := public.aprovar_orcamento('00000000-0000-4000-9000-0000000000e1');
+  PERFORM pg_temp.confere((v->>'ok')::boolean, 'equipe deve continuar aprovando: ' || v::text);
+  RAISE NOTICE 'ok: aprovação de orçamento (link só em negociação; antigas só para a equipe)';
 END $$;
 
 -- ============================================================================
