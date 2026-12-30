@@ -3,7 +3,7 @@ import { useBarraDeCarregamento } from '@/lib/progressoDeCarregamento';
 import { EsqueletoItens } from '@/components/ui/Esqueleto';
 import { useSearchParams } from 'react-router-dom';
 import {
-  ArrowDownCircle, ArrowUpCircle, FileUp, Link2, Loader2, Pencil, Plus, Search, Trash2, Upload, X,
+  ArrowDownCircle, ArrowUpCircle, FileUp, Link2, ListChecks, Loader2, Pencil, Plus, Search, Trash2, Upload, Wand2, X,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { supabase } from '@/lib/supabase';
@@ -23,6 +23,11 @@ import StatusChip from '@/components/ui/StatusChip';
 import { useConciliacaoDados } from '@/hooks/useConciliacaoDados';
 import { AVISO_CONCILIACAO_INDISPONIVEL } from '@/lib/conciliacao';
 import { restanteDaMov, sugerirConciliacoes, type Sugestao } from '@/lib/conciliacaoCore';
+import RegrasCategorizacaoModal, { type SugestaoDeRegra } from '@/components/financeiro/RegrasCategorizacaoModal';
+import { useConfirm } from '@/components/ui/useConfirm';
+import {
+  CATEGORIAS_DESPESA, OPCOES_CATEGORIA_DESPESA, erroDeColunaCategoriaDespesa, erroDeEstruturaAusente,
+} from '@/lib/categoriaDespesa';
 
 /**
  * MOVIMENTAÇÕES — o extrato vivo da produtora, no modelo do benchmark.
@@ -43,6 +48,8 @@ interface Movimentacao {
   icp: Icp | null;
   project_id: string | null;
   origem: string;
+  categoria_despesa: string | null;
+  categoria_despesa_origem: string | null;
   projeto?: { name: string } | null;
 }
 
@@ -62,6 +69,7 @@ const opcoesCategoria = (atual?: string | null) => [
 ];
 const OPCOES_ICP = [{ value: '', label: 'Sem ICP' }, ...ICP_OPTIONS];
 const TAMANHO_BLOCO_LOTE = 200;
+const LIMPAR_DESPESA = '__sem_categoria';
 
 export default function FinanceiroMovimentacoes() {
   const { profile, isAdmin } = useAuth();
@@ -75,6 +83,14 @@ export default function FinanceiroMovimentacoes() {
   // false enquanto a migration 2026121600 (coluna icp) não foi aplicada: a tela esconde o ICP e nunca o envia.
   const [icpDisponivel, setIcpDisponivel] = useState(true);
   const icpDisponivelRef = useRef(true);
+  // Idem para a categoria de despesa (migration 2026123000) e para as regras (2026123001 e 2026123003).
+  const [despesaDisponivel, setDespesaDisponivel] = useState(false);
+  const despesaDisponivelRef = useRef(true);
+  const [regrasDisponiveis, setRegrasDisponiveis] = useState(false);
+  const [soSemDespesa, setSoSemDespesa] = useState(false);
+  const [painelDeRegras, setPainelDeRegras] = useState<null | { sugestao: SugestaoDeRegra | null }>(null);
+  const [aplicandoRegras, setAplicandoRegras] = useState(false);
+  const { confirm: confirmar, dialog: dialogoConfirmar } = useConfirm();
   const [mapaProjetos, setMapaProjetos] = useState<Map<string, DadosDoProjeto>>(new Map());
   const [soPendentes, setSoPendentes] = useState(false);
   // Conciliação com Projetos (só admin: parcelas a receber são só do admin; sem a migration a tela segue sem ela).
@@ -118,24 +134,33 @@ export default function FinanceiroMovimentacoes() {
   const load = useCallback(async () => {
     // Pagina de 1000 em 1000 (o PostgREST corta em 1000 por requisição, mesmo com .limit maior).
     // A ordem termina no id para a paginação ser estável; no resto, a mesma de antes (data e cadastro, mais novos primeiro).
-    const consultar = (comIcp: boolean) => buscarMovimentacoes<Movimentacao>({
+    const consultar = (comIcp: boolean, comDespesa: boolean) => buscarMovimentacoes<Movimentacao>({
       inicio: intervalo.inicio,
       fim: intervalo.fim,
-      campos: `id, data, descricao, tipo, identificacao, valor, categoria, ${comIcp ? 'icp, ' : ''}project_id, origem, projeto:projects(name)`,
+      campos: `id, data, descricao, tipo, identificacao, valor, categoria, ${comIcp ? 'icp, ' : ''}${comDespesa ? 'categoria_despesa, categoria_despesa_origem, ' : ''}project_id, origem, projeto:projects(name)`,
       ordem: [{ coluna: 'data', asc: false }, { coluna: 'created_at', asc: false }, { coluna: 'id', asc: false }],
     });
     let comIcp = icpDisponivelRef.current;
-    let { data, error } = await consultar(comIcp);
-    if (error && comIcp && erroDeColunaIcp(error)) {
-      // Migration 2026121600 ainda não aplicada neste ambiente: segue sem ICP.
-      icpDisponivelRef.current = false;
-      comIcp = false;
-      ({ data, error } = await consultar(false));
+    let comDespesa = despesaDisponivelRef.current;
+    let { data, error } = await consultar(comIcp, comDespesa);
+    // Cada coluna que faltar (migration pendente) sai da consulta, uma por vez.
+    while (error && ((comIcp && erroDeColunaIcp(error)) || (comDespesa && erroDeColunaCategoriaDespesa(error)))) {
+      if (comDespesa && erroDeColunaCategoriaDespesa(error)) {
+        despesaDisponivelRef.current = comDespesa = false;
+      } else {
+        // Migration 2026121600 ainda não aplicada neste ambiente: segue sem ICP.
+        icpDisponivelRef.current = comIcp = false;
+      }
+      ({ data, error } = await consultar(comIcp, comDespesa));
     }
     if (error) { setIndisponivel(true); setLoading(false); return; }
     setIndisponivel(false);
     setIcpDisponivel(comIcp);
-    setMovs((data || []).map(m => ({ ...m, icp: m.icp ?? null })));
+    setDespesaDisponivel(comDespesa);
+    setMovs((data || []).map(m => ({
+      ...m, icp: m.icp ?? null,
+      categoria_despesa: m.categoria_despesa ?? null, categoria_despesa_origem: m.categoria_despesa_origem ?? null,
+    })));
     setLoading(false);
   }, [intervalo.inicio, intervalo.fim]);
   useEffect(() => { load(); }, [load]);
@@ -148,8 +173,14 @@ export default function FinanceiroMovimentacoes() {
       .then(({ data }) => setMapaProjetos(montarMapaDeProjetos(data as never)));
   }, []);
 
+  useEffect(() => {
+    if (!despesaDisponivel) return;
+    supabase.from('regras_categorizacao').select('id').limit(1)
+      .then(({ error }) => setRegrasDisponiveis(!error));
+  }, [despesaDisponivel]);
+
   // Trocar período, filtro ou busca zera a seleção: ninguém age em linha que saiu da tela.
-  useEffect(() => { setSel(new Set()); }, [preset, customIni, customFim, fluxo, soPendentes, busca, filtroConc]);
+  useEffect(() => { setSel(new Set()); }, [preset, customIni, customFim, fluxo, soPendentes, soSemDespesa, busca, filtroConc]);
 
   // Tudo que a lista filtra, menos o filtro de conciliação (que depende do que a conciliação calcula daqui).
   const baseFiltrada = useMemo(() => {
@@ -158,10 +189,11 @@ export default function FinanceiroMovimentacoes() {
       if (fluxo === 'entradas' && mv.tipo !== 'credito') return false;
       if (fluxo === 'saidas' && mv.tipo !== 'debito') return false;
       if (soPendentes && mv.categoria != null) return false;
-      if (q && !`${mv.identificacao || ''} ${mv.descricao} ${mv.categoria || ''} ${icpDisponivel && mv.icp ? icpLabel(mv.icp) : ''} ${mv.projeto?.name || ''}`.toLowerCase().includes(q)) return false;
+      if (soSemDespesa && despesaDisponivel && mv.categoria_despesa != null) return false;
+      if (q && !`${mv.identificacao || ''} ${mv.descricao} ${mv.categoria || ''} ${mv.categoria_despesa || ''} ${icpDisponivel && mv.icp ? icpLabel(mv.icp) : ''} ${mv.projeto?.name || ''}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [movs, fluxo, busca, soPendentes, icpDisponivel]);
+  }, [movs, fluxo, busca, soPendentes, soSemDespesa, despesaDisponivel, icpDisponivel]);
 
   // Situação de conciliação de cada linha visível: quanto falta, e as sugestões das que ainda não têm ligação nenhuma.
   const statusConc = useMemo(() => {
@@ -205,6 +237,7 @@ export default function FinanceiroMovimentacoes() {
 
   // Pendentes de classificar no período (sem categoria), independente de fluxo e busca.
   const qtdPendentes = useMemo(() => movs.filter(mv => mv.categoria == null).length, [movs]);
+  const qtdSemDespesa = useMemo(() => movs.filter(mv => mv.categoria_despesa == null).length, [movs]);
 
   const todasSelecionadas = filtradas.length > 0 && filtradas.every(mv => sel.has(mv.id));
   const algumaSelecionada = sel.size > 0;
@@ -272,8 +305,44 @@ export default function FinanceiroMovimentacoes() {
       .upsert(linhas, { onConflict: 'hash_dedup', ignoreDuplicates: true });
     setImportando(null);
     if (error) { toast.error(`Erro ao gravar: ${error.message}`); return; }
-    toast.success(`Extrato importado ✓ ${novas} nova${novas === 1 ? '' : 's'}, ${duplicadas} já existia${duplicadas === 1 ? '' : 'm'}.`);
+    // Regras só nas linhas desta importação. Sem a migration (função ausente), a importação segue normal.
+    let categorizadas = 0;
+    const regras = await supabase.rpc('aplicar_regras_categorizacao', { p_import_id: imp.id });
+    if (!regras.error) categorizadas = Number(regras.data) || 0;
+    else if (!erroDeEstruturaAusente(regras.error)) toast.warning(`Extrato importado, mas as regras não rodaram: ${regras.error.message}`);
+    const textoRegras = categorizadas ? ` ${categorizadas} categorizada${categorizadas === 1 ? '' : 's'} pelas regras.` : '';
+    toast.success(`Extrato importado ✓ ${novas} nova${novas === 1 ? '' : 's'}, ${duplicadas} já existia${duplicadas === 1 ? '' : 'm'}.${textoRegras}`);
     load();
+  };
+
+  const aplicarRegras = async () => {
+    if (aplicandoRegras) return;
+    const args = { p_import_id: null, p_inicio: intervalo.inicio, p_fim: intervalo.fim };
+    setAplicandoRegras(true);
+    try {
+      const previa = await supabase.rpc('previa_regras_categorizacao', args);
+      if (previa.error) {
+        toast.error(erroDeEstruturaAusente(previa.error)
+          ? 'As regras ainda não estão disponíveis: falta aplicar a migration 2026123003.'
+          : `Erro ao conferir as regras: ${previa.error.message}`);
+        return;
+      }
+      const n = Number(previa.data) || 0;
+      if (n === 0) { toast.warning('Nenhuma movimentação sem categoria casa com as regras neste período.'); return; }
+      const onde = intervalo.inicio || intervalo.fim ? 'no período filtrado' : 'em todo o extrato';
+      const ok = await confirmar({
+        title: 'Aplicar regras',
+        message: `${n} movimentaç${n === 1 ? 'ão' : 'ões'} ${onde} ${n === 1 ? 'será preenchida' : 'serão preenchidas'}. O que já está preenchido não muda.`,
+        confirmLabel: 'Aplicar',
+      });
+      if (!ok) return;
+      const { data, error } = await supabase.rpc('aplicar_regras_categorizacao', args);
+      if (error) { toast.error(`Erro ao aplicar as regras: ${error.message}`); return; }
+      toast.success(`${data} movimentaç${data === 1 ? 'ão atualizada' : 'ões atualizadas'} pelas regras ✓`);
+      load();
+    } finally {
+      setAplicandoRegras(false);
+    }
   };
 
   // ── Edição inline ────────────────────────────────────────────────────────
@@ -283,6 +352,9 @@ export default function FinanceiroMovimentacoes() {
     const { icp: _icp, ...resto } = patch;
     return resto;
   };
+
+  // Tudo que vem da tela é 'manual': as regras nunca passam por cima.
+  const patchDeDespesa = (valor: string | null) => ({ categoria_despesa: valor, categoria_despesa_origem: 'manual' });
 
   const atualizar = async (id: string, patch: Record<string, unknown>) => {
     const { error } = await supabase.from('bank_transactions')
@@ -387,7 +459,10 @@ export default function FinanceiroMovimentacoes() {
       toast.error('Valor inválido.');
       return;
     }
+    const despesaAntes = editando.id ? movs.find(mv => mv.id === editando.id)?.categoria_despesa ?? null : null;
+    const despesaDepois = editando.categoria_despesa || null;
     const payload = {
+      ...(despesaDisponivel && despesaDepois !== despesaAntes ? patchDeDespesa(despesaDepois) : {}),
       data: editando.data,
       descricao: editando.descricao?.trim() || 'Lançamento manual',
       tipo: valorNum >= 0 ? 'credito' : 'debito',
@@ -435,6 +510,18 @@ export default function FinanceiroMovimentacoes() {
             className="btn-secondary h-10 px-4 flex items-center gap-2 text-xs">
             <Plus className="w-4 h-4" /> Novo lançamento
           </button>
+          {regrasDisponiveis && (
+            <>
+              <button onClick={aplicarRegras} disabled={aplicandoRegras}
+                className="btn-secondary h-10 px-4 flex items-center gap-2 text-xs disabled:opacity-60">
+                {aplicandoRegras ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />} Aplicar regras
+              </button>
+              <button onClick={() => setPainelDeRegras({ sugestao: null })}
+                className="btn-secondary h-10 px-4 flex items-center gap-2 text-xs">
+                <ListChecks className="w-4 h-4" /> Regras
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -490,7 +577,7 @@ export default function FinanceiroMovimentacoes() {
             <input type="date" value={customFim} onChange={e => setCustomFim(e.target.value)} className="input-lumos h-9 text-xs" />
           </div>
         )}
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {CHIPS.map(c => (
             <button key={c.id} onClick={() => setFluxo(c.id)} aria-pressed={fluxo === c.id} className={classeChip(fluxo === c.id)}>
               {c.label}
@@ -501,6 +588,12 @@ export default function FinanceiroMovimentacoes() {
             title="Só as movimentações sem categoria">
             Pendentes ({qtdPendentes})
           </button>
+          {despesaDisponivel && (
+            <button onClick={() => setSoSemDespesa(v => !v)} aria-pressed={soSemDespesa} className={classeChip(soSemDespesa)}
+              title="Só as movimentações sem categoria de despesa">
+              Sem categoria de despesa ({qtdSemDespesa})
+            </button>
+          )}
           {concAtiva && (
             <>
               <span className="w-px h-5 bg-lumos-border mx-1" aria-hidden />
@@ -558,6 +651,13 @@ export default function FinanceiroMovimentacoes() {
                   className="input-lumos h-9 w-full text-xs" placeholder="Definir categoria…"
                   options={CATEGORIAS_MOV.map(c => ({ value: c, label: c }))} />
               </div>
+              {despesaDisponivel && (
+                <div className="w-64">
+                  <Select value="" onChange={v => { if (v) aplicarLote(patchDeDespesa(v === LIMPAR_DESPESA ? null : v)); }} disabled={aplicando}
+                    className="input-lumos h-9 w-full text-xs" placeholder="Definir categoria de despesa…"
+                    options={[{ value: LIMPAR_DESPESA, label: 'Sem categoria' }, ...CATEGORIAS_DESPESA.map(c => ({ value: c, label: c }))]} />
+                </div>
+              )}
               {icpDisponivel && (
                 <div className="w-40">
                   <Select value="" onChange={v => { if (v) aplicarLote({ icp: v }); }} disabled={aplicando}
@@ -587,6 +687,7 @@ export default function FinanceiroMovimentacoes() {
                     <th className="px-4 py-3">Contraparte</th>
                     <th className="px-4 py-3">Transação</th>
                     <th className="px-4 py-3">Categoria</th>
+                    {despesaDisponivel && <th className="px-2 py-3 w-40">Categoria de despesa</th>}
                     {icpDisponivel && <th className="px-4 py-3">ICP</th>}
                     <th className="px-4 py-3">Projeto</th>
                     {concAtiva && <th className="px-4 py-3">Conciliação</th>}
@@ -614,6 +715,18 @@ export default function FinanceiroMovimentacoes() {
                           className="input-lumos h-8 w-40 text-[11px]" placeholder="Sem categoria"
                           options={opcoesCategoria(mv.categoria)} />
                       </td>
+                      {despesaDisponivel && (
+                        <td className="px-2 py-2">
+                          <div className="w-44">
+                            <Select value={mv.categoria_despesa || ''} onChange={v => atualizar(mv.id, patchDeDespesa(v || null))}
+                              className="input-lumos h-8 w-full text-[11px]" placeholder="Sem categoria" ariaLabel="Categoria de despesa"
+                              options={OPCOES_CATEGORIA_DESPESA} />
+                          </div>
+                          {mv.categoria_despesa_origem === 'regra' && (
+                            <span className="text-[9px] font-black uppercase text-lumos-text-secondary">por regra</span>
+                          )}
+                        </td>
+                      )}
                       {icpDisponivel && (
                         <td className="px-4 py-2">
                           <Select value={mv.icp || ''} onChange={v => atualizar(mv.id, { icp: v || null })}
@@ -632,6 +745,15 @@ export default function FinanceiroMovimentacoes() {
                       </td>
                       <td className="px-4 py-2">
                         <div className="flex items-center justify-end gap-1">
+                          {regrasDisponiveis && mv.identificacao && (
+                            <button onClick={() => setPainelDeRegras({ sugestao: {
+                              contraparte: mv.identificacao!, sentido: Number(mv.valor) > 0 ? 'entrada' : 'saida',
+                              categoria_despesa: mv.categoria_despesa,
+                            } })}
+                              className="p-1.5 text-lumos-text-secondary hover:text-lumos-text-primary hover:bg-lumos-text-secondary/10 rounded-full" title="Criar regra a partir desta">
+                              <Wand2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           {mv.origem === 'manual' && (
                             <button onClick={() => setEditando(mv)}
                               className="p-1.5 text-lumos-text-secondary hover:text-lumos-text-primary hover:bg-lumos-text-secondary/10 rounded-full" title="Editar">
@@ -666,6 +788,11 @@ export default function FinanceiroMovimentacoes() {
                   <div className="text-[11px] text-lumos-text-secondary truncate mt-0.5">
                     {brData(mv.data)} · {mv.descricao}{mv.categoria ? ` · ${mv.categoria}` : ''}{icpDisponivel && mv.icp ? ` · ${icpLabel(mv.icp)}` : ''}{mv.projeto?.name ? ` · ${mv.projeto.name}` : ''}
                   </div>
+                  {despesaDisponivel && (
+                    <div className="text-[11px] text-lumos-text-secondary truncate mt-0.5">
+                      Despesa: {mv.categoria_despesa || 'sem categoria'}
+                    </div>
+                  )}
                   {concAtiva && <div className="mt-1.5">{chipConciliacao(mv)}</div>}
                 </MobileCard>
               ))}
@@ -675,6 +802,18 @@ export default function FinanceiroMovimentacoes() {
             {filtradas.length} lançamento{filtradas.length === 1 ? '' : 's'} no período.
           </p>
         </>
+      )}
+
+      {dialogoConfirmar}
+
+      {painelDeRegras && (
+        <RegrasCategorizacaoModal
+          onClose={() => setPainelDeRegras(null)}
+          projetos={projetos}
+          movs={movs}
+          sugestao={painelDeRegras.sugestao}
+          profileId={profile?.id ?? null}
+        />
       )}
 
       {concAtiva && (
@@ -765,6 +904,13 @@ export default function FinanceiroMovimentacoes() {
                 </div>
               )}
             </div>
+            {despesaDisponivel && (
+              <div className="space-y-1">
+                <label className="text-[10px] font-black uppercase text-lumos-text-secondary tracking-wider block">Categoria de despesa</label>
+                <Select value={editando.categoria_despesa || ''} onChange={v => setEditando({ ...editando, categoria_despesa: v || null })}
+                  className="input-lumos w-full h-10 text-sm" placeholder="Sem categoria" options={OPCOES_CATEGORIA_DESPESA} />
+              </div>
+            )}
             <p className="text-[11px] text-lumos-text-secondary flex items-start gap-1.5">
               <X className="w-3 h-3 mt-0.5 flex-shrink-0 opacity-0" />
               Valor negativo é saída, positivo é entrada.
