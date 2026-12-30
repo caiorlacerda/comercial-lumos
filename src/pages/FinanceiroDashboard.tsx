@@ -54,6 +54,9 @@ import {
 import { projetoNoPeriodo } from '@/lib/periodoFinanceiro';
 import { icpLabel } from '@/lib/icp';
 import { buscarSaldoMaisRecente } from '@/lib/saldoExtrato';
+import { useAuth } from '@/hooks/useAuth';
+import { useCaixaFinanceiro } from '@/hooks/useCaixaFinanceiro';
+import BlocoDeCaixa, { blocoDisponivel, ehBlocoDeCaixa } from '@/components/financeiro/BlocosDeCaixa';
 
 type PeriodType = 'semana' | 'mes' | 'trimestre' | 'semestre' | 'ano';
 
@@ -195,15 +198,53 @@ const DASHBOARD_BLOCKS_CATALOG: DashboardBlockDef[] = [
     defaultSize: 'small',
     defaultActive: false
   },
-  // Blocos futuros (Caixa V2)
   {
-    id: 'chart-fluxo-caixa',
-    title: 'Gráfico: Fluxo de Caixa Real',
-    description: 'Evolução mensal consolidada das entradas e saídas de caixa da conta corrente.',
+    id: 'alertas-financeiro',
+    title: 'Alertas do Financeiro',
+    description: 'Recebível vencido, recebimento incoerente, custo fixo diferente do extrato, saída grande sem categoria e imposto do mês.',
     group: 'caixa',
     defaultSize: 'full',
-    defaultActive: false,
-    isFuture: true
+    defaultActive: true
+  },
+  {
+    id: 'chart-fluxo-caixa',
+    title: 'Entradas, Saídas e Resultado por Mês',
+    description: 'Evolução mensal do caixa pelo extrato, sem as transferências entre contas próprias.',
+    group: 'caixa',
+    defaultSize: 'full',
+    defaultActive: false
+  },
+  {
+    id: 'saidas-por-categoria',
+    title: 'Saídas por Categoria de Despesa',
+    description: 'Para onde foi o dinheiro no período. Transferências próprias à parte.',
+    group: 'caixa',
+    defaultSize: 'medium',
+    defaultActive: false
+  },
+  {
+    id: 'receita-por-cliente',
+    title: 'Receita por Cliente',
+    description: 'Entradas classificadas como Receita no período, por cliente ou contraparte.',
+    group: 'caixa',
+    defaultSize: 'medium',
+    defaultActive: false
+  },
+  {
+    id: 'projecao-caixa',
+    title: 'Projeção de Caixa (60 e 90 dias)',
+    description: 'Saldo do extrato mais o que há a receber, menos contas a pagar e custos fixos.',
+    group: 'caixa',
+    defaultSize: 'full',
+    defaultActive: false
+  },
+  {
+    id: 'fechamento-mensal',
+    title: 'Fechamento Mensal',
+    description: 'Confira saldos e registre o fechamento de cada mês.',
+    group: 'caixa',
+    defaultSize: 'full',
+    defaultActive: false
   }
 ];
 
@@ -230,6 +271,12 @@ export default function FinanceiroDashboard() {
   const [tempPreferences, setTempPreferences] = useState<BlockPreference[]>([]);
   const [isEditing, setIsEditing] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+
+  // Blocos de caixa: leem o extrato (mesma regra de pode_ver_financeiro no banco).
+  const { profile, isAdmin, can } = useAuth();
+  const podeVerExtrato = isAdmin || can('financeiro_admin');
+  const temBlocoDeCaixa = (isEditing ? tempPreferences : preferences).some(p => p.visible && ehBlocoDeCaixa(p.id));
+  const { caixa, recarregar: recarregarCaixa } = useCaixaFinanceiro(podeVerExtrato && temBlocoDeCaixa);
 
   // Sensores para Drag and Drop
   const sensors = useSensors(
@@ -373,7 +420,7 @@ export default function FinanceiroDashboard() {
 
     // Adiciona blocos do catálogo que não existem nas preferências salvas
     DASHBOARD_BLOCKS_CATALOG.forEach(catalogBlock => {
-      // Ignora blocos futuros de caixa
+      // Ignora blocos ainda não disponíveis
       if (catalogBlock.isFuture) return;
 
       const exists = merged.some(p => p.id === catalogBlock.id);
@@ -666,7 +713,8 @@ export default function FinanceiroDashboard() {
 
   // Lista de blocos ordenada reativa (baseada em preferências ou tempPreferences)
   const currentPreferences = isEditing ? tempPreferences : preferences;
-  const activeBlocks = currentPreferences.filter(p => p.visible);
+  // Bloco que depende de migration pendente não aparece (a preferência salva fica como está).
+  const activeBlocks = currentPreferences.filter(p => p.visible && blocoDisponivel(p.id, caixa));
 
   return (
     <div className="space-y-8 font-work-sans relative">
@@ -799,6 +847,19 @@ export default function FinanceiroDashboard() {
                           {saldoExtrato ? `Extrato ${saldoExtrato.quando}` : 'Importe um extrato em Movimentações.'}
                         </p>
                       </div>
+                    )}
+
+                    {ehBlocoDeCaixa(catalogBlock.id) && (
+                      <BlocoDeCaixa
+                        id={catalogBlock.id}
+                        caixa={caixa}
+                        podeVerExtrato={podeVerExtrato}
+                        isAdmin={isAdmin}
+                        inicio={getStartDate(period)}
+                        fimExclusivo={getEndExclusive(period)}
+                        perfilId={profile?.id ?? null}
+                        onMudou={recarregarCaixa}
+                      />
                     )}
 
                     {/* KPI Faturamento */}
@@ -1346,24 +1407,30 @@ export default function FinanceiroDashboard() {
                   })}
                 </div>
 
-                {/* Categoria Caixa V2 (Indisponíveis) */}
+                {/* Categoria Caixa */}
                 <div className="space-y-3">
-                  <h4 className="text-[10px] font-black text-lumos-text-secondary uppercase tracking-widest border-b border-lumos-border pb-1">Módulos de Caixa Real</h4>
-                  {DASHBOARD_BLOCKS_CATALOG.filter(b => b.isFuture).map(block => {
+                  <h4 className="text-[10px] font-black text-lumos-text-secondary uppercase tracking-widest border-b border-lumos-border pb-1">Caixa Real</h4>
+                  {DASHBOARD_BLOCKS_CATALOG.filter(b => b.group === 'caixa' && !b.isFuture && blocoDisponivel(b.id, caixa)).map(block => {
+                    const pref = tempPreferences.find(p => p.id === block.id);
+                    const isVisible = pref?.visible ?? false;
+
                     return (
-                      <div key={block.id} className="flex items-start justify-between p-3 rounded-lg border border-lumos-border/50 bg-lumos-bg/10 opacity-60">
+                      <div key={block.id} className="flex items-start justify-between p-3 rounded-lg border border-lumos-border bg-lumos-bg/30 hover:bg-lumos-bg/50 transition-all">
                         <div className="pr-4">
-                          <div className="flex items-center gap-1.5">
-                            <p className="text-xs font-bold text-lumos-text-secondary">{block.title}</p>
-                            <span className="text-[8px] bg-lumos-border text-lumos-text-secondary px-1.5 py-0.2 rounded uppercase font-black tracking-wider scale-90">V2</span>
-                          </div>
-                          <p className="text-[9px] text-lumos-text-secondary/60 leading-snug mt-1">{block.description}</p>
+                          <p className="text-xs font-bold text-lumos-text-primary">{block.title}</p>
+                          <p className="text-[9px] text-lumos-text-secondary leading-snug mt-1">{block.description}</p>
                         </div>
                         <button
-                          disabled
-                          className="w-10 h-6 flex items-center rounded-full p-1 bg-lumos-border/30 justify-start cursor-not-allowed"
+                          onClick={() => toggleBlockVisibility(block.id)}
+                          aria-pressed={isVisible}
+                          aria-label={block.title}
+                          className={`w-10 h-6 flex items-center rounded-full p-1 transition-all flex-shrink-0 ${
+                            isVisible ? 'bg-lumos-yellow justify-end' : 'bg-lumos-border justify-start'
+                          }`}
                         >
-                          <div className="w-4 h-4 rounded-full shadow-md bg-lumos-text-secondary/20" />
+                          <div className={`w-4 h-4 rounded-full shadow-md transition-all ${
+                            isVisible ? 'bg-lumos-bg' : 'bg-lumos-text-secondary/50'
+                          }`} />
                         </button>
                       </div>
                     );
