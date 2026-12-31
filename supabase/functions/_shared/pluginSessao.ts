@@ -44,7 +44,7 @@ export async function exigirSessaoDoPlugin(
     .select('id, role, status')
     .eq('id', sessao.app_user_id)
     .maybeSingle()
-  if (!perfil || perfil.status !== 'ativo') {
+  if (!perfil || perfil.status !== 'ativo' || String(perfil.role) === 'revisor') {
     return responder('sessao_invalida', 'Sessão do plugin inválida ou expirada. Conecte de novo.')
   }
 

@@ -326,7 +326,7 @@ export default function RevisaoPublica() {
       const { data: perfil } = await supabase.from('app_users')
         .select('full_name, status, role').eq('auth_user_id', uid).maybeSingle();
       // Cliente do portal (logado, sem cadastro na equipe) e qualquer um sem cadastro ativo: página pública.
-      if (!vivo || perfil?.status !== 'ativo' || perfil.role === 'freela') { if (vivo) setQuem('externo'); return; }
+      if (!vivo || perfil?.status !== 'ativo' || perfil.role === 'freela' || perfil.role === 'revisor') { if (vivo) setQuem('externo'); return; }
       const { data: vv } = await supabase.from('video_versions')
         .select('project_id').eq('id', data.video.id).maybeSingle();
       if (!vivo) return;

@@ -98,8 +98,8 @@ export async function getUserIdsWithPermission(permission: string): Promise<stri
   }
 
   return (data ?? []).filter(u => {
-    // Freela não tem permissão interna, nem avulsa (igual ao can() do useAuth).
-    if (u.role === 'freela') return false;
+    // Freela e bot não têm permissão interna, nem avulsa (igual ao can() do useAuth).
+    if (u.role === 'freela' || u.role === 'revisor') return false;
 
     // Admins automatically bypass any permission restrictions
     if (u.role === 'admin') return true;
@@ -122,6 +122,7 @@ export async function getUserIdsWithPermission(permission: string): Promise<stri
       social_media: ['reembolso', 'ordem_do_dia', 'fornecedores', 'cronograma_edicao', 'acessos', 'equipamentos'],
       basico: ['reembolso'],
       freela: [],
+      revisor: [],
     };
     const rolePermissions = defaults[u.role as string] || [];
     return rolePermissions.includes(permission);

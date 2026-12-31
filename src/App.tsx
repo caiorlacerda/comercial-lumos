@@ -65,6 +65,7 @@ const ProducaoBoard = lazy(() => import('@/pages/ProducaoBoard'));
 const ProducaoSchedule = lazy(() => import('@/pages/ProducaoSchedule'));
 const Agenda = lazy(() => import('@/pages/Agenda'));
 const RevisaoDeVideos = lazy(() => import('@/pages/RevisaoDeVideos'));
+const RevisoesDoBot = lazy(() => import('@/pages/RevisoesDoBot'));
 const Projetos = lazy(() => import('@/pages/Projetos'));
 const TemplatesTarefas = lazy(() => import('@/pages/TemplatesTarefas'));
 const Acessos = lazy(() => import('@/pages/Acessos'));
@@ -209,12 +210,27 @@ function AvisoDeInatividade({ onRenovar }: { onRenovar: () => void }) {
   );
 }
 
+// O login do bot Revisor • Qualidade existe só para a API: nenhuma tela do app, nenhum dado.
+function AcessoDoBot() {
+  const { signOut } = useAuth();
+  return (
+    <div className="flex flex-col items-center justify-center min-h-screen bg-lumos-bg text-lumos-text-primary p-6 text-center">
+      <div className="bg-lumos-surface border border-lumos-border p-8 rounded-lumos max-w-md">
+        <p className="text-sm mb-6">Este acesso é só do bot Revisor • Qualidade.</p>
+        <button onClick={() => signOut()} className="btn-primary w-full">Sair</button>
+      </div>
+    </div>
+  );
+}
+
 // `paraFreela`: o que o freela vê no lugar do redirecionamento padrão para /freela (só o link de tarefa usa).
 function AuthWrapper({ children, paraFreela }: { children: React.ReactNode; paraFreela?: React.ReactNode }) {
   const { user, profile, signOut } = useAuth();
   const { avisar, renovar } = useInatividade(user, signOut);
   const bloqueio = usePortaoDeAcesso();
   if (bloqueio) return bloqueio;
+
+  if (profile?.role === 'revisor') return <AcessoDoBot />;
 
   // Freela não entra em nenhuma tela interna: nada de menu, presença, sino ou comemoração.
   if (profile?.role === 'freela') return paraFreela ? <>{paraFreela}</> : <Navigate to="/freela" replace />;
@@ -434,11 +450,12 @@ function AgendaGuard() {
 }
 
 // A Revisão de vídeos é de quem sobe, revisa e aprova vídeo: produção, admin, editores e quem recebeu o aval interno.
-function RevisaoDeVideosGuard() {
+// A tela "Revisões do bot" usa a mesma porta.
+function RevisaoDeVideosGuard({ children }: { children: React.ReactNode }) {
   const { isAdmin, can } = useAuth();
   const pode = isAdmin || can('ordem_do_dia') || can('cronograma_edicao') || can('revisao_interna');
   if (!pode) return <Navigate to="/" replace />;
-  return <RevisaoDeVideos />;
+  return <>{children}</>;
 }
 
 function AppContent() {
@@ -747,7 +764,8 @@ function AppContent() {
             <Route path="/producao/cronograma-edicao" element={<PermissionGuard permission="cronograma_edicao"><CronogramaEdicao /></PermissionGuard>} />
             <Route path="/producao/cronograma-prazos" element={<PermissionGuard permission="cronograma_edicao"><CronogramaPrazos /></PermissionGuard>} />
             <Route path="/producao/agenda" element={<AgendaGuard />} />
-            <Route path="/producao/revisao-de-videos" element={<RevisaoDeVideosGuard />} />
+            <Route path="/producao/revisao-de-videos" element={<RevisaoDeVideosGuard><RevisaoDeVideos /></RevisaoDeVideosGuard>} />
+            <Route path="/producao/revisoes-do-bot" element={<RevisaoDeVideosGuard><RevisoesDoBot /></RevisaoDeVideosGuard>} />
             <Route path="/producao/portfolio" element={<PermissionGuard permission="portfolio"><Portfolio /></PermissionGuard>} />
             {/* Gerenciador de Projetos agora vive DENTRO do layout: as pills de
                 views ficam visíveis também na página do projeto. */}

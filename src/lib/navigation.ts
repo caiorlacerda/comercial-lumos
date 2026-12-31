@@ -59,6 +59,8 @@ export const NAV_SECTIONS: Section[] = [
       { icon: CalendarRange, label: 'Cronograma', path: '/producao/cronograma-edicao', permission: 'cronograma_edicao' },
       // Todos os vídeos de todos os projetos num lugar só (o que precisa de revisão, de ajuste, aprovado...).
       { icon: Film, label: 'Revisão de vídeos', path: '/producao/revisao-de-videos' },
+      // Fila e histórico do bot Revisor • Qualidade (só consulta).
+      { icon: Bot, label: 'Revisões do bot', path: '/producao/revisoes-do-bot' },
       // Guia e download do plugin de revisão para o Premiere Pro (o mesmo item está em Configurações, que toda a equipe vê).
       { icon: Plug, label: 'Plugins de edição', path: '/plugin' },
       { icon: Star, label: 'Portfólio', path: '/producao/portfolio', permission: 'portfolio' },

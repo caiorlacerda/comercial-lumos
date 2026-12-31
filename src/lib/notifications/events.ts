@@ -38,6 +38,8 @@ export const NOTIFICATION_EVENTS = {
   BOAS_VINDAS_ITEM_ENVIADO: { key: 'boas_vindas_item_enviado', category: 'producao', label: 'Cliente enviou material do Bem-vindo à Lumos', defaultEnabled: true, priority: 'normal' },
   PORTAL_SAUDE_PIORA: { key: 'portal_saude_piora', category: 'producao', label: 'Projeto vai aparecer como Atenção ou Atrasado no portal do cliente (aviso 24 h antes)', defaultEnabled: true, priority: 'high' },
   CLIENTE_ATRASADO_REVISAO: { key: 'cliente_atrasado_revisao', category: 'producao', label: 'Cliente está há dias sem responder a revisão de um vídeo', defaultEnabled: true, priority: 'normal' },
+  // Criada pelo banco (cron revisor-reenviar-avisos). Não chamar notify() no cliente.
+  REVISOR_BOT_SEM_RESPOSTA: { key: 'revisor_bot_sem_resposta', category: 'producao', label: 'Revisor • Qualidade não começou a revisão', defaultEnabled: true, priority: 'high' },
 
   // COMERCIAL
   ORCAMENTO_CRIADO: { key: 'orcamento_criado', category: 'comercial', label: 'Novo orçamento criado', defaultEnabled: false },
