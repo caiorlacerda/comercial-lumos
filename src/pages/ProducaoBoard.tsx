@@ -26,6 +26,7 @@ import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
 import UserAvatar from '@/components/common/UserAvatar';
 import { useToast } from '@/context/ToastContext';
 import { TASK_STATUS_GROUPS } from '@/pages/Projetos';
+import { semBot } from '@/lib/bot';
 
 // -------------------------------------------------------------
 // Tipos
@@ -254,14 +255,14 @@ export default function ProducaoBoard() {
           `)
           .is('deleted_at', null)
           .eq('project.status', 'ativo'),
-        supabase.from('app_users').select('id, full_name, avatar_url').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
+        supabase.from('app_users').select('id, full_name, avatar_url, role').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
       ]);
 
       if (tasksRes.error) throw tasksRes.error;
       if (usersRes.error) throw usersRes.error;
 
       setTasks((tasksRes.data as any[]) || []);
-      setTeamUsers(usersRes.data || []);
+      setTeamUsers(semBot(usersRes.data));
     } catch (err: any) {
       console.error('Erro ao carregar board:', err);
       toast.error('Erro ao carregar o board de produção.');

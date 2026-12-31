@@ -12,6 +12,20 @@
 
 ALTER TYPE public.user_role ADD VALUE IF NOT EXISTS 'revisor';
 
+-- Verdadeiro só para o login ativo do bot.
+CREATE OR REPLACE FUNCTION public.eh_bot_revisor()
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.app_users u
+    WHERE u.auth_user_id = auth.uid() AND u.status = 'ativo' AND u.role::text = 'revisor'
+  );
+$$;
+REVOKE ALL ON FUNCTION public.eh_bot_revisor() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.eh_bot_revisor() TO authenticated, service_role;
+
 -- ── 1) Equipe interna: o bot fica de fora ────────────────────────────────────────────────────────
 
 CREATE OR REPLACE FUNCTION public.is_equipe_interna()
@@ -247,11 +261,16 @@ END;
 $function$;
 
 -- ── 4) O bot não é pessoa da equipe ───────────────────────────────────────────────────────────────
--- Uma política restritiva tira a linha do bot de toda leitura feita pelo app (responsáveis, menções, Equipe,
--- Usuários). Ele continua lendo o próprio cadastro. Funções SECURITY DEFINER e service_role não passam por RLS.
-DROP POLICY IF EXISTS bot_revisor_fora_das_listas ON public.app_users;
-CREATE POLICY bot_revisor_fora_das_listas ON public.app_users AS RESTRICTIVE FOR SELECT TO authenticated
-  USING (COALESCE(role::text, '') <> 'revisor' OR auth_user_id = (SELECT auth.uid()));
+-- A linha do bot só é lida por admin (que o desativa na tela Equipe) e por ele mesmo. Como o admin passa a
+-- recebê-la, as listas de pessoas do app filtram o papel 'revisor' (src/lib/bot.ts).
+-- Funções SECURITY DEFINER e service_role não passam por RLS.
+DROP POLICY IF EXISTS bot_revisor_so_admin_ve ON public.app_users;
+CREATE POLICY bot_revisor_so_admin_ve ON public.app_users AS RESTRICTIVE FOR SELECT TO authenticated
+  USING (
+    COALESCE(role::text, '') <> 'revisor'
+    OR auth_user_id = (SELECT auth.uid())
+    OR (SELECT public.get_user_role())::text = 'admin'
+  );
 
 CREATE OR REPLACE FUNCTION public.handle_project_closed_notification()
  RETURNS trigger

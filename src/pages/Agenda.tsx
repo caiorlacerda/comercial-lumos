@@ -22,6 +22,7 @@ import {
   DIAS_LONGOS as DIAS, MESES_CURTOS as MESES, addDias, diasDaJanela, domingoDe, hojeIso, isoDe as iso,
   type EventoCal, type Granularidade,
 } from '@/components/agenda/calendario';
+import { semBot } from '@/lib/bot';
 
 /**
  * AGENDA — o calendário geral da produção, no formato do benchmark: tudo que
@@ -144,7 +145,7 @@ export default function Agenda() {
       profile?.id
         ? supabase.from('task_collaborators').select('task_id').eq('user_id', profile.id)
         : Promise.resolve({ data: [] as { task_id: string }[] }),
-      supabase.from('app_users').select('id, full_name').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
+      supabase.from('app_users').select('id, full_name, role').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
       buscarEscalas(),
     ]);
 
@@ -193,7 +194,7 @@ export default function Agenda() {
     setItens(lista);
     const minhas = ((collabsQ.data as any[]) || []).map(c => c.task_id);
     setMinhasTarefas(new Set(minhas));
-    const eq = ((equipeQ.data as any[]) || []).map(u => ({ id: u.id as string, full_name: (u.full_name as string) || '' }));
+    const eq = semBot<any>(equipeQ.data).map(u => ({ id: u.id as string, full_name: (u.full_name as string) || '' }));
     setEquipe(eq);
     gravarCache('agenda', { itens: lista, minhas, equipe: eq });
     setLoading(false);

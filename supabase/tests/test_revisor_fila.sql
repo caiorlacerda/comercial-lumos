@@ -79,14 +79,16 @@ SELECT pg_temp.confere(
 INSERT INTO auth.users (id, email) VALUES
   ('00000000-0000-4000-a000-0000000000a1', 'admin@teste.invalid'),
   ('00000000-0000-4000-a000-0000000000b1', 'bot@teste.invalid'),
-  ('00000000-0000-4000-a000-0000000000c1', 'time@teste.invalid');
+  ('00000000-0000-4000-a000-0000000000c1', 'time@teste.invalid'),
+  ('00000000-0000-4000-a000-0000000000d1', 'gestao@teste.invalid');
 
 INSERT INTO public.app_users (id, auth_user_id, full_name, email, role, status, custom_permissions) VALUES
   ('00000000-0000-4000-a000-0000000000a2', '00000000-0000-4000-a000-0000000000a1', 'Admin Teste', 'admin@teste.invalid', 'admin', 'ativo', NULL),
   -- custom_permissions de propósito: nem assim o bot pode ganhar acesso.
   ('00000000-0000-4000-a000-0000000000b2', '00000000-0000-4000-a000-0000000000b1', 'Bot Teste', 'bot@teste.invalid', 'revisor', 'ativo',
    '{"financeiro_admin": true, "portfolio": true, "fechar_agenda": true, "cronograma_editar": true}'),
-  ('00000000-0000-4000-a000-0000000000c2', '00000000-0000-4000-a000-0000000000c1', 'Time Teste', 'time@teste.invalid', 'time', 'ativo', NULL);
+  ('00000000-0000-4000-a000-0000000000c2', '00000000-0000-4000-a000-0000000000c1', 'Time Teste', 'time@teste.invalid', 'time', 'ativo', NULL),
+  ('00000000-0000-4000-a000-0000000000d2', '00000000-0000-4000-a000-0000000000d1', 'Gestao Teste', 'gestao@teste.invalid', 'producao', 'ativo', NULL);
 
 -- Os dois destinatários fixos do alerta.
 INSERT INTO public.app_users (id, full_name, email, role, status) VALUES
@@ -100,7 +102,7 @@ INSERT INTO public.budgets (client_id, code, project_name, category) VALUES
 INSERT INTO public.projects (id, name) VALUES ('00000000-0000-4000-a000-000000000101', 'Projeto Teste');
 
 CREATE TEMP TABLE v (nome text PRIMARY KEY, id uuid);
-GRANT ALL ON v TO anon, authenticated;
+GRANT ALL ON v TO anon, authenticated, service_role;
 
 -- ============================================================================
 -- 1) FILA E CANCELAMENTO (sem segredos no Vault)
@@ -272,7 +274,30 @@ SELECT pg_temp.confere(
   pg_temp.linhas(format('INSERT INTO public.video_revisoes (video_version_id) VALUES (%L)',
     (SELECT id FROM v WHERE nome = 'fora'))) = 1, 'admin insere na fila');
 SELECT pg_temp.deve_negar('DELETE FROM public.video_revisoes', 'nem admin apaga pela API');
-SELECT pg_temp.confere(NOT EXISTS (SELECT 1 FROM public.app_users WHERE role::text = 'revisor'), 'o bot não aparece nem para admin');
+SELECT pg_temp.confere((SELECT count(*) FROM public.app_users WHERE role::text = 'revisor') = 1, 'o admin vê o cadastro do bot');
+RESET ROLE;
+
+-- Gestão (não admin) também não vê o bot nem escreve na fila.
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.logar('00000000-0000-4000-a000-0000000000d1');
+SELECT pg_temp.confere(NOT EXISTS (SELECT 1 FROM public.app_users WHERE role::text = 'revisor'), 'o bot não aparece para a gestão');
+SELECT pg_temp.confere(pg_temp.linhas('UPDATE public.video_revisoes SET observacao = ''x''') = 0, 'gestão não altera a fila');
+RESET ROLE;
+
+-- O admin desativa o bot sem SQL (é o botão da tela Equipe) e o acesso dele cai.
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.logar('00000000-0000-4000-a000-0000000000a1');
+SELECT pg_temp.confere(
+  pg_temp.linhas('UPDATE public.app_users SET status = ''inativo'' WHERE id = ''00000000-0000-4000-a000-0000000000b2''') = 1,
+  'admin desativa o bot');
+RESET ROLE;
+SELECT pg_temp.logar('00000000-0000-4000-a000-0000000000b1');
+SELECT pg_temp.confere(NOT public.eh_bot_revisor() AND NOT public.is_equipe_interna(), 'bot desativado não é reconhecido');
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.logar('00000000-0000-4000-a000-0000000000a1');
+SELECT pg_temp.confere(
+  pg_temp.linhas('UPDATE public.app_users SET status = ''ativo'' WHERE id = ''00000000-0000-4000-a000-0000000000b2''') = 1,
+  'admin reativa o bot');
 RESET ROLE;
 
 -- Bot: nada de equipe.
@@ -299,12 +324,22 @@ SELECT pg_temp.deve_negar(
   format('INSERT INTO public.review_comments (video_version_id, author_name, is_team, body) VALUES (%L, ''x'', true, ''x'')',
     (SELECT id FROM v WHERE nome = 'y')), 'o bot não comenta direto');
 SELECT pg_temp.deve_negar('SELECT public.sincronizar_status_tarefa(gen_random_uuid())', 'o bot não chama funções de equipe');
--- Sem poder ler a fila, um UPDATE sem WHERE ainda a alcançaria: o gatilho segura os campos de controle.
+-- A fila não tem política para o bot: ele não lê, não insere, não altera (nem com UPDATE sem WHERE) e não apaga.
+-- Quem escreve em nome dele é a revisor-api, com a service_role.
 SELECT pg_temp.confere((SELECT count(*) FROM public.video_revisoes) = 0, 'o bot não lê a fila direto');
-SELECT pg_temp.deve_negar('UPDATE public.video_revisoes SET tentativas = 99', 'o bot não mexe em tentativas');
-SELECT pg_temp.deve_negar('UPDATE public.video_revisoes SET avisado_em = now()', 'o bot não mexe em avisado_em');
-SELECT pg_temp.deve_negar('UPDATE public.video_revisoes SET recebido_em = now() + interval ''1 day''', 'o bot não mexe em recebido_em');
-SELECT pg_temp.deve_negar('UPDATE public.video_revisoes SET situacao = ''cancelado''', 'o bot não cancela');
+SELECT pg_temp.confere(pg_temp.linhas('UPDATE public.video_revisoes SET situacao = ''liberado''') = 0, 'o bot não altera a situação direto');
+SELECT pg_temp.confere(pg_temp.linhas('UPDATE public.video_revisoes SET observacao = ''x''') = 0, 'o bot não altera a fila direto');
+SELECT pg_temp.deve_negar(
+  format('INSERT INTO public.video_revisoes (video_version_id) VALUES (%L)', (SELECT id FROM v WHERE nome = 'a6')),
+  'o bot não insere na fila');
+SELECT pg_temp.deve_negar('DELETE FROM public.video_revisoes', 'o bot não apaga da fila');
+RESET ROLE;
+
+-- A revisor-api escreve com a service_role.
+SET LOCAL ROLE service_role;
+SELECT pg_temp.confere(
+  pg_temp.linhas(format('UPDATE public.video_revisoes SET observacao = ''pela api'' WHERE video_version_id = %L',
+    (SELECT id FROM v WHERE nome = 'y'))) = 1, 'a service_role altera a fila');
 RESET ROLE;
 
 -- A equipe continua como antes.

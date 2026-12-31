@@ -20,6 +20,7 @@ import { TITULO_LABEL, LABEL_ATRASO } from '@/lib/statusRecebimento';
 import { icpLabel, ICP_OPTIONS } from '@/lib/icp';
 import { CartaoConciliacao, ChipSituacaoItem } from '@/components/financeiro/ConciliacaoUi';
 import { useConciliacaoDoProjeto } from '@/hooks/useConciliacaoDoProjeto';
+import { semBot } from '@/lib/bot';
 
 const CurrencyInput = ({ value, onChange, className, disabled }: any) => {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -321,7 +322,7 @@ export default function CustosProjetoDetalhe() {
           .order('cost_date', { ascending: false }),
         supabase
           .from('app_users')
-          .select('id, full_name')
+          .select('id, full_name, role')
           .eq('status', 'ativo').neq('role', 'freela')
           .order('full_name', { ascending: true }),
         supabase
@@ -345,7 +346,7 @@ export default function CustosProjetoDetalhe() {
       ]);
 
       setCosts(costsRes.data || []);
-      setAppUsers(usersRes.data || []);
+      setAppUsers(semBot(usersRes.data));
       setClients(clientsRes.data || []);
       setFornecedores(fornecedoresRes.data || []);
       setFinanceCategorias(finCatsRes.data || []);

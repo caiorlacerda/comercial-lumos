@@ -15,6 +15,7 @@ import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
 import { useToast } from '@/context/ToastContext';
 import { TASK_STATUS_GROUPS, getStatusDetails } from '@/pages/Projetos';
 import ProgressoDoChecklist from '@/components/producao/ProgressoDoChecklist';
+import { semBot } from '@/lib/bot';
 
 // -------------------------------------------------------------
 // Tipos e helpers
@@ -126,7 +127,7 @@ export default function ProducaoSchedule() {
           .select('id, project_id, titulo, status, prioridade, data_inicio, data_fim, responsavel_id, project:projects!inner(status)')
           .is('deleted_at', null)
           .eq('project.status', 'ativo'),
-        supabase.from('app_users').select('id, full_name').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
+        supabase.from('app_users').select('id, full_name, role').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
       ]);
       if (projRes.error) throw projRes.error;
       if (taskRes.error) throw taskRes.error;
@@ -134,7 +135,7 @@ export default function ProducaoSchedule() {
 
       setProjects((projRes.data as any[]) || []);
       setTasks((taskRes.data as any[]) || []);
-      setTeamUsers(usersRes.data || []);
+      setTeamUsers(semBot(usersRes.data));
 
       // Expande todos os projetos por padrão
       const exp: Record<string, boolean> = {};

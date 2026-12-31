@@ -42,6 +42,7 @@ import TaskCollaborators from '@/components/producao/TaskCollaborators';
 import TarefaNoCronograma from '@/components/cronograma/TarefaNoCronograma';
 import { supabase } from '@/lib/supabase';
 import { hojeLocalISO } from '@/lib/dataSemHora';
+import { semBot } from '@/lib/bot';
 
 // Pipeline da Lumos, na ordem do fluxo. Cada etapa tem um time dono (exibido
 // no cabeçalho do grupo), pra ficar claro de quem é a bola.
@@ -1364,7 +1365,7 @@ export default function Projetos() {
       setProjects(projectsData || []);
       setTasks(tasksData || []);
       // Contas ocultas não entram no seletor de responsável.
-      setTeamUsers(((usersData as any[]) || []).filter(u => !u.hidden));
+      setTeamUsers(semBot<any>(usersData).filter(u => !u.hidden));
       setFreelancers(((freelaData as any[]) || []).map(f => ({ id: f.id, full_name: f.nome, avatar_url: null })));
       setAllTags((tagsData as Tag[]) || []);
     } catch (err: any) {

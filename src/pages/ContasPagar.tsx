@@ -28,6 +28,7 @@ import { useToast } from '@/context/ToastContext';
 import { dataBR, hojeLocalISO, jaPassou } from '@/lib/dataSemHora';
 import { ehContaAPagarDeProjeto, somaVenceEmDias } from '@/lib/contasFiltro';
 import { MobileCardList, MobileCard, MobileCardSkeleton, MobileCardEmpty } from '@/components/ui/MobileCards';
+import { semBot } from '@/lib/bot';
 
 const CurrencyInput = ({ value, onChange, className }: any) => {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -84,7 +85,7 @@ export default function ContasPagar() {
       const [payablesRes, costsRes, usersRes, projectsRes] = await Promise.all([
         supabase.from('payables').select('*, project:projects(name), responsible:app_users!responsible_id(full_name)').order('due_date', { ascending: true }),
         supabase.from('project_costs').select('*, budget:budgets(project_name), responsible:app_users!responsible_id(full_name)').order('cost_date', { ascending: true }),
-        supabase.from('app_users').select('id, full_name').eq('status', 'ativo').neq('role', 'freela').order('full_name', { ascending: true }),
+        supabase.from('app_users').select('id, full_name, role').eq('status', 'ativo').neq('role', 'freela').order('full_name', { ascending: true }),
         supabase.from('projects').select('id, name, code').order('name', { ascending: true })
       ]);
 
@@ -111,7 +112,7 @@ export default function ContasPagar() {
         .sort((a, b) => new Date(b.due_date || b.created_at).getTime() - new Date(a.due_date || a.created_at).getTime());
 
       setPayables(unifiedPayables);
-      setAppUsers(usersRes.data || []);
+      setAppUsers(semBot(usersRes.data));
       setProjects(projectsRes.data || []);
     } catch (error) {
       console.error('Erro ao buscar dados:', error);

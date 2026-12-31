@@ -23,6 +23,7 @@ import { normalizarFps, type ComentarioParaExportar } from '@/lib/exportarMarcad
 import FundoDeck from '@/components/common/FundoDeck';
 import { carregarFontesDeck } from '@/lib/fontesDeck';
 import { useAlturaVisivel } from '@/hooks/useAlturaVisivel';
+import { semBot } from '@/lib/bot';
 
 const SERIF = "'Instrument Serif', Georgia, serif";
 
@@ -315,8 +316,8 @@ export default function InternalReviewModal({ versionId, token, fileName, versao
     return () => { vivo = false; };
   }, [versionId]);
   useEffect(() => {
-    supabase.from('app_users').select('id, full_name, avatar_url').eq('status', 'ativo').neq('role', 'freela').order('full_name')
-      .then(({ data }) => setTeam(data || []));
+    supabase.from('app_users').select('id, full_name, avatar_url, role').eq('status', 'ativo').neq('role', 'freela').order('full_name')
+      .then(({ data }) => setTeam(semBot(data)));
   }, []);
   useEffect(() => {
     const ch = supabase.channel(`rc:${versionId}`)

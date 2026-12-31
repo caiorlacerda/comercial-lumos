@@ -47,6 +47,7 @@ import {
   useDroppable
 } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
+import { semBot } from '@/lib/bot';
 
 interface OrdemDoDiaEvent {
   id: string;
@@ -302,12 +303,12 @@ export default function ProducaoDashboard() {
     try {
       const { data, error } = await supabase
         .from('app_users')
-        .select('id, full_name')
+        .select('id, full_name, role')
         .eq('status', 'ativo').neq('role', 'freela')
         .order('full_name', { ascending: true });
 
       if (error) throw error;
-      setUsers(data || []);
+      setUsers(semBot(data));
     } catch (err: any) {
       console.error('Error fetching team members:', err);
     }

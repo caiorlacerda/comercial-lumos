@@ -3,22 +3,6 @@
 -- Uma linha por versão de vídeo que entrou em EM_REVISAO_INTERNA. Quem cria e cancela linhas é o banco
 -- (2027010411_revisor_webhook_e_cron.sql); quem registra o resultado é o bot, pela Edge Function revisor-api.
 -- SEM BACKFILL: vídeos antigos não entram. A fila começa quando as migrations 410 a 412 forem aplicadas.
---
--- eh_bot_revisor() é definida aqui, e não na 412, porque as políticas abaixo já dependem dela. Ela compara o
--- papel como texto, então funciona antes de o valor 'revisor' existir no enum (e devolve false até lá).
-
-CREATE OR REPLACE FUNCTION public.eh_bot_revisor()
-RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path TO 'public'
-AS $$
-  SELECT EXISTS (
-    SELECT 1 FROM public.app_users u
-    WHERE u.auth_user_id = auth.uid() AND u.status = 'ativo' AND u.role::text = 'revisor'
-  );
-$$;
-REVOKE ALL ON FUNCTION public.eh_bot_revisor() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.eh_bot_revisor() TO authenticated, service_role;
 
 CREATE TABLE IF NOT EXISTS public.video_revisoes (
   id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -64,45 +48,8 @@ CREATE TRIGGER trg_video_revisoes_updated_at
   BEFORE UPDATE ON public.video_revisoes
   FOR EACH ROW EXECUTE FUNCTION public.update_updated_at();
 
--- Os campos de controle e o cancelamento são do banco. O bot age pela revisor-api (service_role); este gatilho vale
--- para uma escrita direta com o login dele: a política abaixo a permite, e um UPDATE sem filtro alcançaria a fila
--- mesmo sem ele poder lê-la.
-CREATE OR REPLACE FUNCTION public.video_revisoes_protege_controle()
-RETURNS trigger
-LANGUAGE plpgsql
-SET search_path TO 'public'
-AS $$
-BEGIN
-  IF NOT public.eh_bot_revisor() THEN
-    RETURN NEW;
-  END IF;
-
-  IF TG_OP = 'INSERT' THEN
-    NEW.tentativas := 0;
-    NEW.avisado_em := NULL;
-    NEW.alerta_enviado_em := NULL;
-    NEW.recebido_em := now();
-    IF NEW.situacao = 'cancelado' THEN
-      RAISE EXCEPTION 'Só o banco cancela uma revisão.' USING ERRCODE = '42501';
-    END IF;
-  ELSIF NEW.video_version_id  IS DISTINCT FROM OLD.video_version_id
-     OR NEW.tentativas        IS DISTINCT FROM OLD.tentativas
-     OR NEW.avisado_em        IS DISTINCT FROM OLD.avisado_em
-     OR NEW.alerta_enviado_em IS DISTINCT FROM OLD.alerta_enviado_em
-     OR NEW.recebido_em       IS DISTINCT FROM OLD.recebido_em
-     OR (NEW.situacao IS DISTINCT FROM OLD.situacao AND 'cancelado' IN (NEW.situacao, OLD.situacao)) THEN
-    RAISE EXCEPTION 'O bot não altera os campos de controle da fila.' USING ERRCODE = '42501';
-  END IF;
-
-  RETURN NEW;
-END $$;
-
-DROP TRIGGER IF EXISTS trg_video_revisoes_protege_controle ON public.video_revisoes;
-CREATE TRIGGER trg_video_revisoes_protege_controle
-  BEFORE INSERT OR UPDATE ON public.video_revisoes
-  FOR EACH ROW EXECUTE FUNCTION public.video_revisoes_protege_controle();
-
--- RLS: a equipe interna lê; admin e bot escrevem; ninguém apaga pela API.
+-- RLS: a equipe interna lê; só admin escreve pela API REST; ninguém apaga por ela. O bot não tem política aqui:
+-- o que ele registra passa pela revisor-api, que escreve com a service_role depois de conferir o login dele.
 ALTER TABLE public.video_revisoes ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON public.video_revisoes FROM anon, authenticated;
@@ -114,11 +61,11 @@ CREATE POLICY video_revisoes_select ON public.video_revisoes FOR SELECT TO authe
 
 DROP POLICY IF EXISTS video_revisoes_insert ON public.video_revisoes;
 CREATE POLICY video_revisoes_insert ON public.video_revisoes FOR INSERT TO authenticated
-  WITH CHECK ((SELECT public.get_user_role())::text = 'admin' OR (SELECT public.eh_bot_revisor()));
+  WITH CHECK ((SELECT public.get_user_role())::text = 'admin');
 
 DROP POLICY IF EXISTS video_revisoes_update ON public.video_revisoes;
 CREATE POLICY video_revisoes_update ON public.video_revisoes FOR UPDATE TO authenticated
-  USING ((SELECT public.get_user_role())::text = 'admin' OR (SELECT public.eh_bot_revisor()))
-  WITH CHECK ((SELECT public.get_user_role())::text = 'admin' OR (SELECT public.eh_bot_revisor()));
+  USING ((SELECT public.get_user_role())::text = 'admin')
+  WITH CHECK ((SELECT public.get_user_role())::text = 'admin');
 
 NOTIFY pgrst, 'reload schema';

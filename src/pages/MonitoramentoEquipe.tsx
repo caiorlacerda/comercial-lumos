@@ -18,6 +18,7 @@ import Select from '@/components/ui/Select';
 import { isDone, isActive, isOpen, taskLabel, TASK_ACTIVE } from '@/lib/taskStatus';
 import { effectiveStatus } from '@/lib/presence';
 import { formatBudgetCode } from '@/utils/formatters';
+import { semBot } from '@/lib/bot';
 
 interface AppUser {
   id: string; full_name: string; email: string; role: string;
@@ -99,7 +100,7 @@ export default function MonitoramentoEquipe() {
       supabase.from('project_tasks').select('id, titulo, status, prioridade, data_fim, responsavel_id, project_id, updated_at, project:projects(name, code)').is('deleted_at', null),
       supabase.from('team_members').select('app_user_id, cpf, whatsapp, birth_date'),
     ]);
-    setUsers((u.data as AppUser[]) || []);
+    setUsers(semBot(u.data as AppUser[]));
     setTasks((t.data as any as Task[]) || []);
     setHr((h.data as HR[]) || []);
     setLoading(false);

@@ -41,6 +41,7 @@ import {
   type TarefaCatalogo, type Vinculo,
   SELECT_ITEM, TIPOS, diasDaSemana, iso, nomeDaLinha, rotuloDaSemana, segundaDe, tipoPadraoDaLinha, dataDeIso,
 } from '@/lib/cronograma';
+import { semBot } from '@/lib/bot';
 
 /**
  * CRONOGRAMA DA EQUIPE — o que cada pessoa faz em cada dia da semana, no formato da planilha
@@ -720,8 +721,8 @@ function NovaLinhaModal({ linhas, onClose, onAdicionar }: {
   const [salvando, setSalvando] = useState(false);
 
   useEffect(() => {
-    supabase.from('app_users').select('id, full_name, job_title').eq('status', 'ativo').neq('role', 'freela').eq('hidden', false).order('full_name')
-      .then(({ data }) => setPessoas((data as any[]) || []));
+    supabase.from('app_users').select('id, full_name, job_title, role').eq('status', 'ativo').neq('role', 'freela').eq('hidden', false).order('full_name')
+      .then(({ data }) => setPessoas(semBot<any>(data)));
   }, []);
 
   const jaTem = new Set(linhas.filter(l => l.user_id).map(l => l.user_id));

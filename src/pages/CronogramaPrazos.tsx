@@ -22,6 +22,7 @@ import {
   DndContext, DragOverlay, useSensor, useSensors, PointerSensor,
   DragEndEvent, DragStartEvent, useDraggable, useDroppable,
 } from '@dnd-kit/core';
+import { semBot } from '@/lib/bot';
 
 // Tags que fazem uma tarefa entrar no cronograma de edição.
 const TRIGGER_TAGS = ['entregas', 'edição'];
@@ -158,7 +159,7 @@ export default function CronogramaPrazos() {
         supabase.from('app_users').select('id, full_name, avatar_url, role, status').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
         supabase.from('projects').select('id, name, code').order('created_at', { ascending: false }),
       ]);
-      setUsers((usersData as AppUser[]) || []);
+      setUsers(semBot(usersData as AppUser[]));
       setProjects((projData as any) || []);
     } catch (err: any) {
       toast.error('Não foi possível carregar o cronograma.');

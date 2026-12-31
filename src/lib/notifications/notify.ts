@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { NOTIFICATION_EVENTS, NotificationEventDef } from './events';
+import { semBot } from '@/lib/bot';
 
 // Resolve o app_user do usuário logado (o "ator" da ação), pra mostrar o avatar
 // de quem disparou a notificação. Best-effort: se não achar, fica sem ator.
@@ -76,14 +77,14 @@ export async function getAdminUserIds(): Promise<string[]> {
 export async function getAllActiveUserIds(): Promise<string[]> {
   const { data, error } = await supabase
     .from('app_users')
-    .select('id')
+    .select('id, role')
     .neq('role', 'freela')
     .eq('status', 'ativo');
   if (error) {
     console.error('Error fetching active user ids:', error);
     return [];
   }
-  return (data ?? []).map(u => u.id);
+  return semBot(data).map(u => u.id);
 }
 
 export async function getUserIdsWithPermission(permission: string): Promise<string[]> {

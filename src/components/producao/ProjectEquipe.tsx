@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
 import Modal from '@/components/common/Modal';
+import { semBot } from '@/lib/bot';
 
 /**
  * Ficha técnica do projeto: gente cadastrada à mão (project_members, do time
@@ -118,11 +119,11 @@ export default function ProjectEquipe({ projectId, canManage }: Props) {
     if (!addAberto) return;
     (async () => {
       const [users, freelas] = await Promise.all([
-        supabase.from('app_users').select('id, full_name, job_title').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
+        supabase.from('app_users').select('id, full_name, job_title, role').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
         supabase.from('fornecedores').select('id, nome').order('nome'),
       ]);
       const lista: Candidato[] = [
-        ...(users.data || []).map(u => ({ id: u.id, nome: u.full_name, cargo: (u as any).job_title || null, freela: false })),
+        ...semBot<any>(users.data).map(u => ({ id: u.id, nome: u.full_name, cargo: (u as any).job_title || null, freela: false })),
         ...(freelas.data || []).map(f => ({ id: f.id, nome: (f as any).nome, cargo: 'Freelancer', freela: true })),
       ];
       setCandidatos(lista);

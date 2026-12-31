@@ -8,6 +8,7 @@ import UserAvatar from '@/components/common/UserAvatar';
 import { Megaphone, Send, Users, Check, Search, Link2 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useConfirm } from '@/components/ui/useConfirm';
+import { semBot } from '@/lib/bot';
 
 type Member = {
   id: string;
@@ -39,7 +40,7 @@ export default function Comunicados() {
         .select('id, full_name, email, avatar_url, role')
         .eq('status', 'ativo').neq('role', 'freela')
         .order('full_name');
-      if (!error) setMembers((data ?? []) as Member[]);
+      if (!error) setMembers(semBot(data as Member[]));
       setLoading(false);
     })();
   }, []);

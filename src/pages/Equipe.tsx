@@ -5,7 +5,7 @@ import { EsqueletoItens } from '@/components/ui/Esqueleto';
 import Modal from '@/components/common/Modal';
 import {
   Users2, UserPlus, Search, Shield, Mail, Phone, MessageSquare, Loader2, Trash2, Camera,
-  Cake, CalendarDays, Briefcase, MapPin, CreditCard, Shirt, Footprints, HeartPulse, IdCard, ShieldAlert,
+  Cake, CalendarDays, Briefcase, MapPin, CreditCard, Shirt, Footprints, HeartPulse, IdCard, ShieldAlert, Bot,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { supabase } from '@/lib/supabase';
@@ -24,6 +24,7 @@ import { MobileCardList, MobileCard } from '@/components/ui/MobileCards';
 import Select from '@/components/ui/Select';
 import { Tabs } from '@/components/ui/Tabs';
 import AbaFreelas from '@/components/freela/AbaFreelas';
+import { ehBot, semBot } from '@/lib/bot';
 
 type UserRole = 'admin' | 'producao' | 'time' | 'atendimento' | 'editor' | 'social_media' | 'basico';
 
@@ -102,6 +103,9 @@ export default function Equipe() {
 
   const [usersRows, setUsersRows] = useState<AppUserProfile[]>([]);
   const [teamRows, setTeamRows] = useState<TeamMember[]>([]);
+  // Cadastro do bot: só o admin recebe essa linha do banco. Fica fora da lista de pessoas.
+  const [bots, setBots] = useState<AppUserProfile[]>([]);
+  const [mudandoBot, setMudandoBot] = useState(false);
   const [loading, setLoading] = useState(true);
   useBarraDeCarregamento(loading);
   const [search, setSearch] = useState('');
@@ -124,7 +128,8 @@ export default function Equipe() {
     const rows = (u.data as AppUserProfile[]) || [];
     setRevisorFixoOk(rows.length > 0 && 'revisor_fixo' in rows[0]);
     setBarraGrandeOk(rows.length > 0 && 'barra_rolagem_grande' in rows[0]);
-    setUsersRows(rows.filter(x => !(x as any).hidden));
+    setUsersRows(semBot(rows).filter(x => !(x as any).hidden));
+    setBots(rows.filter(ehBot)); // mesmo oculto: é por aqui que se desativa
     setTeamRows((t.data as TeamMember[]) || []);
     setLoading(false);
   }, []);
@@ -221,6 +226,19 @@ export default function Equipe() {
       load(true);
     } catch (e: any) { toast.error('Não foi possível salvar os dados.'); }
     finally { setSaving(false); }
+  };
+
+  // O bot só liga e desliga. Sem ficha de pessoa: trocar o cargo dele daria acesso de equipe ao login do bot.
+  const alternarBot = async (bot: AppUserProfile) => {
+    const desativar = bot.status !== 'inativo';
+    if (desativar && !(await confirm({ message: `Desativar ${bot.full_name}? Ele perde o acesso aos vídeos e à fila. Os avisos de vídeo novo continuam sendo enviados.`, confirmLabel: 'Desativar', danger: true }))) return;
+    setMudandoBot(true);
+    const { error } = await supabase.from('app_users').update({ status: desativar ? 'inativo' : 'ativo' }).eq('id', bot.id);
+    setMudandoBot(false);
+    if (error) { toast.error(`Erro: ${error.message}`); return; }
+    logAudit(desativar ? 'user_deactivated' : 'user_activated', `Usuário "${bot.full_name}" ${desativar ? 'desativado' : 'reativado'}`, { user_id: bot.id });
+    toast.success(desativar ? 'Bot desativado.' : 'Bot reativado.');
+    load(true);
   };
 
   const resendTour = async () => {
@@ -419,6 +437,29 @@ export default function Equipe() {
           </MobileCardList>
         </div>
       )}
+
+      {isAdmin && !loading && bots.map(bot => (
+        <div key={bot.id} className="card border border-lumos-border bg-lumos-surface p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="w-10 h-10 rounded-full bg-lumos-yellow/10 text-lumos-yellow flex items-center justify-center flex-shrink-0">
+              <Bot className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="font-bold text-lumos-text-primary truncate">{bot.full_name}</p>
+                <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full border bg-info/10 border-info/30 text-info-fg">Bot</span>
+                <span className={clsx('text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full', bot.status === 'inativo' ? 'bg-danger/10 text-danger-fg' : 'bg-ok/10 text-ok-fg')}>
+                  {bot.status === 'inativo' ? 'Inativo' : 'Ativo'}
+                </span>
+              </div>
+              <p className="text-[11px] text-lumos-text-secondary truncate">{bot.email}</p>
+            </div>
+          </div>
+          <button type="button" disabled={mudandoBot} onClick={() => alternarBot(bot)} className="btn-secondary h-10 px-4 text-sm font-bold">
+            {bot.status === 'inativo' ? 'Reativar' : 'Desativar'}
+          </button>
+        </div>
+      ))}
       </>
       )}
 
