@@ -29,6 +29,8 @@ export const NOTIFICATION_EVENTS = {
   VIDEO_NOVO: { key: 'video_novo', category: 'producao', label: 'Vídeo novo (ou nova versão) entrou na revisão', defaultEnabled: true },
   // Criada pelo servidor (drive-watch, com service role) quando um FREELA envia vídeo pelo portal. Não chamar notify() no cliente.
   VIDEO_FREELA: { key: 'video_freela', category: 'producao', label: 'Freela enviou um vídeo', defaultEnabled: true },
+  // Criada pelo banco (gatilho revisor_fixo_ciclo): o vídeo voltou para ajuste e quem enviou não enxerga a tarefa. Não chamar notify() no cliente.
+  VIDEO_FREELA_SEM_ACESSO: { key: 'video_freela_sem_acesso', category: 'producao', label: 'Vídeo voltou para ajuste e o freela não tem acesso à tarefa', defaultEnabled: true, priority: 'high' },
   TAREFA_MUDOU_ETAPA: { key: 'tarefa_mudou_etapa', category: 'producao', label: 'Uma tarefa sua mudou de etapa', defaultEnabled: true },
   // Criada pelo banco (gatilho de task_area_entregas). Não chamar notify() no cliente.
   CHECKLIST_SUA_VEZ: { key: 'checklist_sua_vez', category: 'producao', label: 'Chegou a sua vez no checklist de uma tarefa', defaultEnabled: true },

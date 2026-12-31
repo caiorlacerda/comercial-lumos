@@ -105,13 +105,18 @@ export function validarPedidoDoFreela({ modo, nomeArquivo, mime, tamanho }) {
 export const rotuloDoFreela = (nome) => `${String(nome ?? '').trim() || 'Freela'} (freela)`
 
 /** Propriedades gravadas NO ARQUIVO do Drive; o drive-watch lê na hora de registrar o vídeo. */
-export function propriedadesDoArquivo({ taskId, uploader, ehFreela }) {
+export function propriedadesDoArquivo({ taskId, uploader, uploaderId, ehFreela }) {
   return {
     ...(uploader ? { app_uploader: uploader } : {}),
+    // Id do app_users de quem enviou (o texto de app_uploader é só para a tela). Só vai se for um uuid.
+    ...(ehUuid(uploaderId) ? { app_uploader_id: uploaderId } : {}),
     ...(taskId ? { app_task_id: taskId } : {}),
     ...(ehFreela ? { app_freela: '1' } : {}),
   }
 }
+
+/** app_uploader_id lido do arquivo do Drive: só um uuid bem formado, senão null. */
+export const idDoUploader = (properties) => (ehUuid(properties?.app_uploader_id) ? properties.app_uploader_id : null)
 
 /** O que o freela vê quando o scan acha problema: nada de detalhe interno (pasta, id, mensagem do Drive). */
 export const PROBLEMA_GENERICO_PARA_FREELA = 'O vídeo subiu, mas não foi possível registrá-lo agora. Ele deve aparecer em até 3 minutos. Não envie de novo.'

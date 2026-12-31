@@ -8,6 +8,8 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
 import InternalReviewModal from './InternalReviewModal';
+import EscolherTarefaDosVideos from './EscolherTarefaDosVideos';
+import { juntarPerguntas, videosSemTarefaDoEnvio, FOLGA_DO_RELOGIO_MS, type EnvioFeito, type VideoSemTarefa } from '@/lib/tarefaDoUpload';
 import SeloPortfolio from '@/components/portfolio/SeloPortfolio';
 import PromoverPortfolioModal, { type AlvoDoPortfolio } from '@/components/portfolio/PromoverPortfolioModal';
 import IndicadorDeAcessos from '@/components/producao/IndicadorDeAcessos';
@@ -130,6 +132,10 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
   const [fila, setFila] = useState<ItemFila[]>([]);
   const rodandoRef = useRef(false);
   const pendentesRef = useRef<ItemFila[]>([]);
+  // Vídeos deste envio que entraram sem tarefa: a tela pergunta depois do scan.
+  const [semTarefa, setSemTarefa] = useState<VideoSemTarefa[]>([]);
+  const projetoAtualRef = useRef(projectId);
+  projetoAtualRef.current = projectId;
   const [fileDragging, setFileDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Só admin: registros de acesso aos links do cliente, por vídeo (grupo). null = não carregou ou a migration ainda não foi aplicada.
@@ -495,6 +501,21 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
     await put(base, file, { Authorization: `Bearer ${token}`, apikey: anon, 'Content-Type': mime }, 'POST', onPct);
   };
 
+  // O envio pela tela do projeto não manda tarefa. O que o vínculo automático não resolveu, perguntamos agora.
+  // Roda solto: o envio não espera por isto e, se falhar, o vídeo continua registrado (dá pra vincular pelo card).
+  const perguntarTarefa = async (envio: EnvioFeito) => {
+    if (!tasks.length) return;
+    try {
+      const { data } = await supabase.from('video_versions')
+        .select('id, group_id, versao, file_name, task_id, created_at')
+        .eq('project_id', projectId).is('task_id', null)
+        .gte('created_at', new Date(envio.desde - FOLGA_DO_RELOGIO_MS).toISOString());
+      const novos = videosSemTarefaDoEnvio((data || []) as VideoSemTarefa[], envio);
+      // Trocou de projeto enquanto subia: as tarefas na tela já são de outro.
+      if (novos.length && projetoAtualRef.current === projectId) setSemTarefa(abertos => juntarPerguntas(abertos, novos));
+    } catch { /* ver acima */ }
+  };
+
   /**
    * Sobe a fila, 2 por vez: rápido sem virar briga de banda entre eles.
    * A lista de pendentes vive num ref, não no estado, pra quem for solto no
@@ -506,6 +527,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
     setUploading(true);
     let enviados = 0, erros = 0;
     let primeiroErro = '';
+    const envio: EnvioFeito = { nomes: [], idsAntes: new Set(versions.map(v => v.id)), desde: Date.now() };
 
     const trabalhador = async () => {
       for (;;) {
@@ -515,6 +537,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
         try {
           await enviarUm(item);
           enviados++;
+          envio.nomes.push(item.file.name);
           setFila(f => f.map(i => i.id === item.id ? { ...i, status: 'ok', pct: 1 } : i));
         } catch (e: any) {
           erros++;
@@ -534,6 +557,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
       await fetchVersions();
       const problema = (scan as any)?.problemas?.[0]?.mensagem;
       if (problema) toast.error(problema);
+      void perguntarTarefa(envio);
     }
     if (erros) toast.error(`${erros} arquivo(s) falharam${enviados ? ', os outros subiram' : ''}.${primeiroErro ? ` ${primeiroErro}` : ''}`);
     else toast.success(`${enviados} vídeo(s) enviados ✓`);
@@ -579,6 +603,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
 
   useEffect(() => {
     setLoading(true);
+    setSemTarefa([]);
     fetchVersions();
     const channel = supabase
       .channel(`video_versions:${projectId}`)
@@ -1777,6 +1802,14 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
         if (v) setPortfolioPorGrupo(prev => ({ ...prev, [v.group_id || v.id]: row }));
       }} />
     {dialogoPerguntar}
+    {semTarefa.length > 0 && (
+      <EscolherTarefaDosVideos
+        videos={semTarefa}
+        tasks={tasks}
+        onFechar={() => setSemTarefa([])}
+        onSalvo={() => { setSemTarefa([]); void fetchVersions(); }}
+      />
+    )}
     {reviewModal && (
       <InternalReviewModal
         versionId={reviewModal.versionId}

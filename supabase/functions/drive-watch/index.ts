@@ -16,7 +16,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import { ERRO_PASTA_INDETERMINADA, ERRO_PASTA_LIXEIRA, classificarPasta, classificarStatus, motivoDoErro, resolverPastaRevisao } from './pasta.mjs'
 import { ACAO_PASTA_INDETERMINADA, ACAO_PASTA_LIXEIRA, detalheDaPastaIndeterminada, detalheDaPastaNaLixeira, logarUmaVezPorDia } from './avisos.mjs'
 import { emConcorrencia } from './concorrencia.mjs'
-import { escolherDestinatarios, filtroDeTarefaAindaAberta, montarAvisoDoVideoDoFreela } from '../_shared/envioFreela.mjs'
+import { escolherDestinatarios, filtroDeTarefaAindaAberta, idDoUploader, montarAvisoDoVideoDoFreela } from '../_shared/envioFreela.mjs'
 import { apagarCopiasDoStreamAposExclusao, capturarAntesDeExcluir, criarBanco, criarCloudflare } from '../_shared/streamLimpezaIO.mjs'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
@@ -244,6 +244,17 @@ async function avisarVideoDoFreela(a: { versionId: string; projectId: string; ta
   }
 }
 
+// Quem subiu, pelo id gravado no arquivo. Propriedade ausente, mal formada, de um cadastro que não existe ou
+// erro na consulta = null: o registro do vídeo nunca depende disso.
+async function uploaderDoArquivo(properties: unknown): Promise<string | null> {
+  const id = idDoUploader(properties)
+  if (!id) return null
+  try {
+    const { data } = await db.from('app_users').select('id').eq('id', id).maybeSingle()
+    return data?.id ?? null
+  } catch (_) { return null }
+}
+
 // --- Monitor do dropzone --------------------------------------------------
 // Estado da pasta: 'viva' (existe, é pasta, fora da lixeira; trashed também vale para pasta cujo pai está na lixeira),
 // 'morta' (404, trashed:true ou não é pasta) ou 'indeterminada' (403, 429, 5xx, rede: não dá para saber). Só 'morta'
@@ -326,7 +337,7 @@ async function scanDropzones(onlyProjectId?: string): Promise<{ found: number; p
         // Drive só calcula width/height/duração um tempo DEPOIS do upload; então
         // lemos direto do cabeçalho (moov) como fonte imediata. FPS o Drive nunca dá.
         const pm = await probeVideoMeta(file.id).catch(() => null)
-        const { data: criada, error } = await db.from('video_versions').insert([{
+        const linha = {
           project_id: proj.id,
           versao: 1, // grupo próprio → sempre começa em v01 (group_id = DEFAULT)
           file_name: file.name,
@@ -346,7 +357,14 @@ async function scanDropzones(onlyProjectId?: string): Promise<{ found: number; p
           task_id: file.properties?.app_task_id || null,
           uploaded_at: file.createdTime ?? null,
           fps: pm?.fps ?? null,
-        }]).select('id')
+        }
+        const uploaderId = await uploaderDoArquivo(file.properties)
+        let { data: criada, error } = await db.from('video_versions')
+          .insert([uploaderId ? { ...linha, uploaded_by_user_id: uploaderId } : linha]).select('id')
+        // Coluna ainda sem a migration, ou cadastro apagado no meio do caminho: o vídeo entra sem o id.
+        if (error && uploaderId && !String(error.message).includes('duplicate')) {
+          ({ data: criada, error } = await db.from('video_versions').insert([linha]).select('id'))
+        }
         if (!error) {
           found++; knownIds.add(file.id)
           // Veio de uma tarefa: ela entra em revisão interna junto. É o "muda
@@ -435,17 +453,25 @@ async function finalizePending(): Promise<number> {
 // Processa poucos por vez (auto-cura a cada ciclo). Sentinela '' / 0 evita
 // reprocessar arquivos sem info / sem FPS legível para sempre.
 async function backfillMeta(limit = 8): Promise<number> {
-  const { data: rows } = await db
-    .from('video_versions').select('id, drive_file_id, uploaded_by, uploaded_at, fps, width, duration_ms, size_bytes')
+  const COLUNAS = 'id, drive_file_id, uploaded_by, uploaded_at, fps, width, duration_ms, size_bytes'
+  const pendentes = (colunas: string) => db.from('video_versions').select(colunas)
     .or('uploaded_by.is.null,fps.is.null,width.is.null,duration_ms.is.null').limit(limit)
+  let { data: rows, error: erroColunas } = await pendentes(`${COLUNAS}, uploaded_by_user_id`)
+  // Banco sem uploaded_by_user_id (migration pendente): segue como antes.
+  const temUploaderId = !erroColunas
+  if (erroColunas) ({ data: rows } = await pendentes(COLUNAS))
   let done = 0
-  for (const r of rows || []) {
+  for (const r of (rows || []) as any[]) {
     try {
       const patch: Record<string, unknown> = {}
       const meta = await driveFetch(`files/${r.drive_file_id}?fields=createdTime,size,owners(displayName),lastModifyingUser(displayName),properties,videoMediaMetadata`)
       const vmm = meta.videoMediaMetadata || {}
       if (!r.uploaded_by) patch.uploaded_by = meta.properties?.app_uploader ?? meta.lastModifyingUser?.displayName ?? meta.owners?.[0]?.displayName ?? ''
       if (!r.uploaded_at) patch.uploaded_at = meta.createdTime ?? null
+      if (temUploaderId && !r.uploaded_by_user_id) {
+        const uploaderId = await uploaderDoArquivo(meta.properties)
+        if (uploaderId) patch.uploaded_by_user_id = uploaderId
+      }
       if (r.size_bytes == null && meta.size) patch.size_bytes = Number(meta.size)
       const needProbe = r.fps == null || (r.width == null && !vmm.width) || (r.duration_ms == null && !vmm.durationMillis)
       const pm = needProbe ? await probeVideoMeta(r.drive_file_id).catch(() => null) : null

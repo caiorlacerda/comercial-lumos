@@ -237,7 +237,7 @@ test('drive-upload: usa a porta do envio com task_id e project_id da URL; freela
   // Sem tarefa, taskId fica vazio e propriedadesDoArquivo omite app_task_id.
   assert.match(src, /taskId = quem\.tarefa \? quem\.tarefa\.id : ''/);
   assert.doesNotMatch(src, /\(quem\.tarefa as \{ id: string \}\)/);
-  assert.match(src, /propriedadesDoArquivo\(\{ taskId, uploader: uploaderName, ehFreela: quem\.ehFreela \}\)/);
+  assert.match(src, /propriedadesDoArquivo\(\{ taskId, uploader: uploaderName, uploaderId, ehFreela: quem\.ehFreela \}\)/);
   // O pedido do freela continua só init/probe, validado antes de tudo.
   assert.match(src, /validarPedidoDoFreela\(/);
 });
