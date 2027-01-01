@@ -1,8 +1,8 @@
-// fluxo-api: o único caminho dos bots Vitru, Shopee, Criação, Pós-produção e Produção até os dados do app.
+// fluxo-api: o único caminho dos bots do fluxo (BOTS em _shared/fluxoApi.mjs) até os dados do app.
 //
 // Deploy COM verificação de JWT (o padrão): supabase functions deploy fluxo-api --project-ref byntpekyfhzwfihjhzuo
 // Além disso, a função confere o login aqui: só passa usuário ativo de papel 'revisor' vinculado em bot_contas a um
-// dos cinco bots. Qualquer outro login, inclusive admin e o do Revisor, recebe 403, e a service_role nunca vale como
+// desses bots. Qualquer outro login, inclusive admin e o do Revisor, recebe 403, e a service_role nunca vale como
 // credencial de quem chama.
 //
 // Entrada: POST com JSON { "acao": "...", ... }. Ações e campos em _shared/fluxoApi.mjs e docs/fluxo-api.md.

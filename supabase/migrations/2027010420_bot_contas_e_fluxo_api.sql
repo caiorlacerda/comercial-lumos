@@ -1,16 +1,16 @@
--- Acesso próprio dos bots do fluxo (Vitru, Shopee, Criação, Pós-produção e Produção).
+-- Acesso próprio dos bots do fluxo (Vitru, Shopee, Criação, Pós-produção, Produção, Gabriella e Financeiro).
 --
 -- Todo login de bot usa o papel 'revisor' (2027010412), que já fica FORA da equipe interna: não lê nem grava nada
 -- direto no banco. O que cada login pode fazer depende do vínculo em bot_contas, conferido pelas Edge Functions:
 --   revisor-api  só atende o login vinculado a 'revisor';
---   fluxo-api    só atende os cinco do fluxo.
+--   fluxo-api    só atende os bots do fluxo, cada um com as ações dele.
 -- Login de bot sem vínculo não faz nada em lugar nenhum.
 --
 -- Esta migration NÃO cria usuários e não altera tabela nem função existente.
 
 CREATE TABLE IF NOT EXISTS public.bot_contas (
   app_user_id uuid PRIMARY KEY REFERENCES public.app_users(id) ON DELETE CASCADE,
-  bot         text NOT NULL UNIQUE CHECK (bot IN ('revisor', 'vitru', 'shopee', 'criacao', 'pos', 'producao')),
+  bot         text NOT NULL UNIQUE CHECK (bot IN ('revisor', 'vitru', 'shopee', 'criacao', 'pos', 'producao', 'gabriella', 'comercial', 'financeiro')),
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 COMMENT ON TABLE public.bot_contas IS
@@ -22,11 +22,14 @@ CREATE TABLE IF NOT EXISTS public.bot_acoes (
   bot        text NOT NULL,
   acao       text NOT NULL,
   alvo       uuid NULL,
+  motivo     text NULL,
+  antes      jsonb NULL,
   resultado  text NOT NULL DEFAULT 'iniciada',
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS bot_acoes_bot_created_idx ON public.bot_acoes (bot, created_at DESC);
-COMMENT ON TABLE public.bot_acoes IS 'Histórico das gravações dos bots do fluxo. Não guarda o conteúdo, só a ação e o alvo.';
+COMMENT ON TABLE public.bot_acoes IS
+  'Histórico das gravações dos bots. motivo = o que foi combinado e com quem; antes = valores anteriores, para desfazer.';
 
 -- Só admin lê pela API REST; ninguém grava por ela (as Edge Functions usam a service_role).
 ALTER TABLE public.bot_contas ENABLE ROW LEVEL SECURITY;

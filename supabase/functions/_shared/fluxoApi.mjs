@@ -1,11 +1,20 @@
-// Regras e ações da Edge Function fluxo-api (bots Vitru, Shopee, Criação, Pós-produção e Produção).
+// Regras e ações da Edge Function fluxo-api: o acesso dos bots do fluxo à Lulu.
 //
-// Módulo sem dependências, com o cliente do banco vindo de fora: dá para testar com `node --test`.
-// O `db` usa service_role, então TODA restrição dos bots está aqui e na checagem de login da função.
+// Módulo com o cliente do banco vindo de fora: dá para testar com `node --test`.
+// O `db` usa service_role, então TODA restrição dos bots está aqui, em fluxoFinanceiro.mjs e na checagem de login da função.
 //
-// O que não existe de propósito: apagar, orçamento, custo, contrato, financeiro, prazo do cliente, concluir tarefa,
-// mandar para o cliente, mudar a data de diária e escalar freela (entrar na escala gera cobrança no banco).
-// O que uma pessoa escreveu não é substituído: o bot só preenche o que está vazio ou acrescenta.
+// Os bots têm autonomia para fazer o que foi combinado com o cliente e com o time (decisão do Caio, 01/01/2027). Em troca:
+//   - o que mexe com o cliente, com data, com contratação ou com dinheiro exige `motivo` (o que foi combinado, com quem);
+//   - toda edição guarda o valor anterior em bot_acoes, para desfazer;
+//   - financeiro é só do bot Financeiro; diária, escala e ordem do dia são só da Produção;
+//   - vídeo que ainda não passou na revisão interna não vai para o cliente nem é concluído por aqui;
+//   - não existe ação de apagar.
+import {
+  ate, conferido, data, erro, ErroDoBanco, exigirMotivo, hora, lista, motivo as lerMotivo, opcionais, r, Recusa, soConhece, texto, umDe, uuid, invalido,
+} from './fluxoBase.mjs'
+import { ESCRITAS_DO_FINANCEIRO, EXECUTORES_DO_FINANCEIRO, LEITURAS_DO_FINANCEIRO, VALIDADORES_DO_FINANCEIRO } from './fluxoFinanceiro.mjs'
+
+export { ErroDoBanco, ESCRITAS_DO_FINANCEIRO, LEITURAS_DO_FINANCEIRO }
 
 export const BOTS = {
   vitru: 'Vitru • Conta',
@@ -13,30 +22,34 @@ export const BOTS = {
   criacao: 'Criação • Roteiro',
   pos: 'Pós-produção',
   producao: 'Produção',
+  gabriella: 'Gabriella Miranda',
+  financeiro: 'Rubinho • Financeiro',
 }
+/** Chave do bot no vigia (fluxo_bots), quando é diferente. */
+const CHAVE_NO_VIGIA = { financeiro: 'rubinho' }
 /** Estes só enxergam os projetos dos clientes ligados a eles em fluxo_contas. */
 export const BOTS_DE_CONTA = ['vitru', 'shopee']
 
 export const LEITURAS = [
-  'minhas_pendencias', 'listar_projetos', 'ler_projeto', 'listar_tarefas', 'ler_tarefa', 'listar_pessoas',
+  'minhas_pendencias', 'listar_projetos', 'ler_projeto', 'listar_tarefas', 'ler_tarefa', 'listar_pessoas', 'listar_freelas',
   'listar_roteiros', 'listar_diarias', 'ler_ordem_do_dia',
 ]
 export const ESCRITAS = ['criar_tarefa', 'editar_tarefa', 'mover_tarefa', 'comentar_tarefa']
 export const ESCRITAS_DA_PRODUCAO = ['editar_diaria', 'escalar_pessoa', 'criar_ordem_do_dia', 'editar_ordem_do_dia']
 
-/** Etapas para onde o bot move. 'revisao_cliente' e 'concluido' são decisão de gente. */
-export const ETAPAS_DO_BOT = ['na_fila', 'roteiro', 'captacao', 'em_progresso', 'revisao_interna', 'alteracoes', 'pausado']
+export const ETAPAS = ['na_fila', 'roteiro', 'captacao', 'em_progresso', 'revisao_interna', 'alteracoes', 'pausado', 'revisao_cliente', 'concluido']
+/** Entrar ou sair destas etapas pede motivo. */
+export const ETAPAS_COM_MOTIVO = ['revisao_cliente', 'concluido']
 export const LIMITE_DE_GRAVACOES_POR_HORA = 60
 
 const PRIORIDADES = ['baixa', 'media', 'alta']
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const HORA = /^([01]\d|2[0-3]):[0-5]\d$/
 
 export const acaoPermitida = (bot, acao) =>
   Object.hasOwn(BOTS, bot) &&
-  (LEITURAS.includes(acao) || ESCRITAS.includes(acao) || (bot === 'producao' && ESCRITAS_DA_PRODUCAO.includes(acao)))
+  (LEITURAS.includes(acao) || ESCRITAS.includes(acao) || (bot === 'producao' && ESCRITAS_DA_PRODUCAO.includes(acao)) ||
+    (bot === 'financeiro' && Object.hasOwn(VALIDADORES_DO_FINANCEIRO, acao)))
 
-export const ehEscrita = (acao) => ESCRITAS.includes(acao) || ESCRITAS_DA_PRODUCAO.includes(acao)
+export const ehEscrita = (acao) => ESCRITAS.includes(acao) || ESCRITAS_DA_PRODUCAO.includes(acao) || ESCRITAS_DO_FINANCEIRO.includes(acao)
 
 /** Login ativo, de papel de bot, e vinculado ao bot esperado. Sem vínculo, não entra. */
 export const loginDeBot = (perfil, vinculo, aceitos) =>
@@ -44,51 +57,11 @@ export const loginDeBot = (perfil, vinculo, aceitos) =>
 
 // ── Validação ─────────────────────────────────────────────────────────────────
 
-class Recusa extends Error {
-  constructor(erro, campo) { super(erro); this.erro = erro; this.campo = campo }
-}
-const invalido = (campo) => { throw new Recusa('campo_invalido', campo) }
-
-const uuid = (c, campo) => (typeof c[campo] === 'string' && UUID.test(c[campo]) ? c[campo] : invalido(campo))
-const texto = (c, campo, max) => {
-  const v = c[campo]
-  return typeof v === 'string' && v.trim() && v.trim().length <= max ? v.trim() : invalido(campo)
-}
-const data = (c, campo) => {
-  const v = c[campo]
-  if (typeof v !== 'string' || !/^20\d\d-\d\d-\d\d$/.test(v)) return invalido(campo)
-  const d = new Date(`${v}T00:00:00Z`)
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : invalido(campo)
-}
-const hora = (c, campo) => (typeof c[campo] === 'string' && HORA.test(c[campo]) ? c[campo] : invalido(campo))
-const umDe = (lista) => (c, campo) => (lista.includes(c[campo]) ? c[campo] : invalido(campo))
-const ate = (max) => (c, campo) => texto(c, campo, max)
-
-/** Lê só os campos que vieram. Campo desconhecido é erro: o bot precisa saber que ele não teve efeito. */
-function opcionais(corpo, leitores) {
-  const saida = {}
-  for (const [campo, ler] of Object.entries(leitores)) if (corpo[campo] !== undefined) saida[campo] = ler(corpo, campo)
-  return saida
-}
-function soConhece(corpo, campos) {
-  for (const k of Object.keys(corpo)) if (k !== 'acao' && !campos.includes(k)) throw new Recusa('campo_desconhecido', k)
-}
-function lista(corpo, campo, leitores, obrigatorio) {
-  const v = corpo[campo]
-  if (!Array.isArray(v) || !v.length || v.length > 40) return invalido(campo)
-  return v.map((item) => {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) return invalido(campo)
-    for (const k of Object.keys(item)) if (!leitores[k]) throw new Recusa('campo_desconhecido', `${campo}.${k}`)
-    const lido = opcionais(item, leitores)
-    if (!lido[obrigatorio]) return invalido(`${campo}.${obrigatorio}`)
-    return lido
-  })
-}
-
 const CAMPOS_DA_TAREFA = {
   titulo: ate(200), descricao: ate(8000), prioridade: umDe(PRIORIDADES), data_inicio: data, data_fim: data, responsavel_id: uuid,
+  data_entrega_cliente: data,
 }
-const CAMPOS_DA_DIARIA = { hora_inicio: hora, hora_fim: hora, local: ate(300), descricao: ate(4000) }
+const CAMPOS_DA_DIARIA = { nome: ate(200), data, hora_inicio: hora, hora_fim: hora, local: ate(300), descricao: ate(4000) }
 const MOMENTO = { inicio: hora, fim: hora, descricao: ate(500), responsavel: ate(120), locacao: ate(200) }
 const PESSOA_DA_ORDEM = { nome: ate(120), funcao: ate(120) }
 
@@ -96,6 +69,7 @@ const VALIDADORES = {
   minhas_pendencias: (c) => { soConhece(c, []); return {} },
   listar_projetos: (c) => { soConhece(c, []); return {} },
   listar_pessoas: (c) => { soConhece(c, []); return {} },
+  listar_freelas: (c) => { soConhece(c, []); return {} },
   ler_projeto: (c) => { soConhece(c, ['project_id']); return { project_id: uuid(c, 'project_id') } },
   listar_tarefas: (c) => {
     soConhece(c, ['project_id', 'incluir_concluidas'])
@@ -120,7 +94,7 @@ const VALIDADORES = {
   },
   mover_tarefa: (c) => {
     soConhece(c, ['task_id', 'status'])
-    if (!ETAPAS_DO_BOT.includes(c.status)) throw new Recusa('etapa_nao_permitida')
+    if (!ETAPAS.includes(c.status)) throw new Recusa('etapa_desconhecida')
     return { task_id: uuid(c, 'task_id'), status: c.status }
   },
   comentar_tarefa: (c) => { soConhece(c, ['task_id', 'texto']); return { task_id: uuid(c, 'task_id'), texto: texto(c, 'texto', 5000) } },
@@ -131,8 +105,9 @@ const VALIDADORES = {
     return { diaria_id: uuid(c, 'diaria_id'), mudancas }
   },
   escalar_pessoa: (c) => {
-    soConhece(c, ['diaria_id', 'user_id', 'funcao'])
-    return { diaria_id: uuid(c, 'diaria_id'), user_id: uuid(c, 'user_id'), ...opcionais(c, { funcao: ate(120) }) }
+    soConhece(c, ['diaria_id', 'user_id', 'freela_id', 'funcao'])
+    if ((c.user_id === undefined) === (c.freela_id === undefined)) return invalido('user_id')
+    return { diaria_id: uuid(c, 'diaria_id'), ...opcionais(c, { user_id: uuid, freela_id: uuid, funcao: ate(120) }) }
   },
   criar_ordem_do_dia: (c) => { soConhece(c, ['diaria_id']); return { diaria_id: uuid(c, 'diaria_id') } },
   editar_ordem_do_dia: (c) => {
@@ -143,7 +118,14 @@ const VALIDADORES = {
     if (!Object.keys(d.mudancas).length && !d.plano && !d.equipe) throw new Recusa('nada_para_atualizar')
     return d
   },
+  ...VALIDADORES_DO_FINANCEIRO,
 }
+
+/** Só pelo pedido já dá para saber que precisa de motivo. Sair de etapa com motivo é conferido na execução. */
+const pedeMotivo = (acao, d) => ESCRITAS_DO_FINANCEIRO.includes(acao) ||
+  (acao === 'mover_tarefa' && ETAPAS_COM_MOTIVO.includes(d.status)) ||
+  (acao === 'escalar_pessoa' && !!d.freela_id) || (acao === 'editar_diaria' && !!d.mudancas.data) ||
+  !!(d.data_entrega_cliente || d.mudancas?.data_entrega_cliente)
 
 /** Confere o pedido para aquele bot e devolve só os campos que a ação usa. */
 export function validarPedido(bot, corpo) {
@@ -152,7 +134,12 @@ export function validarPedido(bot, corpo) {
   if (typeof acao !== 'string' || !Object.hasOwn(VALIDADORES, acao)) return { ok: false, erro: 'acao_desconhecida' }
   if (!acaoPermitida(bot, acao)) return { ok: false, erro: 'acao_nao_permitida' }
   try {
-    return { ok: true, acao, dados: VALIDADORES[acao](corpo) }
+    const { motivo: bruto, ...resto } = corpo
+    if (bruto !== undefined && !ehEscrita(acao)) throw new Recusa('campo_desconhecido', 'motivo')
+    const dados = VALIDADORES[acao](resto)
+    const motivo = bruto === undefined ? null : lerMotivo(corpo, 'motivo')
+    if (pedeMotivo(acao, dados)) exigirMotivo({ motivo })
+    return { ok: true, acao, dados, ...(motivo ? { motivo } : {}) }
   } catch (e) {
     if (e instanceof Recusa) return { ok: false, erro: e.erro, ...(e.campo ? { campo: e.campo } : {}) }
     throw e
@@ -160,16 +147,6 @@ export function validarPedido(bot, corpo) {
 }
 
 // ── Banco ─────────────────────────────────────────────────────────────────────
-
-export class ErroDoBanco extends Error {
-  constructor(onde, causa) { super(`fluxo-api: erro no banco (${onde})`); this.onde = onde; this.codigo = causa?.code ?? '' }
-}
-function conferido({ data: d, error }, onde) {
-  if (error) throw new ErroDoBanco(onde, error)
-  return d
-}
-const r = (status, corpo) => ({ status, corpo })
-const erro = (status, codigo, extra = {}) => r(status, { error: codigo, ...extra })
 
 const COLUNAS_PROJETO = 'id, name, code, status, client_id, data_inicio, data_fim, descricao, cliente:clients(id, name)'
 const COLUNAS_TAREFA = 'id, project_id, titulo, descricao, status, prioridade, data_inicio, data_fim, data_entrega_cliente, ' +
@@ -225,7 +202,7 @@ const pessoaDaEquipe = async (db, id) => {
 async function minhasPendencias(db, _d, { bot }) {
   return r(200, { pendencias: conferido(await db.from('fluxo_eventos')
     .select('id, classe, tipo, prioridade, project_id, titulo, detalhe, link, criado_em')
-    .eq('bot', bot).is('resolvido_em', null).order('prioridade').order('criado_em').limit(100), 'pendencias') })
+    .eq('bot', CHAVE_NO_VIGIA[bot] ?? bot).is('resolvido_em', null).order('prioridade').order('criado_em').limit(100), 'pendencias') })
 }
 async function listarProjetos(db, _d, { bot }) {
   const clientes = await clientesDoBot(db, bot)
@@ -260,6 +237,9 @@ async function listarPessoas(db) {
   const pessoas = conferido(await db.from('app_users').select('id, full_name, role, hidden').eq('status', 'ativo').order('full_name'), 'pessoas')
   return r(200, { pessoas: pessoas.filter((p) => !p.hidden && !['freela', 'revisor'].includes(String(p.role)))
     .map(({ id, full_name, role }) => ({ id, full_name, role })) })
+}
+async function listarFreelas(db) {
+  return r(200, { freelas: conferido(await db.from('fornecedores').select('id, nome, tipo, cidade').eq('status_cadastro', 'aprovado').order('nome').limit(1000), 'freelas') })
 }
 async function listarRoteiros(db, { project_id }, { bot }) {
   if (!await projetoDoBot(db, bot, project_id)) return erro(404, 'projeto_nao_encontrado')
@@ -309,34 +289,55 @@ async function criarTarefa(db, { project_id, ...campos }, ctx) {
   return r(200, { ok: true, task_id: nova.id, avisos: await assinarHistorico(db, nova.id, ctx) })
 }
 
+/** Só os campos que vão mudar, como estavam. */
+const comoEstava = (linha, patch) => Object.fromEntries(Object.keys(patch).filter((k) => k in linha).map((k) => [k, linha[k] ?? null]))
+
 async function editarTarefa(db, { task_id, mudancas }, ctx) {
   const t = await tarefaDoBot(db, ctx.bot, task_id)
   if (!t) return erro(404, 'tarefa_nao_encontrada')
-  if (t.status === 'concluido') return erro(409, 'tarefa_concluida')
-  if (mudancas.descricao && (t.descricao ?? '').trim()) return erro(409, 'descricao_ja_preenchida')
+  const patch = { ...mudancas }
   if (mudancas.responsavel_id) {
-    if (t.responsavel_freela_id) return erro(409, 'tarefa_e_de_freela')
     if (!await pessoaDaEquipe(db, mudancas.responsavel_id)) return erro(400, 'responsavel_invalido')
+    if (t.responsavel_freela_id) patch.responsavel_freela_id = null
   }
   const ini = mudancas.data_inicio ?? t.data_inicio, fim = mudancas.data_fim ?? t.data_fim
   if (ini && fim && fim < ini) return erro(400, 'prazo_antes_do_inicio')
 
+  await ctx.guardarAntes(comoEstava(t, patch))
   // Só grava se ninguém mexeu desde a leitura.
-  const mudou = conferido(await db.from('project_tasks').update(mudancas)
+  const mudou = conferido(await db.from('project_tasks').update(patch)
     .eq('id', task_id).eq('updated_at', t.updated_at).is('deleted_at', null).select('id'), 'editar_tarefa')
   if (!mudou.length) return erro(409, 'tarefa_mudou_no_meio')
   return r(200, { ok: true, avisos: await assinarHistorico(db, task_id, ctx) })
+}
+
+/**
+ * A etapa da tarefa puxa a do vídeo (sync_task_status_to_video). Dois casos estragariam a revisão:
+ * mandar ao cliente ou concluir o que ainda não passou na revisão interna, e tirar de ajuste sem versão nova
+ * (o banco devolveria o vídeo recusado para "em revisão").
+ */
+export function videoImpede(videos, destino) {
+  const atuais = new Map()
+  for (const v of videos) {
+    const g = v.group_id ?? v.id
+    if (!atuais.has(g) || atuais.get(g).versao < v.versao) atuais.set(g, v)
+  }
+  const etapas = [...atuais.values()].map((v) => v.status)
+  if (ETAPAS_COM_MOTIVO.includes(destino) && etapas.some((e) => ['EM_REVISAO_INTERNA', 'ALTERACOES_INTERNAS'].includes(e))) return 'video_ainda_na_revisao'
+  if (etapas.includes('ALTERACOES_INTERNAS') && destino !== 'alteracoes') return 'video_em_ajuste'
+  return null
 }
 
 async function moverTarefa(db, { task_id, status }, ctx) {
   const t = await tarefaDoBot(db, ctx.bot, task_id)
   if (!t) return erro(404, 'tarefa_nao_encontrada')
   if (t.status === status) return r(200, { ok: true, resultado: 'ja_estava', avisos: [] })
-  if (!ETAPAS_DO_BOT.includes(t.status)) return erro(409, 'etapa_atual_e_de_gente', { status_atual: t.status })
-  // Com vídeo, a etapa da tarefa puxa a do vídeo (sync_task_status_to_video). Ali quem manda é a revisão.
-  const videos = conferido(await db.from('video_versions').select('id').eq('task_id', task_id).limit(1), 'videos_da_tarefa')
-  if (videos.length) return erro(409, 'tarefa_tem_video')
+  if (ETAPAS_COM_MOTIVO.includes(t.status) && !ctx.motivo) return erro(400, 'falta_motivo', { campo: 'motivo', status_atual: t.status })
+  const videos = conferido(await db.from('video_versions').select('id, group_id, versao, status').eq('task_id', task_id), 'videos_da_tarefa')
+  const impede = videoImpede(videos, status)
+  if (impede) return erro(409, impede)
 
+  await ctx.guardarAntes({ status: t.status })
   const mudou = conferido(await db.from('project_tasks').update({ status })
     .eq('id', task_id).eq('status', t.status).is('deleted_at', null).select('id'), 'mover_tarefa')
   if (!mudou.length) return erro(409, 'tarefa_mudou_no_meio')
@@ -365,30 +366,36 @@ async function diariaEditavel(db, id, ctx) {
 async function editarDiaria(db, { diaria_id, mudancas }, ctx) {
   const { d, falha } = await diariaEditavel(db, diaria_id, ctx)
   if (falha) return falha
-  if (mudancas.descricao && (d.descricao ?? '').trim()) return erro(409, 'descricao_ja_preenchida')
+  if (mudancas.data && mudancas.data < hojeEmSaoPaulo(ctx.agora)) return erro(400, 'data_ja_passou')
   const ini = mudancas.hora_inicio ?? d.hora_inicio?.slice(0, 5), fim = mudancas.hora_fim ?? d.hora_fim?.slice(0, 5)
   if (ini && fim && ini === fim) return erro(400, 'horario_invalido')
   const duracao = mudancas.hora_inicio || mudancas.hora_fim ? duracaoDaDiaria(ini, fim) : null
+  await ctx.guardarAntes(comoEstava(d, mudancas))
   conferido(await db.from('project_diarias').update({ ...mudancas, ...(duracao ? { duracao_horas: duracao } : {}) })
     .eq('id', diaria_id).select('id').single(), 'editar_diaria')
   return r(200, { ok: true, avisos: d.google_event_id ? ['agenda_google_nao_atualizada'] : [] })
 }
 
-async function escalarPessoa(db, { diaria_id, user_id, funcao }, ctx) {
+async function escalarPessoa(db, { diaria_id, user_id, freela_id, funcao }, ctx) {
   const { d, falha } = await diariaEditavel(db, diaria_id, ctx)
   if (falha) return falha
-  if (!await pessoaDaEquipe(db, user_id)) return erro(400, 'pessoa_invalida')
-  const ja = conferido(await db.from('diaria_members').select('id').eq('diaria_id', diaria_id).eq('user_id', user_id).limit(1), 'ja_escalado')
+  const [coluna, id] = user_id ? ['user_id', user_id] : ['freela_id', freela_id]
+  if (user_id ? !await pessoaDaEquipe(db, user_id)
+    : !conferido(await db.from('fornecedores').select('id').eq('id', freela_id).eq('status_cadastro', 'aprovado').maybeSingle(), 'freela')) {
+    return erro(400, 'pessoa_invalida')
+  }
+  const ja = conferido(await db.from('diaria_members').select('id').eq('diaria_id', diaria_id).eq(coluna, id).limit(1), 'ja_escalado')
   if (ja.length) return r(200, { ok: true, resultado: 'ja_escalado' })
   if (d.data) {
     const mesmoDia = conferido(await db.from('diaria_members')
       .select('id, diaria:project_diarias!inner(id, nome, data, hora_inicio, hora_fim)')
-      .eq('user_id', user_id).eq('diaria.data', d.data).limit(5), 'conflito')
+      .eq(coluna, id).eq('diaria.data', d.data).limit(5), 'conflito')
     if (mesmoDia.length) return erro(409, 'pessoa_ja_escalada_no_dia', { diarias: mesmoDia.map((m) => m.diaria) })
   }
   conferido(await db.from('diaria_members')
-    .insert({ diaria_id, user_id, funcao: funcao ?? null, added_by: ctx.perfil.id }).select('id').single(), 'escalar')
-  return r(200, { ok: true })
+    .insert({ diaria_id, [coluna]: id, funcao: funcao ?? null, added_by: ctx.perfil.id }).select('id').single(), 'escalar')
+  // O banco agenda sozinho a cobrança da nota do freela.
+  return r(200, { ok: true, avisos: freela_id ? ['cobranca_de_nota_agendada'] : [] })
 }
 
 /** Mesmo começo da tela (ProjectOrdens): herda data, hora, local e escala da diária. Nasce como rascunho. */
@@ -437,6 +444,7 @@ async function editarOrdem(db, { diaria_id, mudancas, plano, equipe }, ctx) {
   }
   if (!Object.keys(patch).length) return r(200, { ok: true, resultado: 'ja_estava' })
 
+  await ctx.guardarAntes(comoEstava(o, patch))
   const mudou = conferido(await db.from('ordens_do_dia').update(patch)
     .eq('id', o.id).eq('versao', o.versao).eq('aprovacao', 'rascunho').select('id'), 'editar_ordem')
   return mudou.length ? r(200, { ok: true, ordem_id: o.id }) : erro(409, 'ordem_mudou_no_meio')
@@ -444,15 +452,15 @@ async function editarOrdem(db, { diaria_id, mudancas, plano, equipe }, ctx) {
 
 const EXECUTORES = {
   minhas_pendencias: minhasPendencias, listar_projetos: listarProjetos, ler_projeto: lerProjeto, listar_tarefas: listarTarefas,
-  ler_tarefa: lerTarefa, listar_pessoas: listarPessoas, listar_roteiros: listarRoteiros, listar_diarias: listarDiarias,
+  ler_tarefa: lerTarefa, listar_pessoas: listarPessoas, listar_freelas: listarFreelas, listar_roteiros: listarRoteiros, listar_diarias: listarDiarias,
   ler_ordem_do_dia: lerOrdem, criar_tarefa: criarTarefa, editar_tarefa: editarTarefa, mover_tarefa: moverTarefa,
   comentar_tarefa: comentarTarefa, editar_diaria: editarDiaria, escalar_pessoa: escalarPessoa,
-  criar_ordem_do_dia: criarOrdem, editar_ordem_do_dia: editarOrdem,
+  criar_ordem_do_dia: criarOrdem, editar_ordem_do_dia: editarOrdem, ...EXECUTORES_DO_FINANCEIRO,
 }
 
 /** Executa um pedido já validado. Gravação passa pelo freio e fica registrada em bot_acoes. */
-export async function executarAcao(db, { acao, dados }, { bot, perfil, agora = new Date() }) {
-  const ctx = { bot, perfil, agora }
+export async function executarAcao(db, { acao, dados, motivo = null }, { bot, perfil, agora = new Date() }) {
+  const ctx = { bot, perfil, agora, motivo }
   if (!ehEscrita(acao)) return EXECUTORES[acao](db, dados, ctx)
 
   const { count, error } = await db.from('bot_acoes').select('id', { count: 'exact', head: true })
@@ -460,8 +468,11 @@ export async function executarAcao(db, { acao, dados }, { bot, perfil, agora = n
   if (error) throw new ErroDoBanco('freio', error)
   if ((count ?? 0) >= LIMITE_DE_GRAVACOES_POR_HORA) return erro(429, 'limite_por_hora')
 
-  const alvo = dados.task_id ?? dados.diaria_id ?? dados.project_id ?? null
-  const registro = conferido(await db.from('bot_acoes').insert({ bot, acao, alvo }).select('id').single(), 'registro')
+  const alvo = dados.task_id ?? dados.diaria_id ?? dados.payable_id ?? dados.cost_id ?? dados.receivable_id ?? dados.reimbursement_id ??
+    dados.nota_id ?? dados.movimentacao_id ?? dados.project_id ?? null
+  const registro = conferido(await db.from('bot_acoes').insert({ bot, acao, alvo, motivo }).select('id').single(), 'registro')
+  // Sem o anterior guardado não se grava: é o que permite desfazer.
+  ctx.guardarAntes = async (antes) => { conferido(await db.from('bot_acoes').update({ antes }).eq('id', registro.id), 'antes') }
   const fechar = (resultado) => db.from('bot_acoes').update({ resultado }).eq('id', registro.id)
   try {
     const resposta = await EXECUTORES[acao](db, dados, ctx)
