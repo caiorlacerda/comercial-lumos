@@ -173,7 +173,7 @@ serve(async (req) => {
       body: JSON.stringify({
         name: plano.file_name_final,
         parents: [pasta.folderId],
-        properties: propriedadesDoArquivo({ taskId: versao.task_id ?? '', uploader, ehFreela }),
+        properties: propriedadesDoArquivo({ taskId: versao.task_id ?? '', uploader, uploaderId: quem.appUserId, ehFreela }),
       }),
     })
     const sessaoDoGoogle = initRes.headers.get('location')

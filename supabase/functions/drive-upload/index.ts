@@ -146,17 +146,21 @@ serve(async (req) => {
     // Identifica o usuário do app (pelo JWT do login) p/ atribuir o upload —
     // senão o "enviado por" ficaria a conta de serviço que sobe o arquivo.
     let uploaderName: string | null = null
+    let uploaderId: string | null = null
     // Freela: "<Nome> (freela)". Não pode ser o nome puro: o revisor_fixo_ciclo transforma em responsável da tarefa
     // quem tiver o mesmo nome que o app_users, e a tarefa deixaria de ser do freela.
-    if (quem.ehFreela) uploaderName = rotuloDoFreela(quem.perfil.full_name)
-    else try {
+    if (quem.ehFreela) {
+      uploaderName = rotuloDoFreela(quem.perfil.full_name)
+      uploaderId = quem.perfil.id
+    } else try {
       const jwt = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
       let p = jwt.split('.')[1]?.replace(/-/g, '+').replace(/_/g, '/') ?? ''
       while (p.length % 4) p += '='
       const claims = JSON.parse(atob(p))
       if (claims?.sub) {
-        const { data: u } = await db.from('app_users').select('full_name').eq('auth_user_id', claims.sub).maybeSingle()
+        const { data: u } = await db.from('app_users').select('id, full_name').eq('auth_user_id', claims.sub).maybeSingle()
         uploaderName = u?.full_name || claims.email || null
+        uploaderId = u?.id ?? null
       }
     } catch (_) { /* sem nome: cai no Google de quem subiu */ }
 
@@ -192,7 +196,7 @@ serve(async (req) => {
       },
       body: JSON.stringify({
         name: fileName, parents: [folderId],
-        properties: propriedadesDoArquivo({ taskId, uploader: uploaderName, ehFreela: quem.ehFreela }),
+        properties: propriedadesDoArquivo({ taskId, uploader: uploaderName, uploaderId, ehFreela: quem.ehFreela }),
       }),
     })
     const session = initRes.headers.get('location')

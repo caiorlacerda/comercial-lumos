@@ -416,7 +416,7 @@ test('plugin-video-upload-init: permissão do freela pelo banco, grupo pelo gati
   assert.match(src, /uploadType=resumable&supportsAllDrives=true/);
   assert.match(src, /'X-Upload-Content-Type': arquivo\.mime/);
   assert.match(src, /'X-Upload-Content-Length': String\(pedido\.size_bytes\)/);
-  assert.match(src, /propriedadesDoArquivo\(\{ taskId: versao\.task_id \?\? '', uploader, ehFreela \}\)/);
+  assert.match(src, /propriedadesDoArquivo\(\{ taskId: versao\.task_id \?\? '', uploader, uploaderId: quem\.appUserId, ehFreela \}\)/);
   assert.match(src, /rotuloDoFreela\(perfil\.full_name\)/);
   assert.match(src, /urlDeUploadDoGoogleEhValida\(sessaoDoGoogle\)/);
   // o nome do arquivo vem do plano (servidor), nunca de pedido.file_name
