@@ -10,6 +10,7 @@ const ROTAS: Record<string, () => Promise<unknown>> = {
   '/producao/projetos': () => import('@/pages/Projetos'),
   '/producao/agenda': () => import('@/pages/Agenda'),
   '/producao/revisao-de-videos': () => import('@/pages/RevisaoDeVideos'),
+  '/producao/revisoes-do-bot': () => import('@/pages/RevisoesDoBot'),
   '/producao/portfolio': () => import('@/pages/Portfolio'),
   '/producao/board': () => import('@/pages/ProducaoBoard'),
   '/producao/fornecedores': () => import('@/pages/Fornecedores'),

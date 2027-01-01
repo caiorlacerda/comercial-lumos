@@ -8,6 +8,7 @@ import {
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
+import { semBot } from '@/lib/bot';
 
 /**
  * CONFIGURAÇÕES → AUTOMAÇÕES
@@ -153,7 +154,7 @@ export default function ConfiguracoesAutomacoes() {
       console.error('Erro ao ler o time:', erroUsers);
       toast.error('Não foi possível carregar a lista de pessoas.');
     } else {
-      setPessoas((users || []).map(u => ({
+      setPessoas(semBot<any>(users).map(u => ({
         id: u.id, full_name: u.full_name, job_title: (u as any).job_title || null,
         revisor_fixo: (u as any).revisor_fixo ?? false,
       })));

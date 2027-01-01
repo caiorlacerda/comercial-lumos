@@ -2,7 +2,7 @@
 //
 // O gateway do Supabase (verify-jwt) só garante que existe ALGUM login, e isso inclui o freela e o
 // cliente que entra no portal por link no e-mail. Aqui conferimos o cadastro: passa quem está ativo
-// em app_users e não é freela.
+// em app_users e não é freela nem o bot (papel 'revisor', que só entra pela revisor-api).
 //
 // Exceção controlada: o FREELA pode enviar vídeo (exigirEquipeOuFreelaParaEnvio, usada só por drive-upload e
 // review-scan). Dois casos:
@@ -23,7 +23,7 @@ export type PerfilInterno = {
 /**
  * Devolve o perfil de quem chamou, ou a resposta de erro pronta:
  *   401 { error: 'nao_autenticado' }  sem login válido
- *   403 { error: 'sem_permissao' }    freela, inativo ou sem cadastro
+ *   403 { error: 'sem_permissao' }    freela, bot, inativo ou sem cadastro
  *
  * Uso:  const quem = await exigirEquipeInterna(req, db, CORS)
  *       if (quem instanceof Response) return quem
@@ -49,7 +49,9 @@ export async function exigirEquipeInterna(
     .select('id, role, status, custom_permissions')
     .eq('auth_user_id', auth.user.id)
     .maybeSingle()
-  if (!perfil || perfil.status !== 'ativo' || perfil.role === 'freela') return responder('sem_permissao', 403)
+  if (!perfil || perfil.status !== 'ativo' || perfil.role === 'freela' || perfil.role === 'revisor') {
+    return responder('sem_permissao', 403)
+  }
 
   return perfil as PerfilInterno
 }
@@ -91,7 +93,7 @@ export async function exigirEquipeOuFreelaDaTarefa(
     .select('id, role, status, custom_permissions, full_name, fornecedor_id')
     .eq('auth_user_id', auth.user.id)
     .maybeSingle()
-  if (!perfil || perfil.status !== 'ativo') return responder('sem_permissao', 403)
+  if (!perfil || perfil.status !== 'ativo' || perfil.role === 'revisor') return responder('sem_permissao', 403)
 
   if (perfil.role !== 'freela') return { perfil, ehFreela: false, projectId: null, tarefa: null }
 
@@ -139,7 +141,7 @@ export async function exigirEquipeOuFreelaParaEnvio(
     .select('id, role, status, custom_permissions, full_name, fornecedor_id')
     .eq('auth_user_id', auth.user.id)
     .maybeSingle()
-  if (!perfil || perfil.status !== 'ativo') return responder('sem_permissao', 403)
+  if (!perfil || perfil.status !== 'ativo' || perfil.role === 'revisor') return responder('sem_permissao', 403)
 
   if (perfil.role !== 'freela') return { perfil, ehFreela: false, projectId: null, tarefa: null }
 

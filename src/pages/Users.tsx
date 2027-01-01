@@ -32,7 +32,7 @@ import { logAudit } from '@/hooks/useAuditLog';
 import Pagination from '@/components/common/Pagination';
 import { MobileCardList, MobileCard, MobileCardSkeleton, MobileCardEmpty } from '@/components/ui/MobileCards';
 
-type UserRole = 'admin' | 'producao' | 'time' | 'atendimento' | 'editor' | 'social_media' | 'basico' | 'freela';
+type UserRole = 'admin' | 'producao' | 'time' | 'atendimento' | 'editor' | 'social_media' | 'basico' | 'freela' | 'revisor';
 
 // Rótulo curto do nível de acesso (legados caem em "Time", já que foram unificados).
 const ROLE_LABEL: Record<string, string> = {

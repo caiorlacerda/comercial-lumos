@@ -6,7 +6,8 @@ import { User } from '@supabase/supabase-js';
 // (Time de Produção). Os valores legados continuam no tipo só pra não quebrar
 // comparações antigas — não são mais oferecidos e são migrados pra 'time'.
 // 'freela' é gente de fora: não tem permissão nenhuma aqui dentro e só usa o portal /freela.
-export type UserRole = 'admin' | 'producao' | 'time' | 'atendimento' | 'editor' | 'social_media' | 'basico' | 'freela';
+// 'revisor' é o login do bot Revisor • Qualidade: sem permissão e sem telas; ele age só pela revisor-api.
+export type UserRole = 'admin' | 'producao' | 'time' | 'atendimento' | 'editor' | 'social_media' | 'basico' | 'freela' | 'revisor';
 
 // Login diário obrigatório: toda sessão anterior às 6h (horário de São Paulo)
 // expira, forçando reautenticação de senha (e recarregando o app com as novidades).
@@ -40,6 +41,7 @@ export const ROLE_DEFAULTS: Record<string, string[]> = {
   social_media: ['reembolso', 'ordem_do_dia', 'fornecedores', 'cronograma_edicao', 'acessos', 'equipamentos'],
   basico: ['reembolso'],
   freela: [],
+  revisor: [],
 };
 
 export interface AppUserProfile {
@@ -278,8 +280,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const can = (permission: string): boolean => {
     if (!profile) return false;
-    // Negação por padrão: nem permissão avulsa vale para freela.
-    if (profile.role === 'freela') return false;
+    // Negação por padrão: nem permissão avulsa vale para freela ou para o bot.
+    if (profile.role === 'freela' || profile.role === 'revisor') return false;
     if (profile.custom_permissions && permission in profile.custom_permissions) {
       return profile.custom_permissions[permission];
     }

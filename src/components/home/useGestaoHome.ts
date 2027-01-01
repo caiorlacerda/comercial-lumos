@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { TASK_DONE } from '@/lib/taskStatus';
 import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
 import type { CargaPessoa, DadosGestao, FilasGestao, ItemFila, VideoParado } from './tipos';
+import { semBot } from '@/lib/bot';
 
 const DIAS_PARADO = 3;   // vídeo em revisão sem movimento há mais que isso aparece em "Vídeos parados"
 const hoje = () => new Date().toLocaleDateString('en-CA');
@@ -66,7 +67,7 @@ export function useGestaoHome(ativo: boolean): DadosGestao | undefined {
     };
 
     // ── Carga por pessoa ──────────────────────────────────────────────────
-    const usuarios = lista<{ id: string; full_name: string; avatar_url: string | null; role?: string; hidden?: boolean }>(usu);
+    const usuarios = semBot(lista<{ id: string; full_name: string; avatar_url: string | null; role?: string; hidden?: boolean }>(usu));
     const porPessoa = new Map<string, { abertas: number; atrasadas: number }>();
     let semResp = 0;
     abertas.forEach(t => {

@@ -112,7 +112,7 @@ serve(async (req) => {
       const { data: callerProfile } = await callerClient
         .from('app_users').select('id, status, role').eq('auth_user_id', caller.id).single()
       if (!callerProfile || callerProfile.status !== 'ativo') return json({ error: 'Usuário inativo.' }, 403)
-      if (callerProfile.role === 'freela') return json({ error: 'sem_permissao' }, 403)
+      if (callerProfile.role === 'freela' || callerProfile.role === 'revisor') return json({ error: 'sem_permissao' }, 403)
     } catch (authErr) {
       console.error('traduzir-orcamento: erro de autenticação', authErr)
       return json({ error: 'Sessão inválida.' }, 401)

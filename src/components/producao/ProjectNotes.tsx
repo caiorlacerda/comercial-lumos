@@ -20,6 +20,7 @@ import {
   List, ListOrdered, Quote, Minus, Undo2, Redo2, StickyNote, User, FileText, Film, Loader2,
   History, RotateCcw, ChevronDown, ChevronUp, CheckSquare,
 } from 'lucide-react';
+import { semBot } from '@/lib/bot';
 
 type MType = 'person' | 'task' | 'file' | 'video';
 type MItem = { id: string; label: string; mtype: MType; url?: string };
@@ -317,14 +318,14 @@ export default function ProjectNotes({ projectId, canManage = true }: Props) {
     setNotasIniciais(null);
     (async () => {
       const [u, tasks, docs, vids, proj] = await Promise.all([
-        supabase.from('app_users').select('id, full_name').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
+        supabase.from('app_users').select('id, full_name, role').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
         supabase.from('project_tasks').select('id, titulo').eq('project_id', projectId).is('deleted_at', null).order('ordem'),
         supabase.from('project_documents').select('id, name, url').eq('project_id', projectId),
         supabase.from('video_versions').select('id, file_name, versao, drive_web_link').eq('project_id', projectId).order('versao', { ascending: false }),
         supabase.from('projects').select('notes').eq('id', projectId).single(),
       ]);
       if (!alive) return;
-      peopleRef.current = ((u.data as any[]) || []).map(x => ({ id: x.id, label: x.full_name, mtype: 'person' as const }));
+      peopleRef.current = semBot<any>(u.data).map(x => ({ id: x.id, label: x.full_name, mtype: 'person' as const }));
       tasksRef.current = ((tasks.data as any[]) || []).map(x => ({ id: x.id, label: x.titulo, mtype: 'task' as const }));
       // Documentos = arquivos subidos em Documentos + vídeos em revisão (ambos abrem por link).
       docsRef.current = [

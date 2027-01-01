@@ -81,7 +81,7 @@ serve(async (req) => {
     const { data: auth } = await db.auth.getUser(jwt)
     if (!auth?.user) return json({ error: 'sem login' }, 401)
     const { data: me } = await db.from('app_users').select('status, role').eq('auth_user_id', auth.user.id).maybeSingle()
-    if (!me || me.status !== 'ativo' || me.role === 'freela') return json({ error: 'sem permissão' }, 403)
+    if (!me || me.status !== 'ativo' || me.role === 'freela' || me.role === 'revisor') return json({ error: 'sem permissão' }, 403)
 
     const url = new URL(req.url)
     const projectId = url.searchParams.get('project_id') ?? ''

@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { useToast } from '@/context/ToastContext';
 import Modal from '@/components/common/Modal';
 import Select from '@/components/ui/Select';
+import { semBot } from '@/lib/bot';
 
 /**
  * Troca os nomes livres do cronograma ("Italo", "Freela 01"...) por pessoas cadastradas no app.
@@ -34,12 +35,12 @@ export default function VincularNomesModal({ onClose, onConcluido }: { onClose: 
     let vivo = true;
     (async () => {
       const [pr, lr] = await Promise.all([
-        supabase.from('app_users').select('id, full_name, job_title').eq('status', 'ativo').neq('role', 'freela').eq('hidden', false).order('full_name'),
+        supabase.from('app_users').select('id, full_name, job_title, role').eq('status', 'ativo').neq('role', 'freela').eq('hidden', false).order('full_name'),
         supabase.from('cronograma_linhas').select('id, semana_id, nome').eq('tipo', 'pessoa').is('user_id', null).not('nome', 'is', null),
       ]);
       if (!vivo) return;
       if (pr.error || lr.error) { toast.error('Não foi possível carregar os nomes.'); setPessoas([]); setGrupos([]); return; }
-      const ps = (pr.data as Pessoa[]) || [];
+      const ps = semBot(pr.data as Pessoa[]);
       const porNome = new Map<string, Grupo>();
       ((lr.data as { id: string; semana_id: string; nome: string }[]) || []).forEach(l => {
         const chave = normalizar(l.nome);

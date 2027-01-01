@@ -32,6 +32,7 @@ import { NOTIFICATION_EVENTS } from '@/lib/notifications/events';
 import type { AtividadePlano, MembroEquipe, Talento } from '@/types/ordemDoDia';
 import FichaDiferenteDaEscala from '@/components/producao/FichaDiferenteDaEscala';
 import { BotaoBrutoDaOrdem } from '@/components/producao/bruto/AtalhosDoBruto';
+import { semBot } from '@/lib/bot';
 
 /**
  * ORDEM DO DIA 2.0 — a call sheet completa, no formato do benchmark:
@@ -827,7 +828,7 @@ function EscolherDoCadastro({ projectId, jaNaFicha, onEscolher, onClose }: {
           ? supabase.from('project_members').select('user_id, freela_id, funcao').eq('project_id', projectId)
           : Promise.resolve({ data: [] as any[], error: null }),
         supabase.from('fornecedores').select('id, nome').order('nome'),
-        supabase.from('app_users').select('id, full_name, job_title').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
+        supabase.from('app_users').select('id, full_name, job_title, role').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
       ]);
       if (!vivo) return;
       if (forn.error || users.error) {
@@ -849,7 +850,7 @@ function EscolherDoCadastro({ projectId, jaNaFicha, onEscolher, onClose }: {
           tipo: 'freela' as const, id: f.id, nome: f.nome,
           funcao: funcaoDe.get(`freela:${f.id}`) || null, doProjeto: doProjeto.has(`freela:${f.id}`),
         })),
-        ...((users.data as any[]) || []).map(u => ({
+        ...semBot<any>(users.data).map(u => ({
           tipo: 'user' as const, id: u.id, nome: u.full_name,
           funcao: funcaoDe.get(`user:${u.id}`) || u.job_title || null, doProjeto: doProjeto.has(`user:${u.id}`),
         })),

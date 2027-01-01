@@ -8,6 +8,7 @@ import { useToast } from '@/context/ToastContext';
 import Select from '@/components/ui/Select';
 import { useConfirm } from '@/components/ui/useConfirm';
 import Modal from '@/components/common/Modal';
+import { semBot } from '@/lib/bot';
 
 interface Blocks {
   escopo: boolean; cronograma: boolean; arquivos: boolean; atividade: boolean;
@@ -88,8 +89,8 @@ export default function PortalModal({ projectId, clientId, clientName, open, onC
     if (!open || teamUsers?.length) return;
     (async () => {
       const { data } = await supabase.from('app_users')
-        .select('id, full_name, hidden').eq('status', 'ativo').neq('role', 'freela').order('full_name');
-      setEquipe(((data as any[]) || []).filter(u => !u.hidden));
+        .select('id, full_name, hidden, role').eq('status', 'ativo').neq('role', 'freela').order('full_name');
+      setEquipe(semBot<any>(data).filter(u => !u.hidden));
     })();
   }, [open, teamUsers]);
 

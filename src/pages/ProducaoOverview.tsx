@@ -17,6 +17,7 @@ import { useToast } from '@/context/ToastContext';
 import SecaoAguardando from '@/components/home/SecaoAguardando';
 import { separarPendentes } from '@/lib/pendentesDaTarefa';
 import { TASK_STATUS_GROUPS, getStatusDetails, stageTheme } from '@/pages/Projetos';
+import { semBot } from '@/lib/bot';
 
 // -------------------------------------------------------------
 // Tipos e helpers
@@ -147,7 +148,7 @@ export default function ProducaoOverview() {
           .select('id, project_id, titulo, status, prioridade, data_fim, responsavel_id, project:projects!inner(id, name, status, client:clients(name))')
           .eq('project.status', 'ativo')
           .is('deleted_at', null),
-        supabase.from('app_users').select('id, full_name, avatar_url').eq('status', 'ativo').neq('role', 'freela'),
+        supabase.from('app_users').select('id, full_name, avatar_url, role').eq('status', 'ativo').neq('role', 'freela'),
         supabase
           .from('task_comments')
           .select('id, content, created_at, user:app_users(id, full_name, avatar_url), task:project_tasks(id, titulo, project_id)')
@@ -189,7 +190,7 @@ export default function ProducaoOverview() {
 
       setProjectsCount(projRes.count ?? 0);
       setTasks((taskRes.data as any[]) || []);
-      setTeamUsers(usersRes.data || []);
+      setTeamUsers(semBot(usersRes.data));
       setVideoRows((videoRes.data as any[]) || []);
       setMyCollabTaskIds(((myCollabRes.data as any[]) || []).map(r => r.task_id));
 

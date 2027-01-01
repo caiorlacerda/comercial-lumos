@@ -4,6 +4,7 @@ import { clsx } from 'clsx';
 import { supabase } from '@/lib/supabase';
 import { inicial } from '@/lib/iniciais';
 import { camposDaConfirmacao, chaveDoNome, conflitosPorPessoa, nomesNosDoisCadastros, semColunaDeConfirmacao, type DiariaDoDia, type VinculoDaEscala } from '@/lib/regrasDaEscala';
+import { semBot } from '@/lib/bot';
 
 /**
  * ESCALA DA DIÁRIA — o que os cards e o painel da diária usam em comum: quem está
@@ -111,7 +112,7 @@ export function useCatalogoDeEscala(projectId: string | null) {
       const [pm, forn, users] = await Promise.all([
         projectId ? supabase.from('project_members').select('user_id, freela_id, funcao').eq('project_id', projectId) : Promise.resolve({ data: [] as any[] }),
         supabase.from('fornecedores').select('id, nome').order('nome'),
-        supabase.from('app_users').select('id, full_name').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
+        supabase.from('app_users').select('id, full_name, role').eq('status', 'ativo').neq('role', 'freela').order('full_name'),
       ]);
       if (!vivo) return;
       const funcaoDe = new Map<string, string | null>();
@@ -126,7 +127,7 @@ export function useCatalogoDeEscala(projectId: string | null) {
           tipo: 'freela' as const, id: f.id, nome: f.nome,
           funcao: funcaoDe.get(`freela:${f.id}`) || null, doProjeto: doProjeto.has(`freela:${f.id}`),
         }))),
-        ...(((users.data as any[]) || []).map(u => ({
+        ...(semBot<any>(users.data).map(u => ({
           tipo: 'user' as const, id: u.id, nome: u.full_name,
           funcao: funcaoDe.get(`user:${u.id}`) || null, doProjeto: doProjeto.has(`user:${u.id}`),
         }))),

@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { NOTIFICATION_EVENTS, NotificationEventDef } from './events';
+import { semBot } from '@/lib/bot';
 
 // Resolve o app_user do usuário logado (o "ator" da ação), pra mostrar o avatar
 // de quem disparou a notificação. Best-effort: se não achar, fica sem ator.
@@ -76,14 +77,14 @@ export async function getAdminUserIds(): Promise<string[]> {
 export async function getAllActiveUserIds(): Promise<string[]> {
   const { data, error } = await supabase
     .from('app_users')
-    .select('id')
+    .select('id, role')
     .neq('role', 'freela')
     .eq('status', 'ativo');
   if (error) {
     console.error('Error fetching active user ids:', error);
     return [];
   }
-  return (data ?? []).map(u => u.id);
+  return semBot(data).map(u => u.id);
 }
 
 export async function getUserIdsWithPermission(permission: string): Promise<string[]> {
@@ -98,8 +99,8 @@ export async function getUserIdsWithPermission(permission: string): Promise<stri
   }
 
   return (data ?? []).filter(u => {
-    // Freela não tem permissão interna, nem avulsa (igual ao can() do useAuth).
-    if (u.role === 'freela') return false;
+    // Freela e bot não têm permissão interna, nem avulsa (igual ao can() do useAuth).
+    if (u.role === 'freela' || u.role === 'revisor') return false;
 
     // Admins automatically bypass any permission restrictions
     if (u.role === 'admin') return true;
@@ -122,6 +123,7 @@ export async function getUserIdsWithPermission(permission: string): Promise<stri
       social_media: ['reembolso', 'ordem_do_dia', 'fornecedores', 'cronograma_edicao', 'acessos', 'equipamentos'],
       basico: ['reembolso'],
       freela: [],
+      revisor: [],
     };
     const rolePermissions = defaults[u.role as string] || [];
     return rolePermissions.includes(permission);

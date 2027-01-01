@@ -8,6 +8,7 @@ import { notify } from '@/lib/notifications/notify';
 import { NOTIFICATION_EVENTS } from '@/lib/notifications/events';
 import Modal from '@/components/common/Modal';
 import UserAvatar from '@/components/common/UserAvatar';
+import { semBot } from '@/lib/bot';
 
 /**
  * Admin escolhe quem pode EDITAR o cronograma da equipe (todo mundo da equipe continua vendo).
@@ -42,7 +43,7 @@ export default function QuemEditaModal({ onClose }: { onClose: () => void }) {
       .select('id, full_name, role, job_title, avatar_url, custom_permissions')
       .eq('status', 'ativo').neq('role', 'freela').eq('hidden', false).order('full_name');
     if (error) { toast.error('Não foi possível carregar as pessoas.'); setPessoas([]); return; }
-    setPessoas((data as Pessoa[]) || []);
+    setPessoas(semBot(data as Pessoa[]));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { carregar(); }, [carregar]);
 

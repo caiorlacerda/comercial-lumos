@@ -47,7 +47,7 @@ serve(async (req) => {
       if (!callerProfile || callerProfile.status !== 'ativo') {
         return json({ error: 'Usuário inativo.' }, 403)
       }
-      if (callerProfile.role === 'freela') return json({ error: 'sem_permissao' }, 403)
+      if (callerProfile.role === 'freela' || callerProfile.role === 'revisor') return json({ error: 'sem_permissao' }, 403)
     } catch (authErr) {
       console.error('extract-receipt: erro de autenticação', authErr)
       return json({ error: 'Sessão inválida.' }, 401)
