@@ -231,7 +231,7 @@ export default function Equipe() {
   // O bot só liga e desliga. Sem ficha de pessoa: trocar o cargo dele daria acesso de equipe ao login do bot.
   const alternarBot = async (bot: AppUserProfile) => {
     const desativar = bot.status !== 'inativo';
-    if (desativar && !(await confirm({ message: `Desativar ${bot.full_name}? Ele perde o acesso aos vídeos e à fila. Os avisos de vídeo novo continuam sendo enviados.`, confirmLabel: 'Desativar', danger: true }))) return;
+    if (desativar && !(await confirm({ message: `Desativar ${bot.full_name}? Ele perde o acesso à Lulu na hora. Os avisos automáticos para ele continuam sendo enviados.`, confirmLabel: 'Desativar', danger: true }))) return;
     setMudandoBot(true);
     const { error } = await supabase.from('app_users').update({ status: desativar ? 'inativo' : 'ativo' }).eq('id', bot.id);
     setMudandoBot(false);

@@ -1,7 +1,7 @@
 // revisor-api: o único caminho do bot "Revisor • Qualidade" até os dados do app.
 //
 // Deploy COM verificação de JWT (o padrão; sem --no-verify-jwt). Além disso, a função confere o login aqui: só
-// passa o usuário ativo de papel 'revisor'. Qualquer outro login, inclusive admin, recebe 403, e a chave
+// passa o usuário ativo de papel 'revisor' vinculado ao Revisor em bot_contas. Qualquer outro login, inclusive admin, recebe 403, e a chave
 // service_role nunca vale como credencial de quem chama. O service_role só é usado depois dessa checagem.
 //
 // Entrada: POST com JSON { "acao": "...", ... }. Ações e campos em _shared/revisorApi.mjs.
@@ -30,6 +30,9 @@ serve(async (req) => {
     const { data: perfil } = await db.from('app_users')
       .select('id, status, role').eq('auth_user_id', auth.user.id).maybeSingle()
     if (!podeUsarApi(perfil)) return json({ error: 'sem_permissao' }, 403)
+    // Os outros bots têm o mesmo papel: só o login vinculado ao Revisor (bot_contas) usa esta API.
+    const { data: vinculo } = await db.from('bot_contas').select('bot').eq('app_user_id', perfil!.id).maybeSingle()
+    if (vinculo?.bot !== 'revisor') return json({ error: 'sem_permissao' }, 403)
 
     const pedido = validarPedido(await req.json().catch(() => null))
     if (!pedido.ok) return json({ error: pedido.erro, ...(pedido.campo ? { campo: pedido.campo } : {}) }, 400)
