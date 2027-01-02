@@ -63,6 +63,18 @@ export function capaDoStream(hls?: string | null, status?: string | null): strin
   return m ? `${m[1]}/thumbnails/thumbnail.jpg?time=1s&height=270` : null;
 }
 
+const ESPERA_DA_COPIA_MS = 15 * 60_000;
+
+/**
+ * O vídeo acabou de subir e a cópia do Stream está a caminho? Em minutos a capa vem de lá, de graça.
+ * Passada a espera (cópia travada), volta a valer a captura.
+ */
+export function copiaACaminho(v: { stream_status?: string | null; created_at?: string | null }, agora = Date.now()): boolean {
+  if (v.stream_status && v.stream_status !== 'processando') return false;
+  const criado = v.created_at ? new Date(v.created_at).getTime() : NaN;
+  return Number.isFinite(criado) && agora - criado < ESPERA_DA_COPIA_MS;
+}
+
 const LIMITE_CAPA_BYTES = 300 * 1024 * 1024;
 
 /** Vale a pena baixar este arquivo só para tirar uma capa? */

@@ -25,7 +25,7 @@ import { chaveMes } from '@/lib/filtroMes';
 import { type ReviewStatus, STATUS_UI, taskStatusToVideo } from '@/lib/reviewStatus';
 import { sincronizarTarefa } from '@/lib/reviewTransition';
 import { caminhoComoCliente, urlDaRevisaoInterna } from '@/lib/linkDeRevisao';
-import { captureVideoThumb, capaDoStream, valeCapturarCapa, capaJaFalhou, marcarCapaFalhou } from '@/lib/videoThumb';
+import { captureVideoThumb, capaDoStream, copiaACaminho, valeCapturarCapa, capaJaFalhou, marcarCapaFalhou } from '@/lib/videoThumb';
 import { moverEtapa, moverEtapaEmLote, mensagemDaEtapa, atualizacaoDeEtapa, garantirLinkDoCliente, obterOuCriarLinkDoCliente } from '@/lib/reviewTransition';
 import { ORDEM_DOS_LINKS, primeiroPorGrupo, type LinkDoCliente } from '@/lib/linkDoCliente';
 
@@ -824,6 +824,7 @@ export default function VideoReviewPanel({ projectId, tasks, abrirVersao, abrirN
           // Sem baixar o vídeo à toa: o que já está no Stream tem capa lá; arquivo grande
           // ou .mov quase sempre falha; e quem já falhou aqui não é tentado de novo.
           && !capaDoStream(g.current.stream_hls, g.current.stream_status)
+          && !copiaACaminho(g.current)
           && valeCapturarCapa(g.current)
           && !capaJaFalhou(g.current.id))
         .slice(0, 12);   // teto por rodada: não sai baixando 39 vídeos de uma vez

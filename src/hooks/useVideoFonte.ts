@@ -28,6 +28,8 @@ export function useVideoFonte(
   // nulo, e se dependêssemos dele o efeito poderia nunca rodar com o vídeo de
   // verdade — tela preta em quem ainda não tem cópia na CDN.
   videoRef: { current: HTMLVideoElement | null },
+  // undefined = ainda não sabemos se há cópia na CDN: espera, em vez de começar a
+  // puxar o arquivo inteiro e trocar logo depois. null = não há cópia.
   hlsUrl: string | null | undefined,
   fallbackUrl: string,
 ) {
@@ -37,6 +39,7 @@ export function useVideoFonte(
   const [viaCdn, setViaCdn] = useState(false);
 
   useEffect(() => {
+    if (hlsUrl === undefined) return;
     let vivo = true;
     let guarda: number | undefined;
     let ronda: number | undefined;

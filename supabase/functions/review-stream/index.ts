@@ -7,6 +7,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
+import { limitarTrecho } from '../_shared/trechoDoVideo.mjs'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -252,7 +253,9 @@ serve(async (req) => {
   const gToken = await googleToken()
   const msToken = Date.now() - t1
   const t2 = Date.now()
-  const range = req.headers.get('range')
+  // Tocar: um trecho por pedido (ver trechoDoVideo.mjs). Baixar: o arquivo inteiro.
+  const pedido = req.headers.get('range')
+  const range = wantsDownload ? pedido : limitarTrecho(pedido)
   const driveRes = await fetch(
     `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&supportsAllDrives=true`,
     { headers: { Authorization: `Bearer ${gToken}`, ...(range ? { Range: range } : {}) } }
